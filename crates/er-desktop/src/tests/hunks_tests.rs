@@ -182,10 +182,6 @@ fn unparsed_files_are_parsed_through_their_actor_once_per_batch() {
     });
 }
 
-/// A stub whose parse is refused twice answers `Stale` once the parse was
-/// sent again; only a stub an accepted parse left empty answers no hunks. The
-/// refusal is injected, since no test can force the race that refuses a real
-/// parse; the accepted parse runs through the actor above.
 #[test]
 fn a_parse_refused_twice_answers_stale_and_an_empty_parse_answers_empty() {
     let unparsed = || Ok(HunkRead::Unparsed);

@@ -1,11 +1,3 @@
-//! `reviewed(tab)`: a listed tab's reviewed marks and
-//! counts, answered from the content its workspace last published, and the
-//! reviewed writes, each keyed by the tab the page painted (decision A).
-//!
-//! A fetch follows `diff(tab)`'s rule: a loaded key answers its content, a
-//! listed key nothing loaded posts `LoadTab` and answers empty at version
-//! 0, and a key whose first load failed answers empty at that revision.
-
 use er_protocol::{
     Ack, Command, ErError, ErErrorKind, Resource, ResourceChanged, ResourceKey, ResourceVersion,
     TabReviewed,
@@ -95,8 +87,6 @@ fn write(
     Ok(moved(desktop, key))
 }
 
-/// The `Ack` of a reviewed write on `key`: its marks, and its diff, whose
-/// rows carry each file's mark.
 fn moved(desktop: &DesktopState, key: TabKey) -> Ack {
     let view = desktop.service.registry().tabs_view();
     let changed = view

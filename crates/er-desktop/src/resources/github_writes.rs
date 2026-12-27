@@ -1,9 +1,4 @@
-//! The GitHub senders: each names the tab the page sent it from and goes to
-//! that tab's workspace with its content's context. A key the registry no
-//! longer lists answers `NotFound`.
-//!
-//! The pending review is read off the actor and never pushed: GitHub holds
-//! the draft, and a repeat read within a short window is answered (ADR 0123).
+//! ADR 0123
 
 use er_protocol::{
     Ack, Command, ErError, ErErrorKind, PendingReview, PendingReviewComment, Resource,
@@ -54,15 +49,8 @@ pub fn apply(desktop: &DesktopState, command: Command) -> Routed {
     Routed::Applied(applied)
 }
 
-/// A branch action can make several `gh` calls in a row, each with its own
-/// timeout, so it gets a longer deadline than a post.
 const PR_ACTION_DEADLINE: std::time::Duration = std::time::Duration::from_mins(2);
 
-/// `action` on the PR `wire`'s card shows. Which PR that is comes from the
-/// tab's content and the PR cache, and an action built for another PR is
-/// refused. The action runs in the tab's workspace; the owner then fetches
-/// the PR's status before the command answers, so the card shows the result,
-/// and the `Ack` names `pr_status` after it.
 fn run_pr_action(
     desktop: &DesktopState,
     wire: er_protocol::TabKey,
@@ -138,7 +126,6 @@ pub fn pending_review(
     desktop: &DesktopState,
     wire: er_protocol::TabKey,
 ) -> Result<(u64, Resource), ErError> {
-    // A read never loads: a tab with no content yet has no PR to ask about.
     let entry = super::diff::listed(desktop, wire)?;
     let content = desktop
         .service
@@ -218,7 +205,6 @@ fn plain(sent: Sent) -> ErError {
     worded(sent, |error| error.to_string())
 }
 
-/// A failed send, with the workspace's text in the old command's words.
 fn worded(sent: Sent, message: impl FnOnce(WorkspaceError) -> String) -> ErError {
     match sent {
         Sent::Listed(error) => error,
@@ -310,7 +296,6 @@ fn submit_decision(
 ) -> Result<Ack, ErError> {
     let event = event(mode)?;
     let summary = summary.trim().to_string();
-    // GitHub rejects a REQUEST_CHANGES or COMMENT review with a blank body.
     if event != ReviewEvent::Approve && summary.is_empty() {
         let event = event.as_str();
         return Err(refused(format!(
@@ -424,8 +409,6 @@ fn submit_pending(
     posted(desktop, reply)
 }
 
-/// A post or a decision landed: refresh the status, which the push brings.
-/// The service's effect already dropped the comment cache.
 fn posted(desktop: &DesktopState, reply: Reply) -> Result<Ack, ErError> {
     match reply {
         Reply::CommentPosted { pr } | Reply::ReviewSubmitted { pr } => {
@@ -477,7 +460,6 @@ fn review_comment_body(text: &str) -> Result<String, String> {
     Ok(trimmed.to_string())
 }
 
-/// A posted or submitted comment changes the status card's counts.
 fn refresh_status(state: &DesktopState, owner: String, repo: String, number: u64) {
     let github = std::sync::Arc::clone(&state.ports.github);
     state

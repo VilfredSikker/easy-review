@@ -1,8 +1,3 @@
-//! The document and image previews and the diff's path list, read from the
-//! content a tab's workspace published. A preview checks the page's context
-//! key against that content before and after the read, so a view that moved
-//! under it is refused.
-
 use std::sync::Arc;
 
 use er_protocol::{DiffPaths, ErError, ErErrorKind, FilePreview, ImagePreview, Resource};
@@ -20,8 +15,6 @@ use crate::state::DesktopState;
 const DOCUMENT_MOVED: &str = "Document preview context changed";
 const IMAGE_MOVED: &str = "Image preview context changed";
 
-/// `path`'s text in `wire`'s view, read when the view is still the one at
-/// `context`. Version 0: read on each fetch, never pushed.
 pub fn file_preview(
     desktop: &DesktopState,
     wire: er_protocol::TabKey,
@@ -141,7 +134,6 @@ pub fn image(
             .transpose()
     };
     let after = read(&request.after).map_err(failed)?;
-    // The earlier side is context. A failed read leaves the current side alone.
     let before = match read(&request.before) {
         Ok(bytes) => bytes,
         Err(_) if after.is_some() => None,

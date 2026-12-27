@@ -325,8 +325,6 @@ pub fn cycle_browser_layout(
     Ok(view_moved(key, version))
 }
 
-/// Applies `write` to `key`'s browser state and wakes the relay, which
-/// pushes the tab's new `view` version.
 fn write_browser(
     desktop: &DesktopState,
     key: TabKey,
@@ -377,7 +375,6 @@ pub fn view(desktop: &DesktopState, wire: er_protocol::TabKey) -> Result<(u64, R
     Ok((view.browser_revision(key), Resource::View(value)))
 }
 
-/// `key`'s view version, read without building it.
 pub fn view_version(desktop: &DesktopState, wire: er_protocol::TabKey) -> Result<u64, ErError> {
     let key = resolve(desktop, wire)?;
     let view = desktop.view.lock().map_err(|e| refused(e.to_string()))?;

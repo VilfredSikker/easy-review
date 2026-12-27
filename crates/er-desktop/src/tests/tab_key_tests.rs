@@ -248,8 +248,6 @@ fn the_launch_root_comes_from_the_registry() {
 fn main_takes_the_launch_root_from_the_registry() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/main.rs");
     let raw = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{e}"));
-    // Whitespace and a trailing comma dropped, so a rustfmt reflow of the
-    // call does not move the check.
     let source = raw
         .split_whitespace()
         .collect::<String>()

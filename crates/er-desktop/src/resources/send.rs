@@ -1,9 +1,4 @@
-//! `er_send`'s body: each wire command applied by the one owner of what it
-//! writes. A settings write, an AI pick or a risk read goes to the settings
-//! actor (ADR 0069); a project, branch, PR or inbox edit goes to the
-//! sidebar's owner; the panel mirror and the update check are the desktop's
-//! own. A tab command or an open goes to the app registry (`tabs`); a diff
-//! command or a reviewed write goes to the tab's workspace actor.
+//! ADR 0069
 
 use er_protocol::{
     Ack, AppUpdate, Command, ErError, NoticeLevel, Panel, ResourceChanged, ResourceKey,
@@ -176,8 +171,6 @@ pub fn apply(
             }
         }
         SettingsReply::Uninstalled(result) => uninstalled = Some(result),
-        // The load is how a repo becomes a rules key, so the key is what it
-        // created; the frontend reads `risk(key)` from here on.
         SettingsReply::RiskRulesLoaded { key, version } => {
             return Ok(Applied {
                 ack: Ack {
@@ -192,10 +185,6 @@ pub fn apply(
         }
         SettingsReply::AiSelectionSaved { .. } | SettingsReply::UninstallPreviewed(_) => {}
     }
-    // The actor publishes before it answers, so the view read now carries
-    // the command.
-    // `session` carries the pick's labels and moves with every settings
-    // revision, so it is named too and the picker repaints without the push.
     let view = settings.view();
     Ok(Applied {
         ack: Ack {
@@ -230,8 +219,6 @@ fn apply_elsewhere(
     }
 }
 
-/// "Codex: 12 models", what the page shows after a refresh; none for a
-/// provider the view does not list.
 fn model_count(view: &er_service::SettingsView, provider_id: &str) -> Option<String> {
     let provider = view.hub.providers.iter().find(|p| p.id == provider_id)?;
     Some(format!(
@@ -241,8 +228,6 @@ fn model_count(view: &er_service::SettingsView, provider_id: &str) -> Option<Str
     ))
 }
 
-/// The page painted the toggle itself; this keeps the desktop's copy, which
-/// the default build's snapshot reads, in step.
 fn toggle_panel(desktop: &DesktopState, panel: Panel) -> Applied {
     let name = match panel {
         Panel::Left => "left",
@@ -269,8 +254,6 @@ fn toggle_panel(desktop: &DesktopState, panel: Panel) -> Applied {
     }
 }
 
-/// Answers at once; the check asks GitHub on a thread of its own and lands
-/// in `session`, which the push then brings.
 fn check_update(desktop: &DesktopState, check: fn() -> AppUpdate) -> Applied {
     let session = desktop.session.clone();
     let _ = std::thread::Builder::new()

@@ -1,16 +1,10 @@
-//! Desktop OS handoffs: the editor, the default browser and the system file
-//! manager.
-//!
-//! `er::agent_spawn` treats this module as the desktop's one place to launch a
-//! program. Every call is a user-visible handoff, so it takes no agent slot.
+//! ADR 0021
 
 use portable_pty::CommandBuilder;
 use std::path::Path;
 use std::process::{Child, Command, ExitStatus};
 use std::thread::JoinHandle;
 
-/// The command for the in-app terminal: the user's `$SHELL`, falling back to
-/// zsh, with the TTY defaults. The PTY handoff itself stays in `terminal.rs`.
 pub fn shell_command(cwd: &str) -> CommandBuilder {
     let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
     let mut cmd = CommandBuilder::new(shell);
@@ -21,7 +15,6 @@ pub fn shell_command(cwd: &str) -> CommandBuilder {
     cmd
 }
 
-/// Open `file_path` at `line_num` in VS Code.
 pub fn open_vscode_at(repo_root: &str, file_path: &Path, line_num: usize) -> anyhow::Result<()> {
     use anyhow::Context;
     Command::new("code")
@@ -57,8 +50,6 @@ pub fn external_http_target(url: &str) -> Result<String, String> {
     }
 }
 
-/// Open an http(s) URL in the system default browser (shared by the Tauri
-/// command and the nav policy).
 pub fn open_external_url(url: &str) -> Result<(), String> {
     let url = external_http_target(url)?;
     let result = if cfg!(target_os = "macos") {
@@ -71,7 +62,6 @@ pub fn open_external_url(url: &str) -> Result<(), String> {
     handed_off(result)
 }
 
-/// Reveal `target` in the system file manager.
 pub fn reveal_folder(target: &Path) -> Result<(), String> {
     let result = if cfg!(target_os = "macos") {
         Command::new("open").arg(target).spawn()
@@ -83,7 +73,6 @@ pub fn reveal_folder(target: &Path) -> Result<(), String> {
     handed_off(result)
 }
 
-/// Reveal `target` in the system file manager, selecting it where supported.
 pub fn reveal_path(target: &Path) -> Result<(), String> {
     let result = if cfg!(target_os = "macos") {
         Command::new("open").arg("-R").arg(target).spawn()

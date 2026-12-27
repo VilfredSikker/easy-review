@@ -1,11 +1,4 @@
-//! View state the desktop alone reads and writes: each tab's review browser
-//! and which side panels are open. It left the engine's tab and app state
-//! because no other front end uses it (ADR 0068).
-//!
-//! Browser state is keyed on the tab's `TabKey`, so it follows the tab through
-//! reorder and close, and two tabs on one repo keep their own. `tabs.rs` copies
-//! the URL and layout in and out of the saved tab list; this module writes
-//! nothing to disk.
+//! ADR 0068
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -18,22 +11,16 @@ use er_protocol::BrowserDraftView;
 use crate::browser_drafts::{BrowserDrafts, CaptureTicket, DraftRefusal, HeldImage, OpenDraft};
 use crate::browser_nav::{NavEvent, NavState};
 
-/// Shared handle in `DesktopState`.
 pub type ViewStateHandle = Arc<Mutex<DesktopViewState>>;
 
 #[derive(Debug, Default)]
 pub struct DesktopViewState {
     panels: PanelsVisible,
-    /// Rises with each toggle, so `panels` has a version to push.
     panels_revision: u64,
     tabs: HashMap<TabKey, TabBrowserState>,
-    /// The browser write clock, and the tick each tab's browser state was last
-    /// written at, so `view(tab)` has a version per tab that never repeats.
     browser_clock: u64,
     browser_revisions: HashMap<TabKey, u64>,
     navs: HashMap<TabKey, NavState>,
-    /// Each tab's file filter on the service path, and the clock its writes
-    /// move, which `diff(tab)`'s version adds so a filter change moves it.
     filters: HashMap<TabKey, TabFilter>,
     filter_clock: u64,
     modes_asked: HashMap<TabKey, ModeAsk>,
@@ -66,7 +53,6 @@ impl DesktopViewState {
         self.panels_revision += 1;
     }
 
-    /// The tab's browser state; a tab that never set one gets the defaults.
     pub fn browser(&self, key: TabKey) -> TabBrowserState {
         self.tabs.get(&key).cloned().unwrap_or_default()
     }
@@ -98,7 +84,6 @@ impl DesktopViewState {
         Some(self.browser_revision(key))
     }
 
-    /// The tick `key`'s browser state was last written at; 0 when never.
     pub fn browser_revision(&self, key: TabKey) -> u64 {
         self.browser_revisions.get(&key).copied().unwrap_or(0)
     }
@@ -109,9 +94,6 @@ impl DesktopViewState {
             .map(|(&key, &tick)| (key, tick))
     }
 
-    /// Drop the entries of tabs that are gone. Nav entries go too: on the flag
-    /// path every tab carries the key the app registry issued, so both maps
-    /// share one key space.
     pub fn retain_tabs(&mut self, live: &[TabKey]) {
         self.tabs.retain(|key, _| live.contains(key));
         self.browser_revisions.retain(|key, _| live.contains(key));
@@ -212,14 +194,10 @@ impl DesktopViewState {
         self.modes_asked.get(&key).map(|ask| ask.mode)
     }
 
-    /// The tab's filter; a tab that never set one lists every file.
     pub fn filter(&self, key: TabKey) -> TabFilter {
         self.filters.get(&key).cloned().unwrap_or_default()
     }
 
-    /// Filters `key`'s list by `expr`, or clears the filter when it is
-    /// blank. A new expression goes to the front of the tab's recent ones, as
-    /// the engine's filter does. Answers the tick the write took.
     pub fn set_filter(&mut self, key: TabKey, expr: &str) -> u64 {
         let expr = expr.trim();
         self.filter_clock += 1;
@@ -235,15 +213,12 @@ impl DesktopViewState {
     }
 }
 
-/// How many recent filters a tab keeps.
 const FILTER_HISTORY: usize = 20;
 
-/// One tab's file filter and its recent expressions, newest first.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TabFilter {
     pub expr: String,
     pub history: Vec<String>,
-    /// The filter clock's tick at this tab's last filter write; 0 when never.
     pub tick: u64,
 }
 
@@ -264,12 +239,10 @@ impl Default for PanelsVisible {
     }
 }
 
-/// One tab's review browser.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TabBrowserState {
     pub url: String,
     pub layout: BrowserLayout,
-    /// Diff column fraction of a split, clamped 0.35..0.65.
     pub split_ratio: f32,
     pub annotate_mode: bool,
     pub show_tooltips: bool,
@@ -287,7 +260,6 @@ impl Default for TabBrowserState {
     }
 }
 
-/// The fields `update_tab_browser` may set; `None` leaves a field alone.
 #[derive(Debug, Default)]
 pub struct BrowserUpdate {
     pub layout: Option<String>,
@@ -356,12 +328,10 @@ impl BrowserLayout {
 mod tests {
     use super::*;
 
-    /// The production half of a source file, without its test module.
     fn production(src: &str) -> &str {
         src.split("\n#[cfg(test)]\nmod tests").next().unwrap_or(src)
     }
 
-    /// Whole-identifier match, so `App` does not match `AppState`.
     fn has_ident(src: &str, ident: &str) -> bool {
         let is_ident = |c: char| c.is_ascii_alphanumeric() || c == '_';
         src.match_indices(ident).any(|(at, _)| {
@@ -382,7 +352,6 @@ mod tests {
         }
     }
 
-    /// The six fields this module owns, and the two types that moved with them.
     const VIEW_FIELDS: [&str; 6] = [
         "browser_url",
         "browser_layout",

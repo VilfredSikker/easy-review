@@ -1,12 +1,9 @@
-//! Desktop dev log filter: `ER_LOG`, `--logs`, and `log` crate target routing.
-
 use std::sync::Mutex;
 
 use er_service::front_end::dev_log as engine;
 
 pub use engine::{enabled, shows_all, GROUP_APP, GROUP_ARENA, GROUP_PROFILE};
 
-/// Call once at process start (before `tauri::Builder`).
 pub fn init() {
     let mut args: Vec<String> = std::env::args().collect();
     let groups = engine::parse_env_and_args(&mut args);
@@ -19,7 +16,6 @@ pub fn init() {
     }
 }
 
-/// Active filter for the webview (`None` = all groups).
 pub fn filter_groups() -> Option<Vec<String>> {
     if shows_all() {
         return None;
@@ -35,7 +31,6 @@ pub fn filter_groups() -> Option<Vec<String>> {
         .filter(|v: &Vec<String>| !v.is_empty())
 }
 
-/// Whether a `log` crate target should print under the current filter.
 pub fn enabled_for_log_target(target: &str) -> bool {
     enabled(log_target_group(target))
 }
@@ -92,12 +87,7 @@ mod tests {
 
     #[test]
     fn profile_target_maps_to_the_profile_group() {
-        // `profile_log` emits with this target so the records reach the LogDir
-        // file, and the logger's filter is what decides whether they survive.
-        // If this mapping drifts, every profile line is silently dropped and the
-        // log file stays empty — the failure is invisible by construction.
         assert_eq!(log_target_group("er.profile"), GROUP_PROFILE);
-        // The stderr-era spelling, kept working by the `contains` arm.
         assert_eq!(log_target_group("er_desktop::profile_log"), GROUP_PROFILE);
     }
 

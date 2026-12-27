@@ -1,5 +1,3 @@
-/// The desktop's side of the app owner, which lives in er-service: the
-/// startup steps that read `DesktopState`, and the tests of that wiring.
 pub mod app_owner {
     pub mod startup;
     #[cfg(test)]

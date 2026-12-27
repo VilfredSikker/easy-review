@@ -3,9 +3,6 @@ use tauri::State;
 
 use crate::state::DesktopState;
 
-/// Applies one command and names the versions it moved. Off the main thread:
-/// a settings write waits on the actor and its save, and a sidebar command
-/// may call git.
 #[tauri::command]
 pub async fn er_send(
     command: Command,
@@ -26,9 +23,6 @@ pub async fn er_send(
     }
 }
 
-/// Each key's content at its published version, in the order asked. Off the
-/// main thread: the first `settings` read starts the settings actor, which
-/// loads the config.
 #[tauri::command]
 pub async fn er_fetch(
     keys: Vec<ResourceKey>,
@@ -38,8 +32,6 @@ pub async fn er_fetch(
     blocking(move || super::fetch_all(&desktop, keys)).await
 }
 
-/// Each key's published version, so a listener that attached late learns
-/// what it missed without fetching the content.
 #[tauri::command]
 pub async fn er_versions(
     keys: Vec<ResourceKey>,

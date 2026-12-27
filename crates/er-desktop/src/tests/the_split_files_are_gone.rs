@@ -1,7 +1,3 @@
-//! `route_helpers.rs` and `page_view.rs` held helpers for several callers.
-//! Each helper now sits with the module that calls it, and the two files stay
-//! gone so a helper with one caller does not collect there again.
-
 use std::path::Path;
 
 #[test]

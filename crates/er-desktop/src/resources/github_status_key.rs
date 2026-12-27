@@ -1,6 +1,3 @@
-//! The PR a tab's GitHub status belongs to, read from the PR-list cache. The
-//! status resource and the diff sync both resolve it.
-
 use std::collections::HashMap;
 
 use er_service::app_records::sidebar::PrInfo;
@@ -31,7 +28,6 @@ pub fn resolve_github_status_key_for(
     origin: Option<&str>,
     pr_cache: &HashMap<String, Vec<PrInfo>>,
 ) -> Option<(String, String, u64)> {
-    // 1. Remote PR: slug + number directly.
     if let (Some(slug), Some(number)) = (tab.remote_repo, tab.pr_number) {
         return slug
             .split_once('/')
@@ -63,11 +59,6 @@ pub fn resolve_github_status_key_for(
             });
     }
 
-    // 3. Plain branch / working tab: match by head_ref, preferring an OPEN PR.
-    //    When the tab knows its own remote (branch tabs resolve it from the
-    //    repo's git remote), restrict the match to that repo — otherwise a
-    //    branch name that exists in several repos matches an arbitrary PR in
-    //    the wrong one.
     pr_cache
         .iter()
         .filter(|(slug, _)| {

@@ -375,10 +375,6 @@ fn every_refresh_and_status_fetch_goes_through_its_guard() {
             );
         }
     }
-    // The two kicks and the synchronous fetch an action waits for live with
-    // the owner, whose tests hold them to their guards.
-    // Each fetch call outside its definition sits under a begin whose guard
-    // is kept.
     for (path, text) in &sources {
         let lines: Vec<&str> = text.lines().collect();
         for (i, line) in lines.iter().enumerate() {

@@ -15,8 +15,6 @@ use crate::resources::{self, Watched};
 use crate::service::actor_key;
 use crate::state::DesktopState;
 
-/// How long a read may take while the tab's actor is held. A read that sent
-/// the actor a command and waited would take the full reply timeout.
 const BOUND: Duration = Duration::from_secs(2);
 const WAIT: Duration = Duration::from_secs(10);
 
@@ -103,8 +101,6 @@ fn diff_key(key: TabKey) -> ResourceKey {
     }
 }
 
-/// Fetches `key`'s diff on a thread of its own, so a fetch that waits on a
-/// held actor fails the bound instead of hanging the test.
 fn fetch_within_bound(state: &DesktopState, key: TabKey) -> (Versioned<Resource>, Duration) {
     let desktop = state.clone();
     let (tx, rx) = mpsc::channel();
@@ -206,7 +202,6 @@ fn the_push_after_the_load_brings_the_rows_of_a_tab_nothing_loaded() {
 fn an_unlisted_key_is_not_found() {
     with_storage(|dir| {
         let state = state_over(dir, fake_ports());
-        // A listed tab, so a fetch that fell back to any tab would answer.
         listed(&state, dir, "one");
         let fetched = resources::fetch(&state, diff_key(TabKey::next()));
         let kind = fetched.err().map(|e| e.kind);
