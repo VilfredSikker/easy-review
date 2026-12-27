@@ -17,6 +17,7 @@ pub struct PrCard {
     pub head: String,
     pub url: String,
     pub author: String,
+    pub checks_error: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]

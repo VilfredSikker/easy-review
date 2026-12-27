@@ -9,7 +9,9 @@ use er_service::front_end::arena::{
     ArenaStartParams, ReviewerRef, Verdict,
 };
 use er_service::front_end::config::ErConfig;
-use er_service::{ArenaCommand, ArenaContext, Command, Reply, TabContent, TabEntry, WorkspaceView};
+use er_service::{
+    ArenaCommand, ArenaContext, Command, Reply, TabContent, TabEntry, WorkspaceError, WorkspaceView,
+};
 
 use crate::service::actor_key;
 use crate::state::DesktopState;
@@ -136,11 +138,18 @@ fn unexpected(answer: impl std::fmt::Debug) -> ErError {
     )
 }
 
+fn send_failed(error: WorkspaceError) -> ErError {
+    match error {
+        WorkspaceError::CostLimit(_) => ErError::from(error),
+        other => failed(other),
+    }
+}
+
 fn send(desktop: &DesktopState, key: &str, command: ArenaCommand) -> Result<Reply, ErError> {
     let reply = desktop
         .service
         .send_and_wait(key, Command::Arena(command))
-        .map_err(failed)?;
+        .map_err(send_failed)?;
     desktop.desktop_revision.fetch_add(1, Ordering::Relaxed);
     Ok(reply)
 }
@@ -400,6 +409,17 @@ diff --git a/src/lib.rs b/src/lib.rs
         };
         let settings = dir.join("config.toml");
         Arc::new(crate::service::host(deps, settings, &owner, relay, None))
+    }
+
+    #[test]
+    fn a_cost_refusal_reaches_the_page_as_its_own_kind() {
+        let message = "estimated batch cost $31.00 exceeds limit $25.00; pass confirm=true";
+        let cost = send_failed(WorkspaceError::CostLimit(message.to_string()));
+        assert_eq!(cost.kind, ErErrorKind::CostLimit);
+        assert_eq!(cost.message, message);
+        let other = send_failed(WorkspaceError::Failed("no reviewers".to_string()));
+        assert_eq!(other.kind, ErErrorKind::Refused);
+        assert_eq!(other.message, "no reviewers");
     }
 
     fn fake_ref() -> ReviewerRef {

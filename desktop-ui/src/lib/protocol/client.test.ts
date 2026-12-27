@@ -21,3 +21,9 @@ describe("isNotFound", () => {
     expect(asErError({ kind: "not_found", message: "x" }).kind).toBe("not_found");
   });
 });
+
+describe("asErError", () => {
+  test("keeps the arena cost refusal's own kind", () => {
+    expect(asErError({ kind: "cost_limit", message: "over" })).toEqual({ kind: "cost_limit", message: "over" });
+  });
+});

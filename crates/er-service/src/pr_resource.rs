@@ -16,6 +16,7 @@ pub fn pr_resource(content: &TabContent) -> TabPr {
         head: pr.head_branch.clone(),
         url: pr.url.clone(),
         author: pr.author.clone(),
+        checks_error: pr.checks_error.clone(),
     });
     let stack =
         crate::pr_stack::stack_source(&content.tab, content.pr.overview.as_ref()).map(|_| {

@@ -244,6 +244,7 @@ pub(super) fn overview(author: &str) -> PrOverviewData {
         head_branch: "feature".into(),
         checks: Vec::new(),
         reviewers: Vec::new(),
+        checks_error: None,
     }
 }
 

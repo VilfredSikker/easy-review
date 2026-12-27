@@ -22,7 +22,7 @@
   import CommentsCard from "$lib/components/CommentsCard.svelte";
   import ReviewerCommentsPopover from "./ReviewerCommentsPopover.svelte";
   import { olderApprovalNote } from "$lib/reviewerComments";
-  import { asideFileGroups, checkRows, prStatus, type CheckState } from "./overviewModel";
+  import { asideFileGroups, checkRows, checksNotice, prStatus, type CheckState } from "./overviewModel";
   import { overviewSectionId } from "./overviewSection";
   import OverviewSection from "./OverviewSection.svelte";
 
@@ -44,6 +44,7 @@
   const ai = $derived(snap?.ai ?? null);
   const status = $derived(github ? prStatus(github) : null);
   const checks = $derived(checkRows(github?.checks ?? []));
+  const checksUnread = $derived(checksNotice(snap?.pr, checks.length));
   const reviewers = $derived(github?.reviewers ?? []);
   const groups = $derived(asideFileGroups(snap));
   const fileCount = $derived(groups.reduce((n, g) => n + g.files.length, 0));
@@ -171,9 +172,12 @@
     </OverviewSection>
   {/if}
 
-  {#if checks.length > 0}
+  {#if checks.length > 0 || checksUnread}
     <OverviewSection name="aside-checks" title="Checks">
       <h3 class={h3}>Checks <span class="normal-case tracking-normal text-fg-3">{checks.length}</span></h3>
+      {#if checksUnread}
+        <p class="mb-1.5 text-[12px] text-warning [overflow-wrap:anywhere]" role="status" data-testid="overview-checks-unread">{checksUnread}</p>
+      {/if}
       <div class="-mr-1.5 grid max-h-[220px] gap-1.5 overflow-y-auto pr-1.5">
         {#each checks as check, i (`${check.name}:${i}`)}
           <div class="flex min-w-0 items-center gap-2 text-[12px]">

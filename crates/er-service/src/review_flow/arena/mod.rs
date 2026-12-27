@@ -36,8 +36,8 @@ pub use orchestrator::{
     estimate_latency_sec, min_survivors_required, reconcile_stale_runs,
     reconcile_stale_runs_excluding, resolve_arbiter, scope_git_mode, start_arena_batch,
     start_arena_run, start_review_flow_run, start_seeded_run, AgentGroupStart,
-    ArenaBatchStartParams, ArenaDiffPreview, ArenaRunInputs, ArenaStartParams, SeededStartParams,
-    ARENA_ROUNDS_V1, DEFAULT_COST_LIMIT_USD, MIN_QUORUM,
+    ArenaBatchStartParams, ArenaDiffPreview, ArenaRunInputs, ArenaStartParams, CostLimitExceeded,
+    SeededStartParams, ARENA_ROUNDS_V1, DEFAULT_COST_LIMIT_USD, MIN_QUORUM,
 };
 pub use projections::{
     arbiter_display_label, build_arbiter_view, build_funnel, build_matrix, build_snapshot,

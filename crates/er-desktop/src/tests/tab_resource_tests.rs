@@ -66,6 +66,7 @@ fn remote_overview() -> er_core::pr_overview::PrOverviewData {
         head_branch: "feature".to_string(),
         checks: Vec::new(),
         reviewers: Vec::new(),
+        checks_error: None,
     }
 }
 

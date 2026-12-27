@@ -799,7 +799,7 @@ export const prDraft: Pr = {
   base: "main",
   head: "show-experiment-params",
   url: "https://github.com/northwind/ledger/pull/1090",
-  author: "dev",
+  author: "dev",  checks_error: null,
 };
 
 export const worktreesMulti: WorktreeRecord[] = [

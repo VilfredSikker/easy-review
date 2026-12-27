@@ -15,6 +15,7 @@ pub enum ErErrorKind {
     Moved,
     Stale,
     Refused,
+    CostLimit,
     Timeout,
     Disconnected,
     Github,

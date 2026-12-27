@@ -10,6 +10,8 @@ pub struct PrOverviewData {
     pub head_branch: String,
     pub checks: Vec<CiCheck>,
     pub reviewers: Vec<ReviewerStatus>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checks_error: Option<String>,
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]

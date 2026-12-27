@@ -381,6 +381,7 @@ export interface Pr {
   head: string;
   url: string;
   author: string;
+  checks_error: string | null;
 }
 
 export interface Panels {

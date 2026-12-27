@@ -82,6 +82,7 @@ fn overview(title: &str) -> er_github::PrOverviewData {
         head_branch: "feature".to_string(),
         checks: Vec::new(),
         reviewers: Vec::new(),
+        checks_error: None,
     }
 }
 

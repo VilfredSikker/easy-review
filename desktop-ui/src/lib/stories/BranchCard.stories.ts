@@ -81,6 +81,7 @@ export const ChecksPending: Story = {
       head: "wip/refactor",
       url: "https://github.com/northwind/ledger/pull/99",
       author: "dev",
+      checks_error: null,
     },
     reviewed_count: 1,
     total_count: 4,

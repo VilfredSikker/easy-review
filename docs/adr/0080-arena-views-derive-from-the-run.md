@@ -2,6 +2,8 @@
 
 _Area: desktop-protocol._
 
+_Amended by ADR 0205: the over-limit refusal has its own error kind, and the front end matches on it instead of the text._
+
 The arena engine records findings, ballots and verdicts; it does not record the labels, brackets, funnel counts or progress the desktop shows. Rather than widen the wire for each view, `desktop-ui/src/lib/arena/arenaView.ts`, `desktop-ui/src/lib/arena/verificationView.ts` and `desktop-ui/src/lib/arena/projections.ts` derive them from the run snapshot, so every view of one run agrees and older runs keep rendering. Several of those derivations read as bugs or arbitrary choices without the reason.
 
 ## Choices that would surprise a reader
@@ -49,4 +51,4 @@ The rule above, derive the display from the run, also covers what the launcher s
 
 Consequences:
 - A change to a run record that moves none of the marked fields is not seen until one of them moves.
-- The front end recognises the over-limit refusal by its text (`exceeds limit`), in the store and in the launcher. A change to the engine's wording silently turns the approval prompt into a plain error. A structured error kind for the refusal would remove the match.
+- The front end recognises the over-limit refusal by its error kind, `cost_limit`, in the store and in the launcher (ADR 0205).
