@@ -1,11 +1,3 @@
-//! `hunks(tab, path, hash)`: one file's hunks, read from
-//! the content its tab's workspace published.
-//!
-//! A file the section has not parsed is parsed by its actor through
-//! `ParseFiles`, the one parse path, within the actor's reply bound. A hash
-//! the section no longer holds for the path answers `Stale`, and the page
-//! fetches `diff(tab)` again; new hunks never answer an old hash.
-
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -15,8 +7,6 @@ use er_service::{read_hunks, Command, HunkRead, TabContent, TabEntry};
 use crate::service::actor_key;
 use crate::state::DesktopState;
 
-/// The hunks `hash` names for `path` in `wire`'s diff. Version 0: what a
-/// hash names never changes, so nothing is pushed for it.
 pub fn hunks(
     desktop: &DesktopState,
     wire: er_protocol::TabKey,
@@ -29,11 +19,6 @@ pub fn hunks(
     answer(read, parse_stub, path, hash).map(|hunks| (0, Resource::Hunks(hunks)))
 }
 
-/// Reads `path`'s hunks, parsing the stub first when it is unparsed. A parse
-/// refused because another landed first is sent once more. A stub still
-/// unparsed after a refused parse answers `Stale`, so the page asks again;
-/// only a stub that an accepted parse left empty answers no hunks, which
-/// keeps the page from asking again.
 pub(crate) fn answer(
     read: impl Fn() -> Result<HunkRead, ErError>,
     mut parse: impl FnMut() -> Result<bool, ErError>,
@@ -63,9 +48,6 @@ pub(crate) fn answer(
     }
 }
 
-/// Parses every unparsed file `keys` ask for with one `ParseFiles` per tab,
-/// before the keys are read one by one. A key this cannot parse is left to
-/// its own read, which answers why.
 pub fn parse_asked(desktop: &DesktopState, keys: &[ResourceKey]) {
     let mut asked: BTreeMap<er_protocol::TabKey, Vec<(String, String)>> = BTreeMap::new();
     for key in keys {
@@ -94,9 +76,6 @@ pub fn parse_asked(desktop: &DesktopState, keys: &[ResourceKey]) {
     }
 }
 
-/// Parses `paths` on the tab's actor and waits within its reply bound.
-/// Answers false when the actor refused the parse because the diff moved
-/// under it, which a second parse can fix.
 fn parse(desktop: &DesktopState, entry: &TabEntry, paths: Vec<String>) -> Result<bool, ErError> {
     let key = entry.key;
     let command = Command::ParseFiles {
@@ -114,9 +93,6 @@ fn parse(desktop: &DesktopState, entry: &TabEntry, paths: Vec<String>) -> Result
     }
 }
 
-/// The tab's published content. A listed tab nothing loaded is asked to load
-/// without waiting, and the read answers `Stale`: the page holds no hash
-/// that content could name yet.
 fn content(desktop: &DesktopState, entry: &TabEntry) -> Result<Arc<TabContent>, ErError> {
     match desktop.service.tab_content(entry.key, &entry.descriptor) {
         Some(content) => Ok(content),

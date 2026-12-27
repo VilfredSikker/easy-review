@@ -1,10 +1,3 @@
-//! What a reader can see: the workspace targets, the active one, and each
-//! loaded tab's content (ADR 0071).
-//!
-//! The view is immutable once published. The actor builds the next one, bumps
-//! the revision, and swaps the `Arc`; a reader that grabbed the previous view
-//! keeps rendering it until it asks again.
-
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::fmt;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -26,17 +19,11 @@ pub struct WorkspaceView {
     pub targets: Vec<WorkspaceTarget>,
     pub active: Option<usize>,
     pub last_error: Option<String>,
-    /// The arena runs this actor started, by run id order. Run records stay
-    /// on disk; this section carries what only the live run knows.
     pub arena_runs: Vec<LiveArenaRun>,
     pub review_flows: Vec<LiveReviewFlow>,
     // ADR 0141
     pub earlier_deep_runs: Vec<EarlierDeepRun>,
-    /// Each loaded tab's content, by the key its caller gave. A publish
-    /// copies these pointers; the sections behind them are shared.
     pub tabs: BTreeMap<TabKey, Arc<TabContent>>,
-    /// Why a tab's first load failed, by its key, until a load succeeds or
-    /// the tab closes. A tab that loaded keeps its content instead.
     pub load_errors: BTreeMap<TabKey, LoadError>,
 }
 
@@ -46,8 +33,6 @@ pub struct LoadError {
     pub message: String,
 }
 
-/// Content compares by its section revisions: a section is replaced, never
-/// changed in place, so equal revisions are equal content.
 impl PartialEq for WorkspaceView {
     fn eq(&self, other: &Self) -> bool {
         let revisions = |view: &Self| {
@@ -119,13 +104,8 @@ impl WorkspaceView {
 pub struct LiveReviewFlow {
     pub er_dir: String,
     pub flow: ReviewFlow,
-    /// The flow is over but a stage or an arena run still writes the bucket.
     pub draining: bool,
-    /// The target each flow-owned arena run captured, by run id. A run is read
-    /// or accepted only against the target it started for.
     pub run_targets: Vec<(String, BackgroundTaskTarget)>,
-    /// For an interrupted flow, the stages a re-run would run again; empty when
-    /// it would start over.
     pub rerun_stages: Vec<String>,
 }
 
@@ -146,20 +126,12 @@ pub struct LiveArenaRun {
     pub progress: ArenaProgressState,
 }
 
-/// The actor-thread state. Private to the crate: readers only ever see a
-/// published [`WorkspaceView`].
 pub(crate) struct WorkspaceState {
     view: WorkspaceView,
     revision: u64,
-    /// Keys whose tab closed, the newest `CLOSED_KEPT`. A key is never issued
-    /// twice, so a load that lands for one after its drop belongs to a tab
-    /// that is gone. A load sent after the close is refused at dispatch, by
-    /// the app registry's list, so only the loads in flight need the set.
     closed: HashSet<TabKey>,
     closed_order: VecDeque<TabKey>,
     marks_seq: HashMap<String, u64>,
-    /// The last watched-file write sent, which the next one waits for. Only
-    /// the actor swaps it, so the lock is never contended.
     watched_write: Mutex<Option<JoinHandle<()>>>,
 }
 
@@ -192,9 +164,6 @@ impl WorkspaceState {
         &self.view
     }
 
-    /// Records an opened target, replacing the entry with the same identity so
-    /// reopening a PR refreshes its state instead of growing the list.
-    /// Returns the new revision.
     pub(crate) fn apply_opened(&mut self, target: WorkspaceTarget) -> u64 {
         if let Some(index) = self
             .view
@@ -212,27 +181,19 @@ impl WorkspaceState {
         self.bump()
     }
 
-    /// Records an effect failure. The previous active target stays active; the
-    /// error is additive so a failed reopen does not blank the workspace.
     pub(crate) fn apply_failure(&mut self, message: String) -> u64 {
         self.view.last_error = Some(message);
         self.bump()
     }
 
-    /// Raises the revision after a write the view does not carry (an
-    /// annotation sidecar change), so readers refresh.
     pub(crate) fn bump_revision(&mut self) -> u64 {
         self.bump()
     }
 
-    /// Replaces the live arena section. The caller publishes it with the
-    /// next revision.
     pub(crate) fn set_arena_runs(&mut self, runs: Vec<LiveArenaRun>) {
         self.view.arena_runs = runs;
     }
 
-    /// Replaces the flow section and answers the buckets whose flow changed,
-    /// including one that left. The caller publishes the next revision.
     pub(crate) fn set_review_flows(&mut self, flows: Vec<LiveReviewFlow>) -> Vec<String> {
         let mut changed: Vec<String> = flows
             .iter()
@@ -256,11 +217,6 @@ impl WorkspaceState {
         changed
     }
 
-    /// Applies an effect's content patch with a new revision, or refuses it
-    /// when the tab changed since the effect started. A refused patch moves
-    /// nothing but the reviewed marks it carries: they were already saved,
-    /// so they land, and their sequence orders the writes still in flight.
-    /// Answers the revision and how many reviewed marks a load cleared.
     pub(crate) fn apply_patch(
         &mut self,
         mut patch: ContentPatch,
@@ -293,8 +249,6 @@ impl WorkspaceState {
         Ok((revision, cleared))
     }
 
-    /// Records why `key`'s first load failed, at a new revision the caller
-    /// publishes. A key that closed meanwhile records nothing.
     pub(crate) fn record_load_error(&mut self, key: TabKey, message: String) {
         if self.closed.contains(&key) || self.view.tabs.contains_key(&key) {
             return;
@@ -305,10 +259,6 @@ impl WorkspaceState {
             .insert(key, LoadError { revision, message });
     }
 
-    /// Records the close of a key that holds no content, so a first load in
-    /// flight for it is refused when it lands, and moves no revision: the view
-    /// does not change. False when the key holds content, which a drop patch
-    /// removes with a new revision.
     pub(crate) fn drop_unloaded(&mut self, key: TabKey) -> bool {
         if self.view.tabs.contains_key(&key) {
             return false;
@@ -342,8 +292,6 @@ impl WorkspaceState {
     }
 }
 
-/// Two targets are the same workspace entry when they name the same PR in the
-/// same repo. A missing PR number (a remote-only tab) falls back to the label.
 fn same_target(left: &WorkspaceTarget, right: &WorkspaceTarget) -> bool {
     left.repo_root == right.repo_root
         && left.remote == right.remote

@@ -6,16 +6,11 @@ export interface LiveIndicator {
 }
 
 export interface LiveInput {
-  /** The view is a PR diff (remote PR tab, or the PR side of the Local|PR toggle). */
   isPrView: boolean;
-  /** `snapshot.diff_stale`: the PR head moved past what the diff was built from. */
   diffStale: { message?: string } | null | undefined;
   branch: string;
 }
 
-/** Stale only applies to a PR diff: a local worktree is re-read from disk as
- *  it changes, so it cannot be behind anything. Staleness wins over live so a
- *  moved head is never presented as current. */
 export function deriveLiveIndicator(input: LiveInput): LiveIndicator {
   if (input.isPrView && input.diffStale) {
     return {

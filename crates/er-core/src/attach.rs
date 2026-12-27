@@ -155,8 +155,8 @@ pub fn placed_path<F: Borrow<DiffFile>>(files: &[F], stored: &str) -> Option<Str
 }
 
 impl FileFacts {
-    fn text(&self, path: &str) -> Option<Vec<&str>> {
-        self.texts.get(path).map(|text| text.lines().collect())
+    fn text(&self, path: &str) -> Option<&str> {
+        self.texts.get(path).map(|text| &**text)
     }
 
     pub fn knows_blob(&self, path: &str, saved: Option<&str>) -> bool {
@@ -203,11 +203,11 @@ fn first_place<'a>(
     first
 }
 
-fn place_line(anchor: &CommentAnchor, file: &DiffFile, text: Option<Vec<&str>>) -> Place {
+fn place_line(anchor: &CommentAnchor, file: &DiffFile, text: Option<&str>) -> Place {
     place_relocated(relocate_comment(anchor, file), anchor, text)
 }
 
-fn place_finding_line(anchor: &CommentAnchor, file: &DiffFile, text: Option<Vec<&str>>) -> Place {
+fn place_finding_line(anchor: &CommentAnchor, file: &DiffFile, text: Option<&str>) -> Place {
     let result = match relocate_comment(anchor, file) {
         RelocationResult::Relocated {
             new_hunk_index,
@@ -231,11 +231,7 @@ fn holds_content(file: &DiffFile, hunk_index: usize, line: usize, content: &str)
     })
 }
 
-fn place_relocated(
-    result: RelocationResult,
-    anchor: &CommentAnchor,
-    text: Option<Vec<&str>>,
-) -> Place {
+fn place_relocated(result: RelocationResult, anchor: &CommentAnchor, text: Option<&str>) -> Place {
     match result {
         RelocationResult::Unchanged => Place::Original,
         RelocationResult::Relocated {
@@ -257,11 +253,11 @@ fn place_relocated(
     }
 }
 
-fn outside_hunks(anchor: &CommentAnchor, text: Option<Vec<&str>>) -> Place {
-    let (Some(stored), Some(lines), Side::New) = (anchor.line_start, text, anchor.side) else {
+fn outside_hunks(anchor: &CommentAnchor, text: Option<&str>) -> Place {
+    let (Some(stored), Some(text), Side::New) = (anchor.line_start, text, anchor.side) else {
         return Place::detached(DetachReason::LineGone);
     };
-    match relocate_in_text(anchor, &lines) {
+    match relocate_in_text(anchor, &text.lines().collect::<Vec<_>>()) {
         TextMatch::Same => Place::OutsideHunks { line_start: stored },
         TextMatch::Moved { line } => Place::OutsideHunks { line_start: line },
         TextMatch::Gone => Place::detached(DetachReason::LineGone),
@@ -284,7 +280,7 @@ fn place_checked_line(
     finding: &Finding,
     checked: CheckedLine,
     file: &DiffFile,
-    text: Option<Vec<&str>>,
+    text: Option<&str>,
 ) -> Place {
     let hunk_index = hunk_holding(file, checked.line);
     let length = finding
@@ -334,7 +330,7 @@ fn finding_anchor(finding: &Finding) -> CommentAnchor {
 fn place_finding_in(
     finding: &Finding,
     file: &DiffFile,
-    text: Option<Vec<&str>>,
+    text: Option<&str>,
     unchanged: bool,
 ) -> Place {
     if let Some(checked) = finding.checked_line {
@@ -555,20 +551,22 @@ impl Planner<'_> {
                     };
                 }
                 None => Place::Unverified,
-                Some(lines) => match relocate_in_text(&row.anchor, &lines) {
-                    TextMatch::Same => Place::Original,
-                    TextMatch::Moved { line } => Place::Moved {
-                        hunk_index: None,
-                        line_start: line,
-                        line_end: row
-                            .line_start
-                            .and_then(|start| shifted_end(start, row.line_end, line)),
-                    },
-                    TextMatch::Gone => Place::detached(DetachReason::LineGone),
-                    TextMatch::Ambiguous { near } => {
-                        Place::detached(DetachReason::Ambiguous { near: Some(near) })
+                Some(text) => {
+                    match relocate_in_text(&row.anchor, &text.lines().collect::<Vec<_>>()) {
+                        TextMatch::Same => Place::Original,
+                        TextMatch::Moved { line } => Place::Moved {
+                            hunk_index: None,
+                            line_start: line,
+                            line_end: row
+                                .line_start
+                                .and_then(|start| shifted_end(start, row.line_end, line)),
+                        },
+                        TextMatch::Gone => Place::detached(DetachReason::LineGone),
+                        TextMatch::Ambiguous { near } => {
+                            Place::detached(DetachReason::Ambiguous { near: Some(near) })
+                        }
                     }
-                },
+                }
             },
         };
         PlannedAnchor {

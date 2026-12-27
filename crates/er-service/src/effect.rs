@@ -1,9 +1,3 @@
-//! Off-actor effects: the code that may block.
-//!
-//! This module runs on an effect thread, never on the actor loop, so its
-//! `deps.ports()` call passes the guard. It resolves open targets and loads
-//! each tab's content; the actor applies what a load returns.
-
 use std::borrow::Borrow;
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
@@ -125,17 +119,12 @@ fn label(parts: &PrParts) -> String {
     }
 }
 
-/// The bucket `tab`'s private sidecars live in, in the mode it shows: its
-/// managed root, else the unresolved root of its repo. A load stores it as
-/// `TabContext::er_dir`.
 pub fn tab_bucket(git: &dyn er_git::Git, tab: &ResolvedTab) -> String {
     managed_root(&tab.identity(), git)
         .unwrap_or_else(|| unresolved_root(&tab.repo_root, git))
         .er_dir()
 }
 
-/// The bucket a saved tab's first load would use, with no load: its
-/// descriptor resolved as a restore does, in the mode it opens on.
 pub fn descriptor_bucket(
     git: &dyn er_git::Git,
     tab: &TabDescriptor,
@@ -145,8 +134,6 @@ pub fn descriptor_bucket(
     Ok(tab_bucket(git, &resolved))
 }
 
-/// The input of a tab's first load: its descriptor resolved as a restore
-/// does, shown in `mode` when one is given.
 pub(crate) fn first_load(
     deps: &WorkspaceDeps,
     tab: &TabDescriptor,
@@ -154,7 +141,6 @@ pub(crate) fn first_load(
 ) -> Result<LoadInput, WorkspaceError> {
     let mut resolved = resolve_descriptor(&*deps.ports().git, tab)
         .map_err(|error| failed("resolve the tab", error))?;
-    // A tab opened straight into History returns to the view it opens on.
     let history = HistoryInput {
         prev: None,
         return_mode: er_git::history::return_mode(
@@ -192,19 +178,10 @@ pub(crate) fn first_load(
 
 pub(crate) struct LoadInput {
     pub tab: ResolvedTab,
-    /// Clear reviewed marks whose file moved. A mode switch keeps them: the
-    /// views show different diffs, so a different hash is not a change.
     pub auto_unmark: bool,
-    /// Re-read the checkout's branch first, as a refresh of a plain tab does.
     pub recheck_branch: bool,
-    /// Fetch the refs the diff compares first, as a sync or a first entry into
-    /// the PR diff does: a local PR's head and base, or a branch view's
-    /// `origin/<base>`.
     pub fetch_pr_refs: bool,
     pub pr_refs_fetched: bool,
-    /// The AI state the tab held, `None` for a tab not loaded yet. A plain
-    /// tab's non-branch view fetches the branch diff only when it held data,
-    /// and a reload keeps its staleness.
     pub prev_ai: Option<Arc<AiSection>>,
     pub prev_branch_diff_hash: String,
     pub expanded: BTreeSet<String>,
@@ -212,15 +189,9 @@ pub(crate) struct LoadInput {
     pub prev_pr: Option<Arc<PrSection>>,
     pub refresh_pr: bool,
     pub adopt_head_oid: Option<String>,
-    /// What the desktop's probes last posted, measured again against the
-    /// loaded diff.
     pub tips: RemoteTips,
     pub history: HistoryInput,
-    /// The diff the tab held. History, Conflicts and Hidden keep its hashes
-    /// and PR head.
     pub prev_meta: Option<Arc<DiffMeta>>,
-    /// Whether Staged still shows the last commit; the load clears it by the
-    /// rules on `committed_unpushed` in the content.
     pub committed_unpushed: bool,
     pub kept: Option<KeptDiff>,
     pub warmed: Option<(String, Option<String>)>,
@@ -259,10 +230,6 @@ fn shows_last_commit(git: &dyn er_git::Git, tab: &ResolvedTab) -> bool {
         && git.diff_raw_range("HEAD~1", "HEAD", &tab.repo_root).is_ok()
 }
 
-/// Fetches a branch view's `origin/<base>` again, so a sync compares against
-/// current origin. Best effort: offline, the diff is still
-/// recomputed against the base already fetched. A base pinned under
-/// `refs/er/` is a deleted branch's last commit, with nothing on origin.
 fn fetch_branch_base(git: &dyn er_git::Git, tab: &mut ResolvedTab) {
     let base = tab.base_branch.clone();
     let base_short = base.strip_prefix("origin/").unwrap_or(&base);
@@ -274,9 +241,6 @@ fn fetch_branch_base(git: &dyn er_git::Git, tab: &mut ResolvedTab) {
     }
 }
 
-/// `base` as a ref the diff can use: a read-only branch
-/// view takes a ref already present, `origin/<base>` first; every other tab
-/// takes the local branch, `origin/<base>`, or fetches it from origin.
 pub(crate) fn resolve_base(
     deps: &WorkspaceDeps,
     tab: &ResolvedTab,
@@ -308,10 +272,6 @@ pub(crate) fn resolve_base(
         .map_err(|error| failed("resolve the base", error))
 }
 
-/// Loads one tab's content in its mode, by the steps a full diff refresh
-/// runs on a `TabState`: fetch and parse the diff, hash it, load and assemble
-/// the AI sidecars, follow moved comments, mark stale findings, and clear the
-/// reviewed marks that no longer hold.
 pub(crate) fn load_tab(
     deps: &WorkspaceDeps,
     mut input: LoadInput,
@@ -328,9 +288,6 @@ pub(crate) fn load_tab(
             .current_branch(&tab.repo_root)
             .map_err(|error| failed("read the checkout's branch", error))?;
     }
-    // Resolved on every load by the desktop watcher's rule, so a branch
-    // checked out, or moved to another worktree, since the last load is read
-    // from where it is now.
     let watched = er_git::checkout::watched_branch(
         tab.identity().is_remote(),
         tab.local_branch_view.as_deref(),
@@ -360,8 +317,6 @@ pub(crate) fn load_tab(
             fetch_branch_base(git, &mut tab);
         }
     }
-    // History, Conflicts and Hidden diff no scope: each loads its own files,
-    // and History's list reads the PR section, so that loads first.
     let mut own = None;
     let mut conflicts = None;
     if own_diff(tab.mode) {
@@ -821,9 +776,6 @@ impl Shown {
     }
 }
 
-/// The AI state of `content` read again from its sidecars: per-file staleness
-/// is kept, since only a diff refresh recomputes it. `None` when the sidecars
-/// have not moved since the content read them, unless `always`.
 pub(crate) fn reload_ai(
     deps: &WorkspaceDeps,
     content: &TabContent,
@@ -868,8 +820,6 @@ pub(crate) fn reload_ai(
     })
 }
 
-/// The buckets a tab's AI state reads, the view's own first: the
-/// GitHub-comment bucket, then both tour buckets, each once.
 fn stamped_dirs(
     er_dir: &str,
     comments_dir: &str,
@@ -893,13 +843,6 @@ fn stamped_dirs(
     dirs
 }
 
-/// Drops the marks whose file left the diff or changed since it was marked.
-/// A tab that persists its marks drops them from the saved marks, read and
-/// saved under the scope lock, so a toggle saved since the load read `marks`
-/// stays; `marks` becomes what was saved. Only a mark still as the load read
-/// it is judged: one toggled since was hashed against a newer diff than
-/// `raw`. When `marks` itself clears nothing, nothing is locked or saved.
-/// Answers how many were dropped, and the sequence a save took under the lock.
 pub(crate) fn clear_moved_marks(
     marks: &mut HashMap<String, String>,
     raw: &str,
@@ -942,8 +885,6 @@ pub(crate) fn clear_moved_marks(
     (clear(marks), None)
 }
 
-/// Fetches each listed file again with its count, as `+` asks;
-/// answers the counts whose file the diff still holds and fetched.
 fn with_context(
     deps: &WorkspaceDeps,
     tab: &ResolvedTab,
@@ -965,8 +906,6 @@ fn with_context(
         .collect()
 }
 
-/// Whether the tab's files can be fetched again with another count: a remote
-/// PR has no clone, and History's files are one commit's.
 fn takes_context(tab: &ResolvedTab) -> bool {
     !tab.identity().is_remote() && tab.mode != DiffMode::History
 }
@@ -1011,10 +950,6 @@ pub(crate) fn refetch_context(
     Ok(file)
 }
 
-/// Parses the named lazy files of a loaded diff, each on its own copy, and
-/// answers the ones a parse filled with their index in the section. With
-/// `expand`, a compacted file is parsed in full too, and its path is answered
-/// beside the files.
 pub(crate) fn parse_files(
     deps: &WorkspaceDeps,
     tab: &ResolvedTab,
@@ -1051,9 +986,6 @@ pub(crate) fn parse_files(
     (files, expanded)
 }
 
-/// Parses a compacted file in full: from the raw
-/// diff when the tab has no checkout to ask (a remote or local PR), from git
-/// otherwise.
 fn expand_file(
     deps: &WorkspaceDeps,
     tab: &ResolvedTab,

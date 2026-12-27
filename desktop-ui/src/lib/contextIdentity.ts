@@ -42,14 +42,9 @@ function findPrInProjects(
 export interface ContextTitle {
   repo: string;
   prNumber: number | null;
-  /** PR title, or the tab label / branch when the view is not a PR. */
   title: string;
 }
 
-/** Breadcrumb "repo / #N title" for the top bar. Same fallback order as
- *  `resolveContextIdentity`: remote PR stubs often carry no `snapshot.pr`, so
- *  the title falls through to GitHub status, the sidebar PR lists, then the
- *  tab label and branch, so the bar never renders empty on a loaded tab. */
 export function resolveContextTitle(
   snapshot: PageView | null | undefined,
 ): ContextTitle {
@@ -92,9 +87,6 @@ function repoName(
   return firstNonEmpty(sidebarProjects(snapshot).find((p) => p.is_active)?.name);
 }
 
-/** Branch title + base ref for the context bar. Empty snapshot.branch/base
- *  is common on remote PR stubs; fall back to GitHub status, PR card, then
- *  the sidebar PR lists. */
 export function resolveContextIdentity(
   snapshot: PageView | null | undefined,
 ): { branch: string; base: string } {

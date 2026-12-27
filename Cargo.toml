@@ -10,7 +10,6 @@ license = "MIT"
 repository = "https://github.com/VilfredSikker/easy-review"
 
 [workspace.dependencies]
-# shared deps — pin once, reuse across crates
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 schemars = "1"
@@ -23,82 +22,59 @@ dirs = "6"
 notify = "8"
 notify-debouncer-mini = "0.7"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
-# Exact: the TypeScript it generates is committed, so an update is a
-# deliberate `just protocol-gen`, never a side effect of `cargo update`.
 ts-rs = "=12.0.1"
 
-# Lint is a gate, in two tiers (docs/adr/0038-lint-is-a-ratcheted-gate.md).
-# `just clippy` runs it through er-lint-gate, which fails on any diagnostic
-# except the budgeted lints listed under [workspace.metadata.lint-gate]; those
-# are counted per file against clippy-warning-budget.json and may only shrink.
+# ADR 0038
 [workspace.lints.clippy]
-# ── error tier ──────────────────────────────────────────────────────────────
-# Pedantic is on as a group, so a pedantic lint with no hits today guards new
-# code for free. The allows below each had many hits that are an idiom here,
-# or churn with no reader benefit.
 pedantic = { level = "deny", priority = -1 }
-uninlined_format_args = "allow"          # `{}` with a trailing arg reads fine
-missing_errors_doc = "allow"             # internal crates; errors are anyhow strings
+uninlined_format_args = "allow"
+missing_errors_doc = "allow"
 missing_panics_doc = "allow"
-must_use_candidate = "allow"             # would tag most getters
-doc_markdown = "allow"                   # prose names like GitHub, macOS
-needless_pass_by_value = "allow"         # Tauri commands must take owned args
+must_use_candidate = "allow"
+doc_markdown = "allow"
+needless_pass_by_value = "allow"
 map_unwrap_or = "allow"
 manual_string_new = "allow"
 redundant_closure_for_method_calls = "allow"
-too_many_lines = "allow"                 # a length cap splits one coherent idea in two
+too_many_lines = "allow"
 manual_let_else = "allow"
 single_match_else = "allow"
-match_same_arms = "allow"                # arms kept separate on purpose, per case
+match_same_arms = "allow"
 items_after_statements = "allow"
 if_not_else = "allow"
 similar_names = "allow"
 explicit_iter_loop = "allow"
 assigning_clones = "allow"
 format_push_string = "allow"
-needless_raw_string_hashes = "allow"     # prompt templates keep r#"…"# uniform
+needless_raw_string_hashes = "allow"
 cast_possible_truncation = "allow"
 cast_possible_wrap = "allow"
 cast_precision_loss = "allow"
 cast_sign_loss = "allow"
-struct_excessive_bools = "allow"         # snapshot/config structs mirror flags
+struct_excessive_bools = "allow"
 implicit_hasher = "allow"
 case_sensitive_file_extension_comparisons = "allow"
-unnecessary_wraps = "allow"              # Result/Option signatures match sibling handlers
+unnecessary_wraps = "allow"
 default_trait_access = "allow"
 unreadable_literal = "allow"
 wildcard_imports = "allow"
 bool_to_int_with_if = "allow"
-# Keep `if let Some(x) = … { } else { }` over `Option::map_or[_else]`: the
-# branches here are usually multi-statement, and the if-let form reads better.
-# A nursery lint, so this only matters if nursery is ever enabled.
 option_if_let_else = "allow"
-# The desktop's App mutex guard is held across state work inside commands on
-# purpose; dropping it earlier is churn with no IO win. Also nursery.
 significant_drop_tightening = "allow"
 
 dbg_macro = "deny"
 todo = "deny"
 unimplemented = "deny"
 undocumented_unsafe_blocks = "deny"
-# Restriction lints probed and left off: indexing_slicing (it fires on nearly
-# every index, far too many sites to budget or review one by one),
-# let_underscore_must_use (`let _ = tx.send(..)` is the idiom for a receiver
-# that may be gone), str_to_string (churn), panic (its hits are test helpers),
-# print_stderr (the front ends and dev_log write to stderr on purpose), and
-# cognitive_complexity (nothing calibrates a threshold for it, so it would land
-# as an unread warning).
 
-# ── warn tier: budgeted per file in clippy-warning-budget.json ──────────────
 unwrap_used = "warn"
 expect_used = "warn"
-string_slice = "warn"                    # byte-index slicing panics off a UTF-8 boundary
-excessive_nesting = "warn"               # threshold in clippy.toml
-allow_attributes = "warn"                # prefer #[expect], which fails once unneeded
+string_slice = "warn"
+excessive_nesting = "warn"
+allow_attributes = "warn"
 allow_attributes_without_reason = "warn"
 
 [workspace.metadata.lint-gate]
-# The warn tier. Every other diagnostic fails the gate outright.
 budgeted = [
     "clippy::too_many_arguments",
     "clippy::type_complexity",
@@ -110,14 +86,9 @@ budgeted = [
     "clippy::allow_attributes_without_reason",
     "er::impl_cohesion",
 ]
-# An inherent impl is flagged when its methods fall into more than max-groups
-# groups that never use each other, each spanning min-group-lines or more.
 impl-cohesion = { max-groups = 1, min-group-lines = 40 }
 
-# A direct `std::fs`, `File::` or `OpenOptions::` call is an error outside these
-# files (ADR 0115). Test code is exempt: a `#[cfg(test)]` item, and every file
-# reached only through a `#[cfg(test)] mod`. Review keeps the list from growing;
-# an entry with no findings fails as stale.
+# ADR 0115
 disk-access = { allow = [
   "crates/er-agent/src/agent_runtime.rs",
   "crates/er-agent/src/env_path.rs",
@@ -178,20 +149,12 @@ disk-access = { allow = [
   "crates/er-tui/src/update.rs",
 ] }
 
-# A hand-built GitHub comment intent is an error outside these files; every
-# other module goes through `er_core::promote`. The list is shrink-only: an entry
-# with no findings fails as stale.
 comment-boundary = { allow = [
   "crates/er-service/src/github_posts/session.rs",
   "crates/er-service/src/github_posts/post.rs",
   "crates/er-github/src/review.rs",
 ] }
 
-# A program spawn outside the agent runtime: every `Command::new` in a crate's
-# `src/` is an error unless its file is on one of these lists. OS handoffs are
-# whole files, one per crate, at exactly crates/<crate>/src/os_launch.rs; the
-# list is permanent and is not shrink-checked. There is no allow list: an
-# agent spawn outside er-agent is an error.
 agent-spawn-os-launch = [
   "crates/er-git/src/os_launch.rs",
   "crates/er-service/src/os_launch.rs",
@@ -199,12 +162,9 @@ agent-spawn-os-launch = [
   "crates/er-tui/src/os_launch.rs",
 ]
 
-# `Command::new("git")` outside the crate that owns git: call the Git trait.
-# There is no allow-list; every spawn outside the home crate is an error.
 [workspace.metadata.lint-gate.spawn.git]
 home = "crates/er-git"
 
-# `Command::new("gh")` outside the crate that owns GitHub: call the GitHub trait.
 [workspace.metadata.lint-gate.spawn.gh]
 home = "crates/er-github"
 

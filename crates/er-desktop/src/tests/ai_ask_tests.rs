@@ -17,10 +17,6 @@ use crate::service::actor_key;
 use crate::state::DesktopState;
 use er_service::ServiceHost;
 
-/// A provider that waits for the gate file, then answers with its own
-/// arguments, so the reply names the model it ran. It stops waiting after
-/// about thirty seconds, so a test that fails before it opens the gate
-/// leaves no shell behind.
 fn config(gate: &Path) -> String {
     let gate = gate.display();
     format!(
@@ -446,7 +442,6 @@ fn no_desktop_module_plans_a_card_ask() {
             }
         }
     }
-    // Built at run time, so this test's own source does not match them.
     let needles = [
         ["card", "_job"].concat(),
         ["plan_card", "_ai_invocation"].concat(),

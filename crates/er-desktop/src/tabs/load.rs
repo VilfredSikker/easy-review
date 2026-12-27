@@ -1,7 +1,3 @@
-//! The loads that no route asks for. The tab the registry makes active loads
-//! on that change, so a followed or restored stub shows its diff without
-//! waiting on a fetch. The warmer loads the active repo's other tabs at idle.
-
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -9,8 +5,6 @@ use er_service::{TabEntry, TabsView};
 
 use er_service::ServiceHost;
 
-/// Posts a load of the registry's active tab when its actor has published
-/// nothing for it. Never waits. Answers whether it posted.
 pub fn load_active(service: &ServiceHost) -> bool {
     let view = service.registry().tabs_view();
     let Some(entry) = view.active_entry() else {
@@ -20,10 +14,6 @@ pub fn load_active(service: &ServiceHost) -> bool {
         && service.request_load(entry.key, &entry.descriptor)
 }
 
-/// The tabs the warmer loads, in list order: those on the active tab's repo
-/// root, less the active tab, which activation loads. With no active tab, or
-/// one with no repo root, it warms nothing, so it never loads another
-/// project's tabs.
 pub fn warm_targets(view: &TabsView) -> Vec<TabEntry> {
     let Some(active) = view.active_entry() else {
         return Vec::new();
@@ -39,10 +29,6 @@ pub fn warm_targets(view: &TabsView) -> Vec<TabEntry> {
         .collect()
 }
 
-/// Loads each warm target its actor has published nothing for, one at a
-/// time, waiting for each reply and pausing between loads so the page's own
-/// work goes first. A tab closed or made active meanwhile is skipped.
-/// Answers how many it loaded.
 pub fn warm(service: &ServiceHost, pause: Duration) -> usize {
     let mut loaded = 0;
     for target in warm_targets(&service.registry().tabs_view()) {
@@ -62,8 +48,6 @@ pub fn warm(service: &ServiceHost, pause: Duration) -> usize {
     loaded
 }
 
-/// Runs the warmer once on a thread of its own, after `grace`, so the active
-/// tab's diff and the first frame land first.
 pub fn spawn_warmer(service: Arc<ServiceHost>, grace: Duration) {
     let _ = std::thread::Builder::new()
         .name("er-tab-warmer".into())

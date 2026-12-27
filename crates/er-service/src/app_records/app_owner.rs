@@ -1,25 +1,3 @@
-//! The app owner: the one writer of the sidebar's resources.
-//!
-//! It publishes `projects`, each project's `branches`, each remote's `prs`,
-//! each open root's `worktrees` and the `inbox` from the projects record, the
-//! metadata cache, the PR cache, the tick's worktree listing and the inbox
-//! state, and
-//! stamps a key's version only when the value it builds differs from the one
-//! it last published, so any row field that moves moves the version. It is
-//! also the one writer of the metadata cache and of the PR cache: every
-//! refresh, sweep and patch runs through it and publishes after, and so does
-//! every inbox command, the inbox sweep, every task it files in the inbox
-//! and every write of the projects record. The desktop keeps no handle to
-//! the inbox, so it writes the inbox only through the owner. The owner
-//! decides which items raise a native notification, and the desktop's
-//! notifier shows them. Changes it does not make (another process writing
-//! the projects record, the GitHub login arriving after launch) reach the
-//! resources at the next publish, which the backend tick runs.
-//!
-//! The desktop's resource host reads the owner through [`SidebarOwner`], which
-//! is why the move into the service changed neither the host's reads nor the
-//! frontend.
-
 use std::cmp::Reverse;
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -66,24 +44,11 @@ pub use inbox_open::InboxOpenTarget;
 pub use inbox_sweep::{Notifier, SweepBumps};
 
 pub trait SidebarOwner: Send + Sync {
-    /// The projects at the version last stamped; empty at version 0 before
-    /// the first publish.
     fn projects(&self) -> (u64, Projects);
-    /// One project's branches at their version. A project the owner has not
-    /// published reads empty at version 0, so a stale key in a batched fetch
-    /// does not fail the keys beside it.
     fn branches(&self, project: &str) -> (u64, Branches);
-    /// One remote's pull requests at their version; a remote the owner has
-    /// not published reads empty at version 0.
     fn prs(&self, remote: &str) -> (u64, Prs);
-    /// The worktrees of one open tab's root at their version; a root the
-    /// tick has not listed reads empty at version 0.
     fn worktrees(&self, root: &str) -> (u64, Worktrees);
-    /// The inbox at its version; empty at version 0 until the owner reads
-    /// the inbox prefs.
     fn inbox(&self) -> (u64, Inbox);
-    /// One PR's GitHub status at its version, by `owner/repo` and number; a
-    /// PR the status cache holds nothing for reads none at version 0.
     fn pr_status(&self, remote: &str, number: u64) -> (u64, PrStatus);
     fn analytics(&self, remote: &str, window_days: Option<u32>) -> (u64, RepoAnalytics);
     fn memory(&self, remote: &str) -> (u64, Memory);
@@ -103,22 +68,13 @@ pub struct AppOwner {
     gh_user: GhUser,
     worktrees: Mutex<BTreeMap<String, Worktrees>>,
     inbox: InboxHandle,
-    /// Where the inbox's kind filter comes from, once the host sets it with
-    /// `read_inbox_prefs_from`.
     inbox_prefs: OnceLock<InboxPrefs>,
-    /// Where `pr_status` comes from: each PR's last fetched GitHub status.
     gh_status: GhStatusCache,
-    /// The fetches' bookkeeping, which `jobs` and `pr_status` read.
     fetches: fetches::Fetches,
     published: Mutex<Published>,
     publishing: Mutex<()>,
-    /// Wakes the resource relay after a publish that moved a version.
     wake: Mutex<Option<Sender<()>>>,
-    /// Told after a publish that moved a version. The host that holds the
-    /// owner sets it, so the move reaches the host's events.
     publish_hook: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
-    /// Hears each PR-list fetch and sweep and each metadata refresh, with
-    /// its kind and fields.
     change_hook: OnceLock<Box<ChangeHook>>,
     notifier: OnceLock<Box<Notifier>>,
     map_queue: OnceLock<Box<MapQueue>>,
@@ -126,9 +82,6 @@ pub struct AppOwner {
 
 #[derive(Default)]
 struct Published {
-    /// The last version stamped on any key. Every key draws from this one
-    /// counter, so a project removed and added again under its id never
-    /// repeats a version a reader already holds.
     stamp: u64,
     projects: Option<Stamped<Projects>>,
     branches: BTreeMap<String, Stamped<Branches>>,
@@ -181,15 +134,10 @@ impl AppOwner {
         *lock(&self.wake) = Some(wake);
     }
 
-    /// Has `hook` hear each publish that moved a version. The last host
-    /// built over the owner wins.
     pub(crate) fn on_publish(&self, hook: impl Fn() + Send + Sync + 'static) {
         *lock(&self.publish_hook) = Some(Box::new(hook));
     }
 
-    /// Has `hook` hear each PR-list fetch and sweep and each metadata refresh
-    /// the owner runs, with its kind and fields; the desktop logs them. The
-    /// first call wins.
     pub fn set_change_hook(&self, hook: impl Fn(&str, &[(&str, String)]) + Send + Sync + 'static) {
         let _ = self.change_hook.set(Box::new(hook));
     }
@@ -201,9 +149,6 @@ impl AppOwner {
             .map_or(&unheard, |hook| hook.as_ref())
     }
 
-    /// Builds `inbox` from here on, with the kind filter `prefs` reads at
-    /// each publish; while it answers none the held inbox stays as it is.
-    /// The first call wins.
     pub fn read_inbox_prefs_from(
         &self,
         prefs: impl Fn() -> Option<InboxConfig> + Send + Sync + 'static,
@@ -261,8 +206,6 @@ impl AppOwner {
         Ok(())
     }
 
-    /// Refreshes every project's metadata, then publishes. Answers whether
-    /// the cache's fingerprint moved, which the snapshot's revision follows.
     pub fn refresh_meta(&self, git: &dyn Git, active_root: &str) -> bool {
         let hook = self.change_hook();
         let moved = meta_refresh::refresh_meta_cache(git, active_root, &self.meta, hook);
@@ -325,9 +268,6 @@ impl AppOwner {
         self.publish();
     }
 
-    /// Holds `root`'s worktree list, as the tick listed it for the active
-    /// tab, and drops the lists of roots no open tab shows. The tick
-    /// publishes next.
     pub fn hold_worktrees(&self, root: &str, worktrees: Worktrees, open_roots: &BTreeSet<String>) {
         let mut held = lock(&self.worktrees);
         held.retain(|held_root, _| held_root == root || open_roots.contains(held_root));
@@ -354,7 +294,6 @@ impl AppOwner {
             .collect();
         let files = rebuild_repo_files(&held_files);
         let changed = {
-            // Held while building, so two publishes cannot stamp out of order.
             let mut published = lock(&self.published);
             let file = projects::load();
             let metas = lock(&self.meta).clone();
@@ -466,9 +405,6 @@ impl AppOwner {
     }
 }
 
-/// The projects record's writes. Each runs through `projects.rs`, under the
-/// store's scope lock, then publishes, so the owner is the record's one
-/// writer in its process.
 impl AppOwner {
     pub fn auto_register(
         &self,
@@ -843,9 +779,6 @@ impl AppOwner {
 }
 
 impl Published {
-    /// Replaces each value that differs from the one held, under a new
-    /// version, and drops the keys of projects and remotes that left. No
-    /// inbox leaves the held one as it is.
     fn replace(
         &mut self,
         projects: Projects,
@@ -1007,9 +940,6 @@ fn rebuild_repo_files(held: &[(String, RepoFilesMark)]) -> BTreeMap<String, Repo
         .collect()
 }
 
-/// Each cached status under its `owner/repo` and number. `me` decides
-/// `is_authored_by_me` as the snapshot does: while no login is known the
-/// stored flag stands.
 fn build_statuses(
     cache: &HashMap<(String, String, u64), GithubStatusRecord>,
     me: Option<&str>,
@@ -1156,7 +1086,6 @@ fn moved(key: ResourceKey, version: u64) -> ResourceChanged {
     }
 }
 
-/// The project rows, in the record's order.
 pub fn build_projects(file: &ProjectsFile) -> Projects {
     Projects {
         projects: file
@@ -1175,8 +1104,6 @@ pub fn build_projects(file: &ProjectsFile) -> Projects {
     }
 }
 
-/// One project's branches from its metadata, each named with the open pull
-/// request whose head it is. A project known only by its remote has none.
 pub fn build_branches(
     project: &ProjectRecord,
     meta: Option<&ProjectMeta>,
@@ -1210,8 +1137,6 @@ pub fn build_branches(
     }
 }
 
-/// The open pull requests the sidebar lists as mine and as to review: the
-/// ones a branch row takes its number from, mine first.
 fn listed_open_prs<'a>(
     prs: &'a [PrInfo],
     dismissed: &[u64],
@@ -1228,7 +1153,6 @@ fn listed_open_prs<'a>(
                 .any(|(reviewer, state)| reviewer == login && states.contains(&state.as_str()))
         })
     };
-    // With no login the cached flag stands, as the snapshot leaves it.
     let approved_by_me = |pr: &PrInfo| match me {
         Some(_) => reviewed_by_me(pr, &["APPROVED"]),
         None => pr.approved_by_me,
@@ -1245,8 +1169,6 @@ fn listed_open_prs<'a>(
     (mine.copied().collect(), to_review.copied().collect())
 }
 
-/// Each remote's pull requests: every remote the cache holds or a project
-/// names, keyed by the exact string the record and the cache use.
 pub fn build_prs(
     file: &ProjectsFile,
     cache: &HashMap<String, Vec<PrInfo>>,
@@ -1276,9 +1198,6 @@ pub fn build_prs(
         .collect()
 }
 
-/// One project's lists over its remote's cached rows, with its dismissed
-/// numbers left out of mine, to review and recently merged. A project known
-/// only by its remote lists only what it saved and opened.
 fn project_prs(
     project: &ProjectRecord,
     cached: &[PrInfo],
@@ -1322,9 +1241,6 @@ fn project_prs(
     }
 }
 
-/// A saved or recent entry's number, once a row holds it: the cached row, or
-/// a title-only one added for an entry the cache lacks. An entry with
-/// neither a row nor a title is left out, as the snapshot leaves it out.
 fn entry_row(number: u64, title: &str, cached: &[PrInfo], rows: &mut Vec<PrRow>) -> Option<u64> {
     if cached.iter().any(|pr| pr.number == number) {
         return Some(number);
@@ -1338,9 +1254,6 @@ fn entry_row(number: u64, title: &str, cached: &[PrInfo], rows: &mut Vec<PrRow>)
     Some(number)
 }
 
-/// The wire row for a cached PR. With a login, whether it approved is read
-/// from the latest reviews, as the snapshot reads it; without one the
-/// cached flag stands.
 pub fn pr_row(pr: &PrInfo, me: Option<&str>) -> PrRow {
     let approved_by_me = match me {
         Some(login) => pr
@@ -1368,8 +1281,6 @@ pub fn pr_row(pr: &PrInfo, me: Option<&str>) -> PrRow {
     }
 }
 
-/// The inbox as the snapshot shows it: the kinds `prefs` hides are left out
-/// of the items and of the unread count.
 pub fn build_inbox(state: &InboxState, prefs: &InboxConfig) -> Inbox {
     let items: Vec<InboxItem> = state
         .items
@@ -1409,8 +1320,6 @@ pub fn build_inbox(state: &InboxState, prefs: &InboxConfig) -> Inbox {
     }
 }
 
-/// The wire form of the snapshot's worktree rows, without which one is
-/// current.
 pub fn worktree_rows(rows: Vec<WorktreeRecord>) -> Worktrees {
     Worktrees {
         worktrees: rows

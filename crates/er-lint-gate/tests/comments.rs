@@ -97,3 +97,114 @@ fn python_skips_strings_and_triple_quoted_blocks() {
     let src = "s = '# no'\n\"\"\"\n# doc\n\"\"\"\n# yes\n";
     assert_eq!(lines(src, Lang::Python), vec![5]);
 }
+
+#[test]
+fn shell_shifts_inside_arithmetic_open_no_heredoc() {
+    let src = concat!(
+        "x=$(( y << 3 ))\n",
+        "# after a shift\n",
+        "z=$(( y << w ))\n",
+        "# after a named shift\n",
+        "cat <<\\EOF\n",
+        "# heredoc body\n",
+        "EOF\n",
+        "# after the heredoc\n",
+    );
+    assert_eq!(lines(src, Lang::Shell), vec![2, 4, 8]);
+}
+
+#[test]
+fn directives_are_exempt_only_in_their_own_language() {
+    let rust = "// global lock is held across the await\n// noqa is no directive here\n";
+    assert_eq!(lines(rust, Lang::Rust), vec![1, 2]);
+    let script = "/* global window */\n// noqa\n";
+    assert_eq!(lines(script, Lang::Script), vec![2]);
+    let python = "x = 1  # noqa: E501\n# global state\n";
+    assert_eq!(lines(python, Lang::Python), vec![2]);
+    let shell = "# shellcheck disable=SC2086\n# eslint-disable-next-line\n";
+    assert_eq!(lines(shell, Lang::Shell), vec![2]);
+}
+
+#[test]
+fn an_apostrophe_in_a_plain_yaml_scalar_does_not_hide_later_comments() {
+    let yaml = concat!(
+        "description: The repository's memory\n",
+        "# hidden comment one\n",
+        "# hidden comment two\n",
+        "name: \"quoted 'inner' #not\"\n",
+        "other: it's the bot's turn # trailing\n",
+    );
+    assert_eq!(lines(yaml, Lang::Yaml), vec![2, 3, 5]);
+}
+
+#[test]
+fn config_files_count_hash_comments() {
+    let yaml = concat!(
+        "# top\n",
+        "on:\n",
+        "  push: # trailing\n",
+        "    branches: ['#main', \"#x\"]\n",
+        "jobs:\n",
+        "  a:\n",
+        "    steps:\n",
+        "      - run: |\n",
+        "          echo \"#not\" # shell comment\n",
+    );
+    assert_eq!(lines(yaml, Lang::Yaml), vec![1, 3, 9]);
+    let pins =
+        "- uses: a/b@0123 # v4\n- uses: c/d@4567 # 1.98.0\n- uses: e/f@89ab # pinned for now\n";
+    assert_eq!(lines(pins, Lang::Yaml), vec![3]);
+    assert_eq!(lines("x = 1 # v4\n", Lang::Toml), vec![1]);
+    let toml = "# top\nname = \"a#b\" # trailing\ns = '''\n# in a string\n'''\n";
+    assert_eq!(lines(toml, Lang::Toml), vec![1, 2]);
+    let just = "# doc\n[doc('Run #1')]\nrun:\n    echo hi # trailing\n";
+    assert_eq!(lines(just, Lang::Just), vec![1, 4]);
+}
+
+#[test]
+fn config_files_and_html_are_recognised_by_path() {
+    use std::path::Path;
+    assert_eq!(Lang::from_path(Path::new("justfile")), Some(Lang::Just));
+    assert_eq!(
+        Lang::from_path(Path::new(".github/workflows/ci.yml")),
+        Some(Lang::Yaml)
+    );
+    assert_eq!(Lang::from_path(Path::new("action.yaml")), Some(Lang::Yaml));
+    assert_eq!(Lang::from_path(Path::new("Cargo.toml")), Some(Lang::Toml));
+    assert_eq!(
+        Lang::from_path(Path::new("tools/er-map.html")),
+        Some(Lang::Html)
+    );
+}
+
+#[test]
+fn html_counts_markup_script_and_style_comments() {
+    let src =
+        "<!-- m -->\n<script>\n// s\nconst u = 'http://x';\n</script>\n<style>/* c */</style>\n";
+    assert_eq!(lines(src, Lang::Html), vec![1, 3, 6]);
+}
+
+#[test]
+fn a_file_that_is_not_utf8_is_still_counted() {
+    let root = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(root.path().join("scripts")).unwrap();
+    std::fs::write(root.path().join("scripts/a.sh"), b"echo \xff\n# counted\n").unwrap();
+    let (counts, _) = er_lint_gate::comments::count(root.path()).unwrap();
+    assert_eq!(counts["scripts/a.sh"]["comment"].count, 1);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_dangling_symlink_is_skipped() {
+    let root = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(root.path().join("scripts")).unwrap();
+    std::os::unix::fs::symlink(
+        root.path().join("missing.sh"),
+        root.path().join("scripts/gone.sh"),
+    )
+    .unwrap();
+    std::fs::write(root.path().join("scripts/a.sh"), "# counted\n").unwrap();
+    let (counts, _) = er_lint_gate::comments::count(root.path()).unwrap();
+    assert_eq!(counts["scripts/a.sh"]["comment"].count, 1);
+    assert!(!counts.contains_key("scripts/gone.sh"));
+}

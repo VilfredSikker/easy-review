@@ -17,8 +17,6 @@ describe("themeToggleTarget", () => {
     expect(themeToggleTarget("daylight", "slate")).toBe("slate");
   });
 
-  // A previous theme on the same side is a pick made elsewhere (Settings),
-  // not one this button left.
   test("ignores a previous theme on the same side", () => {
     expect(themeToggleTarget("daylight", "paper")).toBe("graphite");
   });

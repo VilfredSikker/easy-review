@@ -3,8 +3,6 @@ use er_protocol::{PrCard, Stack, StackLayer, TabPr};
 
 use crate::content::TabContent;
 
-/// The version `pr(tab)` answers at: the PR section's revision, which every
-/// load and every stack lookup moves.
 pub fn pr_version(content: &TabContent) -> u64 {
     content.pr.revision
 }
@@ -32,8 +30,6 @@ pub fn pr_resource(content: &TabContent) -> TabPr {
 
 fn stack(info: &StackInfo) -> Stack {
     match info {
-        // A definitive "no stack here" hides the control; a failed lookup
-        // keeps it so the page can retry.
         StackInfo::Unavailable(reason) => Stack {
             unavailable: Some(reason.clone()),
             ..Stack::default()
@@ -58,7 +54,6 @@ fn stack(info: &StackInfo) -> Stack {
                     needs_rebase: entry.needs_rebase,
                 })
                 .collect(),
-            // 1-based from the top of the stack: the badge reads `2 / 4`.
             position: stack
                 .entries
                 .iter()

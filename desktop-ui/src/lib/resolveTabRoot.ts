@@ -1,8 +1,6 @@
 import { sidebarWorktrees } from "./sidebarReads";
 import type { PageView, TabSummary } from "./pageTypes";
 
-/** Resolved filesystem root for the active tab: the linked worktree path when
- *  the viewed branch is checked out in one, otherwise the tab's `repo_root`. */
 export function resolveTabRoot(
   snapshot: PageView | null | undefined,
   activeTab: TabSummary | undefined,

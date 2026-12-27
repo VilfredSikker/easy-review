@@ -11,12 +11,12 @@ import {
 } from "./fixtures";
 
 const pinnedMock = [
-  { id: "p1", title: "DEV-5008 Show experiment params", age: "5d" },
+  { id: "p1", title: "LED-123 Show experiment params", age: "5d" },
 ];
 
 const projectsMock = [
   {
-    name: "discovery-platform",
+    name: "ledger",
     branches: [
       { name: "show-experiment-params", age: "45m", state: "active" as const },
       { name: "fix-forward-button", age: "1d", state: "fork" as const },
@@ -42,7 +42,7 @@ export const Full: Story = {
     snapshot: richSnapshot,
     pinned: pinnedMock,
     projects: projectsMock,
-    titlebarSubtitle: "discovery-platform",
+    titlebarSubtitle: "ledger",
   },
 };
 
@@ -51,7 +51,7 @@ export const AiReviewWithFindings: Story = {
     snapshot: { ...richSnapshot, pr: null, commits: [] },
     pinned: pinnedMock,
     projects: projectsMock,
-    titlebarSubtitle: "discovery-platform",
+    titlebarSubtitle: "ledger",
   },
 };
 
@@ -66,7 +66,7 @@ export const GitHubSyncState: Story = {
     },
     pinned: pinnedMock,
     projects: projectsMock,
-    titlebarSubtitle: "discovery-platform",
+    titlebarSubtitle: "ledger",
   },
 };
 
@@ -75,7 +75,7 @@ export const MultiFolder: Story = {
     snapshot: multiFolderSnapshot,
     pinned: pinnedMock,
     projects: projectsMock,
-    titlebarSubtitle: "discovery-platform",
+    titlebarSubtitle: "ledger",
   },
 };
 
@@ -83,12 +83,12 @@ export const MultiProject: Story = {
   args: {
     snapshot: richSnapshot,
     pinned: [
-      { id: "p1", title: "DEV-5008 Show experiment params", age: "5d" },
+      { id: "p1", title: "LED-123 Show experiment params", age: "5d" },
       { id: "p2", title: "DEV-5142 Calendar widget", age: "2d" },
     ],
     projects: [
       {
-        name: "discovery-platform",
+        name: "ledger",
         branches: [
           { name: "show-experiment-params", age: "45m", state: "active" as const },
           { name: "fix-forward-button", age: "1d", state: "fork" as const },
@@ -100,7 +100,7 @@ export const MultiProject: Story = {
       { name: "ink-booking", branches: [], badge: 2 },
       { name: "marketing-site", branches: [] },
     ],
-    titlebarSubtitle: "discovery-platform",
+    titlebarSubtitle: "ledger",
   },
 };
 

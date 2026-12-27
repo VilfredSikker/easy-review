@@ -103,7 +103,6 @@ pub fn tab_command_prompt(content: &TabContent, command: TabCommand) -> Result<S
     Ok(local(output_dir))
 }
 
-/// Held on the host, so it shows in the rows and the bucket's log.
 pub fn command(run: &RunTab<'_>, name: &str, shell_cmd: &str) -> Result<(), ErError> {
     let content = run.content;
     let tab = &content.tab;

@@ -7,8 +7,6 @@ license.workspace = true
 description = "Wire types between the desktop backend and its frontend, with generated TypeScript"
 publish = false
 
-# A leaf crate: serde and ts-rs only, nothing from the workspace. The
-# `er::core_io` rule holds this list in er-lint-gate.
 [dependencies]
 serde.workspace = true
 ts-rs.workspace = true

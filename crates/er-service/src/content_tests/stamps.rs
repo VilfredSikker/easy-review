@@ -56,8 +56,6 @@ fn a_service_question_moves_the_ai_section_once_across_the_next_reload() -> anyh
     })
 }
 
-/// A write that lands while the state is read leaves the stamp behind the
-/// files, so the next reload reads it instead of losing it.
 #[test]
 fn a_write_during_the_read_leaves_the_stamp_behind_it() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
@@ -82,8 +80,6 @@ fn a_write_during_the_read_leaves_the_stamp_behind_it() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// A reload whose read could not start answers an error and leaves no key
-/// in `running`, so the next one reads.
 #[test]
 fn a_reload_that_cannot_start_lets_the_next_one_run() -> anyhow::Result<()> {
     let mut state = WorkspaceState::new();

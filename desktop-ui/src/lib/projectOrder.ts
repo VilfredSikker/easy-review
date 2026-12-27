@@ -1,6 +1,3 @@
-/// `items` rearranged to follow `order` (ids), for showing a drag-reorder
-/// before the backend confirms it. Ids missing from `items` are skipped, and
-/// items `order` does not mention keep their relative order at the end.
 export function orderedByIds<T extends { id: string }>(items: readonly T[], order: readonly string[]): T[] {
   const byId = new Map(items.map((p) => [p.id, p]));
   const out: T[] = [];

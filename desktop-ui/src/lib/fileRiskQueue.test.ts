@@ -48,8 +48,6 @@ describe("riskQueueRows", () => {
   });
 
   it("orders structural changes first when asked", () => {
-    // added, then deleted, then modified — a file that appeared or went away is
-    // where a reader's assumptions are stalest.
     expect(riskQueueRows(risks, files, "status").map((r) => r.path)).toEqual([
       "a.rs",
       "c.rs",

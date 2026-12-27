@@ -38,7 +38,7 @@ fn send(desktop: &crate::state::DesktopState, notice: Notice) {
         None => {
             #[cfg(test)]
             told_on(desktop, &notice.message);
-            log::info!("{}", notice.message);
+            crate::dev_log::startup_record(log::Level::Info, notice.message);
         }
     }
 }
@@ -81,8 +81,6 @@ pub fn tell_rate_limits(desktop: &crate::state::DesktopState) {
     });
 }
 
-/// What `tell` sent with no window up, by the state it was told on (its
-/// handle's address, which every clone of the state shares).
 #[cfg(test)]
 static TOLD: std::sync::Mutex<Vec<(usize, String)>> = std::sync::Mutex::new(Vec::new());
 
@@ -108,9 +106,6 @@ pub fn told(desktop: &crate::state::DesktopState) -> Vec<String> {
     mine.into_iter().map(|(_, message)| message).collect()
 }
 
-/// An engine notification as a notice, with the level the page gave it when
-/// it read the snapshot: an error by its wording, otherwise a success, and
-/// a long dwell only for a success.
 pub fn engine_notice(message: String, long: bool) -> Notice {
     let lower = message.to_lowercase();
     let failed = ["failed", "error", "invalid", "not found", "cannot", "no "]
@@ -138,7 +133,6 @@ pub fn emit(handle: &tauri::AppHandle, notice: &Notice) {
 mod tests {
     use super::*;
 
-    // The UI's notice feed drops a seq it has seen, so a repeat hides every later notice.
     #[test]
     fn each_notice_gets_a_higher_seq_than_the_last() {
         let first = notice(NoticeLevel::Info, "first".to_owned());

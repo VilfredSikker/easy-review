@@ -1,10 +1,3 @@
-//! The annotation writes: each names the tab the page
-//! painted it on, and the view `annotations(tab)` named when it did, and goes
-//! to that tab's own workspace. A key the registry no longer
-//! lists answers `NotFound`; a tab that shows another view since refuses
-//! the write. Which tab is active does not matter: the page may still show
-//! the tab the registry left, and the write lands there.
-
 use er_protocol::{
     Ack, Command, Disposition, ErError, ErErrorKind, LineTarget, PaintedView, ResourceChanged,
     ResourceKey, ResourceVersion,
@@ -149,8 +142,6 @@ pub fn apply(desktop: &DesktopState, command: Command) -> Routed {
         } => (
             tab,
             view,
-            // A comment posted on GitHub is edited there first; a local-only
-            // edit would come back on the next pull.
             service(Box::new(move |context| {
                 er_service::edit_message(context, id, body)
             })),
@@ -427,8 +418,6 @@ fn created(reply: Reply) -> Option<String> {
     }
 }
 
-/// Deletes a thread, then the ask-AI reply still being written for it, which
-/// moves `jobs`.
 fn delete_thread(
     desktop: &DesktopState,
     wire: er_protocol::TabKey,
@@ -446,8 +435,6 @@ fn delete_thread(
     Ok(ack)
 }
 
-/// Deletes the threads linked to a finding, then the ask-AI replies still
-/// being written for them, read from the content the write was sent with.
 fn remove_finding_thread(
     desktop: &DesktopState,
     wire: er_protocol::TabKey,
@@ -471,8 +458,6 @@ fn remove_finding_thread(
     Ok(ack)
 }
 
-/// Drops the in-flight ask-AI replies keyed by `ids`, and names `jobs` in
-/// `ack` when that moved it.
 fn drop_pending_replies(desktop: &DesktopState, ack: &mut Ack, ids: &[String]) {
     let before = super::jobs::version(desktop);
     desktop
@@ -496,10 +481,6 @@ struct DocumentThread {
     preview_key: String,
 }
 
-/// A thread on a previewed document line. The text is read off the actor
-/// from the tab's own content, which is checked before and after the read;
-/// a preview key that differs from the content's means the line was picked
-/// in other text, and the write is refused.
 fn document_thread(
     desktop: &DesktopState,
     wire: er_protocol::TabKey,

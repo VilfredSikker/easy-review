@@ -1,4 +1,3 @@
-# Canonical [ai_hub] presets merged into user config at load time (missing models only).
 [ai_hub]
 default_provider = "claude"
 default_model = "sonnet-5.5"
@@ -53,7 +52,6 @@ avg_latency_ms = 5000
 label = "Codex"
 command = "codex"
 family = "codex"
-# Prints the CLI's own model catalog as JSON; hidden rows are filtered out.
 models_command = ["codex", "debug", "models"]
 args = ["exec", "--ignore-user-config", "--skip-git-repo-check", "--sandbox", "workspace-write", "{prompt}"]
 
@@ -166,8 +164,6 @@ label = "OpenCode"
 command = "opencode"
 family = "opencode"
 models_command = ["opencode", "models"]
-# `{prompt}` must stay last: OpenCode treats the message as a positional arg.
-# Model/effort flags are inserted before `{prompt}` by extend_provider_model_args.
 args = ["run", "--auto", "{prompt}"]
 
 [[ai_hub.providers.opencode.models]]

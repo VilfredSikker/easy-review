@@ -1,7 +1,3 @@
-// Branch, worktree and PR-link actions that used to live as icon buttons in
-// the branch context bar. The redesigned top bar has no slot for them, so the
-// palette carries them and keeps them reachable by key.
-
 import { invoke } from "@tauri-apps/api/core";
 import { copyToClipboard } from "$lib/clipboard";
 import { openExternalUrl } from "$lib/openExternalUrl";
@@ -44,11 +40,6 @@ export function openPrLink(url: string): Promise<void> {
   return openExternalUrl(url);
 }
 
-/**
- * Opens a listed PR in a new tab, the way a modified click in the sidebar
- * does. The hint pins the head the list saw (ADR 0040); a remote-only project
- * names its repo explicitly because there is no local clone to resolve it.
- */
 export async function openListedPr(project: ProjectView, pr: PrInfo): Promise<void> {
   if (project.remote_only) {
     const parts = remoteParts(project);

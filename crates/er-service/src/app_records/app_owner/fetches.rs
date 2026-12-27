@@ -1,10 +1,3 @@
-//! The owner's fetches: the PR-list refresh, one PR fetched on its own, and
-//! the GitHub status fetch, with the bookkeeping `jobs` and `pr_status`
-//! read. Each refresh or fetch that may wait on `gh` starts through a guard.
-//! The kicks run on threads of their own, so their callers never wait;
-//! `refresh_status_now` fetches on its caller's thread under the same guard,
-//! so its caller waits for the status.
-
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -32,16 +25,9 @@ pub type StatusSource = dyn Fn(&str, &str, u64) -> Option<GithubStatusRecord> + 
 pub(super) struct Fetches {
     pr_list_running: AtomicBool,
     pr_list_clock: AtomicU64,
-    /// Keys with a status fetch running; a second fetch of one is refused.
     in_flight: Mutex<HashSet<StatusKey>>,
-    /// Every key a status fetch has started for, each with a count that
-    /// moves when its fetch starts or ends, so only that PR's `pr_status`
-    /// pushes. The relay keeps watching the keys after the fetch ends, so the
-    /// end of a first fetch that stored nothing still reaches the page as
-    /// `fetching: false`.
     clocks: Mutex<HashMap<StatusKey, u64>>,
     attempts: Mutex<HashMap<StatusKey, Attempt>>,
-    /// Where a status fetch gets its status in place of `gh`, once set.
     #[cfg(any(test, feature = "test-support"))]
     source: std::sync::OnceLock<Box<StatusSource>>,
 }
@@ -54,7 +40,6 @@ struct Attempt {
 const READ_RETRY: Backoff = Backoff::new(Duration::from_secs(30), Duration::from_mins(5));
 
 impl AppOwner {
-    /// The PR cache, for readers; the owner is its one writer.
     pub fn pr_cache(&self) -> &pr_cache::PrCacheMap {
         &self.pr_cache
     }
@@ -63,9 +48,6 @@ impl AppOwner {
         &self.gh_user
     }
 
-    /// Marks a PR-list refresh as running and moves `jobs`; None when one
-    /// already runs. The check and the mark are one swap. Dropping the guard
-    /// ends the refresh, so a panic or an early return cannot leave it on.
     pub fn begin_pr_list_refresh(self: &Arc<Self>) -> Option<PrListRefresh> {
         if self.fetches.pr_list_running.swap(true, Ordering::AcqRel) {
             return None;
@@ -82,10 +64,6 @@ impl AppOwner {
         self.fetches.pr_list_clock.load(Ordering::Acquire)
     }
 
-    /// Starts a PR-list refresh on a thread of its own, of every project
-    /// remote or of `remote` alone, then runs `after` with the remotes whose
-    /// fetch failed, before the refresh ends. A refresh already running
-    /// absorbs it.
     pub fn kick_pr_list_refresh(
         self: &Arc<Self>,
         github: Arc<dyn GitHub>,
@@ -109,8 +87,6 @@ impl AppOwner {
         });
     }
 
-    /// One PR of `remote`: the cached row, or a fetch that the cache then
-    /// holds, so a prefetched open pays no network on the click.
     pub fn cache_single_pr_for_remote(
         &self,
         github: &dyn GitHub,
@@ -214,11 +190,6 @@ impl AppOwner {
         attempt.retry_at = now + attempt.backoff.wait();
     }
 
-    /// Fetches the status of `(owner, repo, number)` on the caller's thread,
-    /// saves it and publishes, so a caller that answers after it shows the
-    /// result. A kick would skip a key whose fetch already runs and leave the
-    /// card on the state from before the caller's change until the next
-    /// poll; the ticket keeps that older fetch from overwriting this one.
     pub fn refresh_status_now(
         self: &Arc<Self>,
         github: &dyn GitHub,
@@ -227,8 +198,6 @@ impl AppOwner {
         number: u64,
     ) {
         let key = (owner.to_string(), repo.to_string(), number);
-        // A fetch already running ends on its own guard; this one shows only
-        // when it began the fetch.
         let _fetch = self.begin_status_fetch(&key);
         if self.fetch_and_store_github_status(github, owner, repo, number) == StatusFetched::Stored
         {
@@ -237,8 +206,6 @@ impl AppOwner {
         self.publish();
     }
 
-    /// Has every status fetch from here on ask `source` in place of `gh`,
-    /// so a test runs one with no subprocess. The first call wins.
     #[cfg(any(test, feature = "test-support"))]
     pub fn set_status_source(
         &self,
@@ -264,8 +231,6 @@ impl AppOwner {
     }
 }
 
-/// The status cache. The owner hands out no handle to it, so it has one
-/// writer, and each store and prune publishes.
 impl AppOwner {
     #[cfg(any(test, feature = "test-support"))]
     fn status_source(&self) -> Option<&StatusSource> {
@@ -281,8 +246,6 @@ impl AppOwner {
         None
     }
 
-    /// The last fetched GitHub status of `key`. The cache itself stays
-    /// private, so the owner is its one writer.
     pub fn status(&self, key: &StatusKey) -> Option<GithubStatusRecord> {
         lock(&self.gh_status).get(key).cloned()
     }
@@ -291,9 +254,6 @@ impl AppOwner {
         gh_status_cache::save_persisted_gh_status_cache(&self.gh_status);
     }
 
-    /// Fetches one PR's GitHub status and stores it under a ticket, which
-    /// keeps an older fetch from overwriting a newer one, then publishes.
-    /// Persisting is left to the caller. Answers whether it stored.
     pub fn fetch_and_store_github_status(
         &self,
         github: &dyn GitHub,
@@ -321,9 +281,6 @@ impl AppOwner {
         }
     }
 
-    /// Stores a fetched status under its ticket, then publishes, so
-    /// `pr_status` moves with the store and no later write has to wake it.
-    /// Answers whether it stored.
     pub fn store_github_status(
         &self,
         key: StatusKey,
@@ -351,8 +308,6 @@ impl AppOwner {
         stored
     }
 
-    /// Drops every held status outside `keep`, publishes, then saves, so a
-    /// pruned status leaves `pr_status` with the prune.
     pub fn prune_statuses(&self, keep: &HashSet<StatusKey>) {
         gh_status_cache::prune_gh_status_cache(&mut lock(&self.gh_status), keep);
         lock(&self.fetches.attempts).retain(|key, _| keep.contains(key));
@@ -361,8 +316,6 @@ impl AppOwner {
     }
 }
 
-/// A running PR-list refresh. Dropping it marks the refresh as done and
-/// moves `jobs`.
 #[must_use = "dropping the guard ends the refresh"]
 pub struct PrListRefresh(Arc<AppOwner>);
 
@@ -374,8 +327,6 @@ impl Drop for PrListRefresh {
     }
 }
 
-/// A running status fetch. Dropping it marks the fetch as done and moves its
-/// PR's `pr_status`.
 #[must_use = "dropping the guard ends the fetch"]
 pub struct StatusFetch {
     owner: Arc<AppOwner>,

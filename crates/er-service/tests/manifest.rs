@@ -1,6 +1,3 @@
-//! The service's own graph stays headless: the front ends' `watch` feature is
-//! off unless a front end turns it on, and the highlighter is the TUI's own.
-
 use toml::Value;
 
 #[test]

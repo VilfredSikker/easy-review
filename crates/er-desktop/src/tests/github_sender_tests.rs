@@ -348,8 +348,6 @@ fn a_numbered_tab_with_no_readable_origin_names_no_status() {
     });
 }
 
-/// The branch actions run in er-service: no desktop module names the
-/// engine's action calls. The needle is built here, so this file passes.
 #[test]
 fn no_desktop_module_runs_a_pr_action_itself() {
     let needle = ["gh_pr", "actions"].join("_");

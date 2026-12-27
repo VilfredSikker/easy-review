@@ -1,20 +1,3 @@
-//! The settings actor: the one service-level owner of the global config.
-//!
-//! Config is app-scoped, so no workspace actor owns it: one settings actor per
-//! process holds the config, applies every settings write as a command, and
-//! publishes a [`SettingsView`] per revision, read the way a
-//! [`crate::WorkspaceView`] is (ADR 0067, ADR 0069). The caller never picks it
-//! from a tab.
-//!
-//! The config is loaded on the caller's thread before the loop starts, so no
-//! command can apply to a default config and save it over the user's file.
-//! Saves, risk-artifact reads, model discovery and uninstall run on effect
-//! threads; the loop only mutates the config in memory and republishes.
-//!
-//! A write is published before its save lands. A save the file refuses rolls
-//! the config back to what was last written, so once the reply arrives the
-//! view matches the disk.
-
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
@@ -58,12 +41,9 @@ pub enum SettingsCommand {
         model_id: Option<String>,
         effort: Option<String>,
     },
-    /// The default effort, normalized for the default selection. `None` is
-    /// Auto. Answers `AiSelectionSaved`.
     SetDefaultAiEffort {
         effort: Option<String>,
     },
-    /// List models from provider CLIs and overlay them; never saved.
     RefreshAiModels {
         provider_id: Option<String>,
         force: bool,
@@ -88,15 +68,9 @@ pub enum SettingsCommand {
     RunUninstall {
         options: UninstallOptions,
     },
-    /// Read one repo's committed risk rules and publish its view, with
-    /// `paths` resolved against them. The rules key is resolved off-actor,
-    /// since it asks the clone for its remote.
     LoadRiskRules {
         repo_root: String,
-        /// `owner/repo`, only for a target with no clone (`storage::rules_key`).
         remote_repo: Option<String>,
-        /// The caller's changed paths. The last load's paths are the ones
-        /// the view resolves, so a read never needs the caller's diff.
         paths: Vec<String>,
     },
     ReloadIfFailed,
@@ -106,17 +80,14 @@ pub enum SettingsCommand {
 pub enum SettingsReply {
     ConfigChanged {
         revision: u64,
-        /// The editor's soft validation messages (e.g. a missing `{prompt}`).
         warnings: Vec<String>,
     },
-    /// The default AI selection is saved; the caller's session follows it.
     AiSelectionSaved {
         revision: u64,
         selection: AiSelection,
     },
     ModelsRefreshed {
         revision: u64,
-        /// One line per provider whose listing failed; its prior cache applies.
         errors: Vec<String>,
     },
     UninstallPreviewed(UninstallPreview),
@@ -127,25 +98,16 @@ pub enum SettingsReply {
     },
 }
 
-/// What a reader sees, published per revision.
 #[derive(Clone, Debug)]
 pub struct SettingsView {
     pub revision: u64,
     pub config: Arc<ErConfig>,
     pub hub: ConfigHubView,
-    /// Per-repo risk rules, by rules key. Each carries its own version, which
-    /// rises only when that repo's rules change.
     pub risk: BTreeMap<String, RiskRulesView>,
-    /// The last loaded paths of each rules key, resolved against its rules.
-    /// It moves with its rules' version.
     pub risk_files: BTreeMap<String, RiskFilesView>,
     pub risk_keys: BTreeMap<(String, Option<String>), String>,
     pub uninstall_preview: Option<UninstallPreview>,
-    /// Why the config file failed to load; saves refuse until it reloads.
     pub load_error: Option<String>,
-    /// The one-line banner a front end keeps up while saves refuse: the
-    /// failed file's banner from a load, or the generic one when a save
-    /// finds a file broken mid-session.
     pub load_banner: Option<String>,
     pub load_notice: Option<String>,
     pub last_error: Option<String>,
@@ -160,7 +122,6 @@ impl SettingsView {
     }
 }
 
-/// A handle to the settings actor. Cheap to clone; never owns the state.
 #[derive(Clone)]
 pub struct SettingsHandle {
     tx: Sender<SettingsMsg>,
@@ -186,7 +147,6 @@ enum Outcome {
         warnings: Vec<String>,
         selection: Option<AiSelection>,
     },
-    /// The file refused the save, or an earlier refusal dropped this write.
     SaveRefused {
         message: String,
     },
@@ -225,7 +185,6 @@ impl SettingsHandle {
         self.send_and_wait_with(command, REPLY_TIMEOUT)
     }
 
-    /// Sends a command and waits up to `timeout`; the command keeps running.
     pub fn send_and_wait_with(
         &self,
         command: SettingsCommand,
@@ -246,7 +205,6 @@ impl SettingsHandle {
         rx
     }
 
-    /// The last published view. Never blocks on the actor.
     pub fn view(&self) -> Arc<SettingsView> {
         match self.view.read() {
             Ok(view) => Arc::clone(&view),
@@ -255,9 +213,6 @@ impl SettingsHandle {
     }
 }
 
-/// Loads the config at `config_path` on the calling thread, then starts the
-/// actor that owns it. `config_path` is `config.toml`; `agents.toml` sits
-/// beside it.
 pub fn spawn_settings(deps: WorkspaceDeps, config_path: PathBuf) -> SettingsHandle {
     let (mut config, error, notice) = adopt_config_noting(&config_path);
     let saves = Arc::new(SaveSlot::new(&config));
@@ -298,9 +253,6 @@ pub fn spawn_settings(deps: WorkspaceDeps, config_path: PathBuf) -> SettingsHand
     handle
 }
 
-/// Overlays each provider's cached discovered models at start. It runs no
-/// discovery: a provider with no cache keeps its presets
-/// until a refresh.
 fn overlay_cached_models(config: &mut ErConfig) {
     if !config.features.model_discovery {
         return;
@@ -316,9 +268,6 @@ fn overlay_cached_models(config: &mut ErConfig) {
     }
 }
 
-/// The latest config to save, and what is on disk. Effects write whatever is
-/// latest under the lock, so two saves finishing out of order still leave the
-/// newest config on disk.
 pub(crate) struct SaveSlot {
     latest: Mutex<Option<(u64, ErConfig)>>,
     written: Mutex<Written>,
@@ -327,7 +276,6 @@ pub(crate) struct SaveSlot {
 struct Written {
     generation: u64,
     config: ErConfig,
-    /// Generation ranges `(on disk, staged]` a rollback dropped unwritten.
     dropped: Vec<(u64, u64)>,
 }
 
@@ -421,8 +369,6 @@ impl SettingsState {
         }
     }
 
-    /// Rebuilds one repo's risk view from the actor's config; its version
-    /// rises only when the rules it shows, or the paths it resolves, changed.
     fn rebuild_risk(&mut self, key: &str, paths_moved: bool) {
         let artifact = self.artifacts.get(key).cloned().flatten();
         let mut next = risk_rules_view(&self.config, key, artifact);
@@ -476,8 +422,6 @@ fn spawn_effect(
     work: impl FnOnce() -> Result<Outcome, WorkspaceError> + Send + 'static,
 ) {
     let tx = tx.clone();
-    // Unnamed on purpose, like the workspace actor's effects: the storage
-    // guard lets only unnamed worker threads use a process-wide test root.
     let _ = thread::Builder::new().spawn(move || {
         let outcome = work();
         let _ = tx.send(SettingsMsg::EffectDone { outcome, reply });
@@ -536,8 +480,6 @@ fn save_selection(
     }
 }
 
-/// Dispatches one command on the actor thread. It edits the config in memory
-/// and never touches a port or the disk; its effects do.
 fn handle_command(
     deps: &WorkspaceDeps,
     state: &mut SettingsState,
@@ -661,9 +603,6 @@ fn handle_command(
             });
         }
         SettingsCommand::ReloadIfFailed => {
-            // A save that finds a file broken mid-session records only the
-            // engine's mark, so `load_error` alone would skip the reload and
-            // leave every later save refused.
             if state.load_error.is_none() && !config_pair_load_failed(&state.config_path) {
                 let _ = reply.send(Ok(SettingsReply::ConfigChanged {
                     revision: state.revision,
@@ -690,7 +629,6 @@ fn handle_command(
             };
             write_and_save(state, tx, reply, saved, subscribers, view);
         }
-        // A refused edit changes nothing, so nothing is published or saved.
         Err(message) => {
             let _ = reply.send(Err(WorkspaceError::Failed(message)));
         }
@@ -746,7 +684,6 @@ fn refresh_models(
             match crate::model_discovery::discover_and_cache(&pid, &command) {
                 Ok(models) => found.push((pid, models)),
                 Err(e) => {
-                    // Stale-while-revalidate: keep serving the prior cache.
                     if let Some(cache) = cache {
                         found.push((pid.clone(), cache.models));
                     }
@@ -775,8 +712,6 @@ fn apply(
             selection,
         }) => {
             state.last_error = None;
-            // The view already carries the change; the save adds nothing to
-            // show, so the revision stays.
             let revision = state.revision;
             let _ = reply.send(Ok(match selection {
                 Some(selection) => SettingsReply::AiSelectionSaved {
@@ -788,9 +723,6 @@ fn apply(
             return;
         }
         Ok(Outcome::SaveRefused { message }) => {
-            // The view must match the disk, so the refused edit, and any
-            // write staged after it, is undone. Discovered models added since
-            // the last save drop with it until the next refresh.
             if let Some(on_disk) = state.saves.reset(state.revision, None) {
                 state.config = on_disk;
                 state.rebuild_all_risk();

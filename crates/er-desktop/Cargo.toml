@@ -11,11 +11,7 @@ name = "er-desktop"
 path = "src/main.rs"
 
 [dependencies]
-# The domain types and the desktop's own effects come through the service's
-# `front_end` module. `watch` is the file watcher; the desktop needs no syntax
-# highlighting.
 er-service = { path = "../er-service", features = ["watch"] }
-# The wire to desktop-ui.
 er-protocol = { path = "../er-protocol" }
 tauri = { version = "2", features = ["devtools", "unstable", "macos-private-api"] }
 tauri-plugin-clipboard-manager = "2"
@@ -72,7 +68,7 @@ objc2-user-notifications = { version = "0.3", features = [
 block2 = "0.6"
 
 [dev-dependencies]
-# `Command::Hold` and the adapter fixtures the tests build (ADR 0067).
+# ADR 0067
 er-service = { path = "../er-service", features = ["test-support"] }
 tempfile = "3"
 

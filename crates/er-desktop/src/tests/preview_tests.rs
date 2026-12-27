@@ -264,9 +264,6 @@ fn an_image_preview_reads_the_content_and_refuses_a_moved_view() {
     });
 }
 
-/// The view moves after the current side is read and while the earlier side
-/// is: the context matched before the read, so only the check after it can
-/// refuse the preview.
 #[test]
 fn an_image_preview_refuses_a_view_that_moved_while_it_read() {
     with_storage(|dir| {

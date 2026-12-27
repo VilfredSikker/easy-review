@@ -1,14 +1,7 @@
 import type { Hunk } from "$lib/protocol/generated/Hunk";
 
-/**
- * How many bytes of hunks the page keeps. A hash names the same hunks
- * forever, so a file the page shows again, in this tab or another, paints
- * from here without a round trip; the bound is what keeps a long session's
- * diffs from growing without end.
- */
 export const HUNK_CACHE_BYTES = 48 * 1024 * 1024;
 
-/** Two bytes a character, plus what each line and hunk carries beside its text. */
 export function hunkBytes(hunks: readonly Hunk[]): number {
   let bytes = 0;
   for (const hunk of hunks) {
@@ -19,7 +12,6 @@ export function hunkBytes(hunks: readonly Hunk[]): number {
 }
 
 export class HunkCache {
-  /** Insertion order is use order: a read moves its entry to the end. */
   private readonly entries = new Map<string, { hunks: Hunk[]; bytes: number }>();
   private total = 0;
 

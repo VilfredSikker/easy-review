@@ -53,8 +53,6 @@ fn inbox_fixture(dir: &ReviewFlowTestDir) -> DesktopState {
         ];
         inbox.last_refresh_ms = 42;
     });
-    // The inbox's kind filter is the settings actor's, which the app starts
-    // at launch; a publish never starts it.
     state.service.settings();
     state.app_owner.publish();
     state

@@ -95,8 +95,6 @@ fn responses(annotations: &Annotations) -> Vec<String> {
 
 type Check = fn(&Annotations) -> bool;
 
-/// The nine writes, in an order each leaves something for the next, with
-/// what each leaves in `annotations(tab)`.
 fn writes(key: TabKey, view: &PaintedView) -> Vec<(&'static str, Command, Check)> {
     let tab = er_service::wire_tab_key(key);
     let view = || view.clone();

@@ -1,8 +1,5 @@
 import { describe, expect, it, mock } from "bun:test";
 
-// The guard falls back to window.open when the Tauri open command fails, as
-// it does with no backend. Other test files mock this module for the whole
-// process with an invoke that resolves, so pin the no-backend answer here.
 const tauriCore = await import("@tauri-apps/api/core");
 mock.module("@tauri-apps/api/core", () => ({
   ...tauriCore,
@@ -81,8 +78,14 @@ describe("imageRoute", () => {
     }
   });
 
-  it("loads other https images directly and refuses the rest", () => {
-    expect(imageRoute("https://img.shields.io/badge/a-b-green")).toBe("direct");
+  it("loads GitHub's public image hosts directly", () => {
+    expect(imageRoute("https://avatars.githubusercontent.com/u/1?v=4")).toBe("direct");
+    expect(imageRoute("https://camo.githubusercontent.com/abc/def")).toBe("direct");
+  });
+
+  it("holds back images from any other host and refuses the rest", () => {
+    expect(imageRoute("https://img.shields.io/badge/a-b-green")).toBe("remote");
+    expect(imageRoute("https://tracker.test/p.gif?pr=42")).toBe("remote");
     expect(imageRoute("http://example.com/a.png")).toBe("blocked");
     expect(imageRoute("data:image/png;base64,AAAA")).toBe("blocked");
     expect(imageRoute("javascript:alert(1)")).toBe("blocked");
@@ -134,8 +137,6 @@ describe("renderPrDescription", () => {
 });
 
 describe("ref links under the app's external-link guard", () => {
-  // Stand-ins for the anchors renderPrDescription emits: a ref link keeps its
-  // URL in data attributes, an ordinary link keeps its href.
   class FakeAnchor {
     dataset: Record<string, string>;
     private href: string | null;

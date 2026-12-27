@@ -269,6 +269,20 @@ describe("ensureBinary", () => {
     assert.match(result.stderr, /resolving back to this launcher/);
   });
 
+  it("dies by the signal that killed er-mcp", { skip: process.platform === "win32" }, () => {
+    const binary = path.join(tmpDir(), "er-mcp");
+    fs.writeFileSync(binary, "#!/bin/sh\nkill -TERM $$\n", { mode: 0o755 });
+    const result = spawnSync(process.execPath, [LAUNCHER], {
+      encoding: "utf8",
+      input: "",
+      env: { ...process.env, ER_MCP_PATH: binary, ER_MCP_LAUNCH_DEPTH: "0" },
+      timeout: 15000,
+    });
+
+    assert.equal(result.status, null);
+    assert.equal(result.signal, "SIGTERM");
+  });
+
   it("returns ER_MCP_BINARY when it is executable", async () => {
     clearBinaryEnv();
     const file = path.join(tmpDir(), "er-mcp");

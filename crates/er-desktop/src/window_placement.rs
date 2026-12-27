@@ -1,12 +1,5 @@
-//! Keep the main window fully usable when restoring saved geometry.
-//!
-//! `tauri-plugin-window-state` restores position if any window corner lies on a
-//! monitor, which can still leave most of the window off-screen (e.g. after
-//! display layout changes). We clamp the position to fit on the best monitor.
-
 use tauri::{Monitor, PhysicalPosition, Window};
 
-/// Below this visible fraction, the window is recentered instead of clamped.
 const RECENTER_FRACTION: f64 = 0.30;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,8 +52,6 @@ fn visible_fraction(window: RectI32, monitors: &[Monitor]) -> f64 {
     visible_fraction_rects(window, &rects)
 }
 
-/// Clamp `window` so all four sides fit inside `monitor`. If the window is
-/// larger than the monitor in some dimension, prefer the top-left edge.
 fn clamp_to_monitor(window: RectI32, monitor: RectI32) -> RectI32 {
     let max_x = (monitor.x + monitor.w - window.w).max(monitor.x);
     let max_y = (monitor.y + monitor.h - window.h).max(monitor.y);
@@ -72,7 +63,6 @@ fn clamp_to_monitor(window: RectI32, monitor: RectI32) -> RectI32 {
     }
 }
 
-/// Clamp the window to fit fully on the best monitor; recenter if hopelessly off-screen.
 pub fn ensure_window_visible(window: &Window) -> tauri::Result<()> {
     let pos = window.outer_position()?;
     let size = window.outer_size()?;
@@ -88,13 +78,11 @@ pub fn ensure_window_visible(window: &Window) -> tauri::Result<()> {
         return Ok(());
     }
 
-    // If hopelessly off-screen, recenter on primary monitor.
     if visible_fraction(window_rect, &monitors) < RECENTER_FRACTION {
         window.center()?;
         return Ok(());
     }
 
-    // Pick the monitor with most overlap, clamp the window into its bounds.
     let best_monitor = monitors
         .iter()
         .max_by_key(|m| intersect_area(window_rect, monitor_rect(m)));
@@ -160,10 +148,6 @@ mod tests {
         reason = "no overlap must give exactly zero, not a small fraction"
     )]
     fn offscreen_window_on_disconnected_monitor_triggers_recenter() {
-        // Regression: saved geometry pointed at a since-disconnected left-hand
-        // external monitor (x = -2992). The only connected monitor is at the
-        // origin, so the window has zero overlap and must be recentered, not
-        // clamped to an edge.
         let connected = RectI32 {
             x: 0,
             y: 0,
@@ -183,8 +167,6 @@ mod tests {
 
     #[test]
     fn partially_visible_window_above_threshold_is_clamped_not_recentered() {
-        // A window mostly on-screen (right edge spilling off) stays put for the
-        // clamp path rather than recentering.
         let connected = RectI32 {
             x: 0,
             y: 0,

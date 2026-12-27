@@ -344,8 +344,6 @@ fn every_pr_command_reaches_the_sidebar_owner() {
             missing.map(|_| ()).map_err(|e| e.kind),
             Err(ErErrorKind::NotFound)
         );
-        // The refresh fetches on its own thread, which writes the cache's
-        // file: it finishes inside the test's storage root.
         let deadline = Instant::now() + Duration::from_secs(10);
         while state.app_owner.pr_list_running() {
             assert!(Instant::now() < deadline, "the refresh never finished");
