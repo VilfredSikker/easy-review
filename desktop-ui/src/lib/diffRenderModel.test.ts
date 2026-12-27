@@ -13,6 +13,7 @@ import {
   estimateThreadHeight,
   estimateFindingHeight,
   diffLineCount,
+  fileAnnotationFingerprint,
   filesRenderFingerprint,
   getFileBlock,
   applyCollapsedFiles,
@@ -1672,5 +1673,46 @@ describe("getFileBlock — a very long line", () => {
     expect(heights("unified", "cu:dist/full.js:0:0", text, 1)).toBeGreaterThan(3_000 * LINE_HEIGHT);
     expect(heights("split", "cs:dist/full.js:0:0:new", text, 2)).toBeGreaterThan(3_000 * LINE_HEIGHT);
     expect(heights("unified", "cu:dist/full.js:0:0", "y".repeat(300_000), 3)).toBeLessThan(60 * LINE_HEIGHT);
+  });
+});
+
+describe("fileAnnotationFingerprint", () => {
+  const a = file({ path: "src/a.ts", hunks: [] });
+  const b = file({ path: "src/b.ts", hunks: [] });
+
+  it("changes with a finding on its own file and ignores the other files'", () => {
+    const base = buildAnnotationIndex(emptyAi([], [finding("fa", "src/a.ts", null)]), [a, b], "branch", VIS_DEFAULT);
+    const moreOnB = buildAnnotationIndex(
+      emptyAi([], [finding("fa", "src/a.ts", null), finding("fb", "src/b.ts", 3)]),
+      [a, b],
+      "branch",
+      VIS_DEFAULT,
+    );
+    const moreOnA = buildAnnotationIndex(
+      emptyAi([], [finding("fa", "src/a.ts", null), finding("fa2", "src/a.ts", 4)]),
+      [a, b],
+      "branch",
+      VIS_DEFAULT,
+    );
+    expect(fileAnnotationFingerprint(a, moreOnB)).toBe(fileAnnotationFingerprint(a, base));
+    expect(fileAnnotationFingerprint(a, moreOnA)).not.toBe(fileAnnotationFingerprint(a, base));
+  });
+
+  it("reads the review's findings once per index, not once per file", () => {
+    const files = Array.from({ length: 50 }, (_, i) => file({ path: `src/f${i}.ts`, hunks: [] }));
+    const index = buildAnnotationIndex(
+      emptyAi([], files.map((f, i) => finding(`f${i}`, f.path, null))),
+      files,
+      "branch",
+      VIS_DEFAULT,
+    );
+    let scans = 0;
+    const values = index.findingMap.values.bind(index.findingMap);
+    index.findingMap.values = () => {
+      scans++;
+      return values();
+    };
+    for (const f of files) fileAnnotationFingerprint(f, index);
+    expect(scans).toBe(1);
   });
 });

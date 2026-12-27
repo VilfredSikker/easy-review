@@ -27,21 +27,6 @@ import {
   type HunkQuery,
 } from "$lib/diffAnnotations";
 
-export type FlatRow =
-  | { type: "hunk-header"; hunkIdx: number; height: number }
-  | { type: "content"; hunkIdx: number; rowIdx: number; height: number };
-
-export interface FileRenderModel {
-  cacheKey: string;
-  unifiedPairsByHunk: UnifiedPair[][];
-  splitRowsByHunk: SplitRow[][];
-  flatRows: FlatRow[];
-  cumulativeOffsets: number[];
-  totalHeight: number;
-  hunkContentStartOffsets: number[];
-  splitHunkContentStartOffsets: number[];
-}
-
 export const LINE_HEIGHT = 24;
 export const HUNK_HEADER_HEIGHT = 22;
 export const FILE_HEADER_HEIGHT = 40;
@@ -65,71 +50,6 @@ export function estimatePillarHeaderHeight(narrativeMarkdown: string): number {
     lines += Math.max(1, Math.ceil(para.length / PILLAR_NARRATIVE_COLS));
   }
   return PILLAR_HEADER_BASE_HEIGHT + lines * PILLAR_NARRATIVE_LINE_PX + 12;
-}
-
-const LEGACY_CACHE_LIMIT = 100;
-const _legacyCache = new Map<string, FileRenderModel>();
-
-export function getFileRenderModel(file: FileView): FileRenderModel {
-  const key = `${file.path}::${file.cache_key}`;
-  const cached = _legacyCache.get(key);
-  if (cached) return cached;
-
-  const unifiedPairsByHunk: UnifiedPair[][] = file.hunks.map(unifiedPairsFor);
-  const splitRowsByHunk: SplitRow[][] = file.hunks.map(splitRowsFor);
-
-  const flatRows: FlatRow[] = [];
-  const heights: number[] = [];
-
-  for (let hunkIdx = 0; hunkIdx < file.hunks.length; hunkIdx++) {
-    flatRows.push({ type: "hunk-header", hunkIdx, height: HUNK_HEADER_HEIGHT });
-    heights.push(HUNK_HEADER_HEIGHT);
-    const pairs = unifiedPairsByHunk[hunkIdx];
-    for (let rowIdx = 0; rowIdx < pairs.length; rowIdx++) {
-      flatRows.push({ type: "content", hunkIdx, rowIdx, height: LINE_HEIGHT });
-      heights.push(LINE_HEIGHT);
-    }
-  }
-
-  const cumulativeOffsets = new Array<number>(heights.length + 1);
-  cumulativeOffsets[0] = 0;
-  for (let i = 0; i < heights.length; i++) {
-    cumulativeOffsets[i + 1] = cumulativeOffsets[i] + heights[i];
-  }
-  const totalHeight = cumulativeOffsets[heights.length];
-
-  const hunkContentStartOffsets: number[] = [];
-  let unifiedOffset = 0;
-  for (let i = 0; i < file.hunks.length; i++) {
-    unifiedOffset += HUNK_HEADER_HEIGHT;
-    hunkContentStartOffsets.push(unifiedOffset);
-    unifiedOffset += unifiedPairsByHunk[i].length * LINE_HEIGHT;
-  }
-
-  const splitHunkContentStartOffsets: number[] = [];
-  let splitOffset = 0;
-  for (let i = 0; i < file.hunks.length; i++) {
-    splitOffset += HUNK_HEADER_HEIGHT;
-    splitHunkContentStartOffsets.push(splitOffset);
-    splitOffset += splitRowsByHunk[i].length * LINE_HEIGHT;
-  }
-
-  if (_legacyCache.size >= LEGACY_CACHE_LIMIT) {
-    const firstKey = _legacyCache.keys().next().value;
-    if (firstKey !== undefined) _legacyCache.delete(firstKey);
-  }
-  const model: FileRenderModel = {
-    cacheKey: file.cache_key,
-    unifiedPairsByHunk,
-    splitRowsByHunk,
-    flatRows,
-    cumulativeOffsets,
-    totalHeight,
-    hunkContentStartOffsets,
-    splitHunkContentStartOffsets,
-  };
-  _legacyCache.set(key, model);
-  return model;
 }
 
 export type CrossFileFlatRow =
@@ -503,13 +423,29 @@ export function fileAnnotationFingerprint(
       for (const r of t.replies) h = (h * 31 + hashStr(r.body_markdown)) | 0;
     }
   }
-  for (const f of annotationIndex.findingMap.values()) {
-    if (f.file !== file.path) continue;
+  for (const f of findingsForPath(annotationIndex, file.path)) {
     h = (h * 31 + hashStr(f.id) + (f.thread_id ? hashStr(f.thread_id) : 0) +
       (f.arbiter_verdict ? hashStr(f.arbiter_verdict) : 0) +
       hashStr(`${f.line}:${f.hunk_index}`)) | 0;
   }
   return h;
+}
+
+const _findingsByPath = new WeakMap<AnnotationIndex, Map<string, FlatFinding[]>>();
+const NO_FINDINGS: readonly FlatFinding[] = [];
+
+function findingsForPath(annotationIndex: AnnotationIndex, path: string): readonly FlatFinding[] {
+  let byPath = _findingsByPath.get(annotationIndex);
+  if (!byPath) {
+    byPath = new Map();
+    for (const f of annotationIndex.findingMap.values()) {
+      const list = byPath.get(f.file);
+      if (list) list.push(f);
+      else byPath.set(f.file, [f]);
+    }
+    _findingsByPath.set(annotationIndex, byPath);
+  }
+  return byPath.get(path) ?? NO_FINDINGS;
 }
 
 function hashStr(s: string): number {
@@ -787,8 +723,8 @@ function pushUnplacedEscalations(
 ): void {
   const placedFindings = new Set(rows.flatMap((row) =>
     row.type === "inline-finding" || row.type === "fallback-finding" ? [row.findingId] : []));
-  for (const finding of annotationIndex.findingMap.values()) {
-    if (finding.file !== filePath || finding.arbiter_verdict !== "escalated" || placedFindings.has(finding.id)) continue;
+  for (const finding of findingsForPath(annotationIndex, filePath)) {
+    if (finding.arbiter_verdict !== "escalated" || placedFindings.has(finding.id)) continue;
     rows.push({
       type: "fallback-finding",
       filePath,
