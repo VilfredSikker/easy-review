@@ -1,8 +1,6 @@
 use super::{DiffFile, DiffHunk, DiffLine, LineType};
 use crate::status::FileStatus;
 
-/// Lightweight file header extracted from a fast scan of the raw diff.
-/// Contains metadata but no parsed hunks — used for lazy parsing.
 #[derive(Debug, Clone)]
 pub struct DiffFileHeader {
     pub path: String,
@@ -15,13 +13,6 @@ pub struct DiffFileHeader {
     pub byte_length: usize,
 }
 
-/// The path from a "diff --git a/PATH b/PATH" line.
-///
-/// For non-rename diffs both paths are identical, so after stripping
-/// "diff --git a/" the rest is "PATH b/PATH": total = 2*PATH_len + 3, so
-/// PATH_len = (total - 3) / 2. Both halves are compared to tell a non-rename
-/// from a rename; a rename (or a split point inside a multi-byte char) falls
-/// back to the path after the last " b/".
 pub(crate) fn path_from_diff_git_line(line: &str) -> String {
     if let Some(path) = quoted_new_path(line) {
         return path;
@@ -120,18 +111,12 @@ fn parse_similarity(line: &str) -> Option<u8> {
         .ok()
 }
 
-/// Fast header-only scan of a raw diff.
-/// Extracts file paths, status, +/- counts, and byte offsets without
-/// allocating DiffLine structs. ~10x faster than full parse for large diffs.
 pub fn parse_diff_headers(raw: &str) -> Vec<DiffFileHeader> {
     let mut headers: Vec<DiffFileHeader> = Vec::new();
     let mut current_header: Option<DiffFileHeader> = None;
     let mut byte_pos: usize = 0;
     let mut body = HunkBody::default();
 
-    // Count each line's real length, terminator included: a fixed `+ 1` for the
-    // newline undercounts every CRLF line, drifting the offsets that
-    // parse_file_at_offset() and the filters slice by.
     for piece in raw.split_inclusive('\n') {
         let line_byte_end = byte_pos + piece.len();
         let line = piece.strip_suffix('\n').unwrap_or(piece);
@@ -230,9 +215,6 @@ pub fn filter_raw_diff_exclude_globs(raw: &str, globs: &[String]) -> String {
 
 pub fn parse_file_at_offset(raw: &str, header: &DiffFileHeader) -> DiffFile {
     let end = (header.byte_offset + header.byte_length).min(raw.len());
-    // `get` instead of slicing: a stale or drifted offset that lands inside a
-    // multi-byte UTF-8 character degrades to the empty fallback below rather
-    // than panicking in the event loop.
     let section = raw.get(header.byte_offset..end).unwrap_or("");
     let mut files = parse_diff(section);
     if let Some(mut file) = files.pop() {
@@ -254,28 +236,14 @@ pub fn parse_file_at_offset(raw: &str, header: &DiffFileHeader) -> DiffFile {
     }
 }
 
-/// Above this file count, lazy mode keeps small files as on-demand stubs
-/// instead of eager-parsing them. Protects the pathological case (a codemod /
-/// formatting sweep touching thousands of small files) from parsing the whole
-/// diff up front — exactly what lazy mode exists to defer. Ordinary review
-/// diffs are far below this, so small files there parse eagerly and render
-/// immediately.
 const MAX_EAGER_LAZY_PARSE_FILES: usize = 500;
 
-/// Build the file list for lazy mode (raw diff > 200KB): large files (≥ size
-///
-/// threshold or matching a compaction pattern) become compacted stubs to expand
-/// on demand; everything else is parsed eagerly so small files render without a
-/// lazy round-trip. `is_user_expanded` returns true for paths the user has
-/// explicitly expanded this session (those are parsed, never re-compacted).
 pub fn lazy_files_with_compaction(
     raw: &str,
     headers: &[DiffFileHeader],
     config: &CompactionConfig,
     is_user_expanded: impl Fn(&str) -> bool,
 ) -> Vec<DiffFile> {
-    // Skip eager parsing of small files when there are too many of them; they
-    // fall back to header-only stubs parsed on demand (the prior lazy behavior).
     let eager_parse_small = headers.len() <= MAX_EAGER_LAZY_PARSE_FILES;
     headers
         .iter()
@@ -340,7 +308,7 @@ pub fn parse_diff(raw: &str) -> Vec<DiffFile> {
 
             current_file = Some(DiffFile {
                 path,
-                status: FileStatus::Modified, // will be refined below
+                status: FileStatus::Modified,
                 hunks: Vec::new(),
                 adds: 0,
                 dels: 0,
@@ -420,8 +388,6 @@ pub fn parse_diff(raw: &str) -> Vec<DiffFile> {
                     file.dels += 1;
                 }
             } else if line.starts_with(' ') || line.is_empty() {
-                // A bare empty line inside a hunk is treated as an empty context line
-                // (both old_num and new_num advance).
                 let content = line.strip_prefix(' ').unwrap_or_default().to_string();
                 hunk.lines.push(DiffLine {
                     line_type: LineType::Context,
@@ -432,7 +398,6 @@ pub fn parse_diff(raw: &str) -> Vec<DiffFile> {
                 old_line += 1;
                 new_line += 1;
             }
-            // Skip \ No newline at end of file
         }
     }
 
@@ -633,9 +598,6 @@ mod tests {
 
     #[test]
     fn filter_by_paths_keeps_the_exact_section_of_a_crlf_diff() {
-        // With LF-only accounting, each CRLF line drifted the offsets back a
-        // byte, and three lines put the second header's offset inside the
-        // two-byte `é`: slicing panicked, and `get` returned nothing.
         let second = "diff --git a/b b/b\r\n@@ -0,0 +1 @@\r\n+x\r\n";
         let raw = format!("diff --git a/a b/a\r\n@@ -0,0 +1 @@\r\n+é\r\n{second}");
         assert_eq!(filter_raw_diff_by_paths(&raw, &["b".to_string()]), second);
@@ -646,8 +608,6 @@ mod tests {
 
     #[test]
     fn diff_git_line_split_inside_multibyte_chars_does_not_panic() {
-        // A rename to a shorter path puts both same-path split points inside
-        // multi-byte chars (`€` is three bytes), where neither half is a str.
         let raw = "diff --git a/€€€ b/a\n--- a/€€€\n+++ b/a\n@@ -1 +1 @@\n-x\n+y\n";
         assert_eq!(parse_diff_headers(raw)[0].path, "a");
         assert_eq!(parse_diff(raw)[0].path, "a");
@@ -866,8 +826,6 @@ index abc1234..def5678 100644
         );
         assert_eq!(files[0].similarity, Some(95));
 
-        // The lazy path reads headers first; a stub and its later parse must
-        // agree with the eager parse.
         let headers = parse_diff_headers(raw);
         assert_eq!(headers[0].similarity, Some(95));
         assert_eq!(header_to_stub(&headers[0]).similarity, Some(95));
@@ -1031,7 +989,6 @@ index aaa..bbb 100644
 
     #[test]
     fn test_parse_diff_path_with_space_containing_b() {
-        // Path "foo b/bar.rs" contains " b/" which would break naive split(" b/").last()
         let raw = "diff --git a/foo b/bar.rs b/foo b/bar.rs\nindex aaa..bbb 100644\n--- a/foo b/bar.rs\n+++ b/foo b/bar.rs\n@@ -1,1 +1,1 @@\n-old\n+new\n";
         let files = parse_diff(raw);
         assert_eq!(files.len(), 1);
@@ -1623,7 +1580,7 @@ index aaa..bbb 100644
     fn fold_minimum_foldable_run() {
         let mut lines = make_context(7);
         fold_context_lines(&mut lines, 3);
-        assert_eq!(lines.len(), 7); // 3 + fold(1) + 3
+        assert_eq!(lines.len(), 7);
         assert_eq!(lines[3].line_type, LineType::Fold(1));
     }
 

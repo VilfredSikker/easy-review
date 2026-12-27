@@ -19,7 +19,6 @@ impl FileKind {
         }
     }
 
-    /// Read a kind out of a config value; the spellings `as_str` produces.
     pub fn parse(value: &str) -> Option<Self> {
         match value.trim().to_ascii_lowercase().as_str() {
             "production" => Some(Self::Production),
@@ -32,7 +31,6 @@ impl FileKind {
     }
 }
 
-/// Classify a repo-relative path. Order matters: generated → storybook → test → docs → production.
 pub fn classify_path(path: &str) -> FileKind {
     let path = path.trim_start_matches("./");
     let lower = path.to_ascii_lowercase();
@@ -123,7 +121,6 @@ fn is_test(path: &str, filename: &str) -> bool {
         || filename.ends_with(".spec.tsx")
         || filename.ends_with(".spec.js")
         || filename.ends_with(".spec.jsx")
-        // Python pytest convention only — avoid `test_helpers.rs` etc.
         || (filename.starts_with("test_") && filename.ends_with(".py"))
         || filename == "conftest.py"
 }
@@ -204,7 +201,6 @@ mod tests {
 
     #[test]
     fn generated_beats_test_when_both_match() {
-        // Snapshot under a test dir is still generated noise for prod accounting.
         assert_eq!(
             classify_path("src/__tests__/__snapshots__/a.snap"),
             FileKind::Generated
