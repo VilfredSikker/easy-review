@@ -488,12 +488,6 @@ impl ArtifactStore {
         self.scope_dir(scope).join(file.as_path())
     }
 
-    /// The bytes of a file no kind names, such as a screenshot beside a
-    /// bucket's rows, by its full path. The path may start with the scope's
-    /// directory as given or as resolved; one outside the scope, or one that
-    /// passes through a link, is refused, and so is a file over `max_bytes`,
-    /// the cap its writer keeps. The read takes no lock, as the writer
-    /// renames each file into place.
     pub fn read_file_below(
         &self,
         scope: &Scope,

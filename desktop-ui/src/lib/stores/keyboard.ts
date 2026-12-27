@@ -24,7 +24,6 @@ import { copyReviewExport } from "./quickExport";
 import { arena } from "./arena.svelte";
 import { isAppShortcutAction, isMenuOwnedKey, type AppShortcutAction } from "$lib/menuOwnedKeys";
 
-/** Bare digits pick the review page, in the order the shell lists them. */
 const REVIEW_PAGE_KEYS: Partial<Record<string, ReviewPageName>> = { "1": "overview", "2": "tour", "3": "diff" };
 
 function openExportReviewView(nav: Navigator): void {
@@ -49,12 +48,6 @@ function blurActiveField(): boolean {
   return false;
 }
 
-/**
- * Cmd+F prefill: the diff's active text selection (first line, trimmed,
- * length-capped — see `searchPrefillFromSelection`). Only selections inside
- * the diff scroll viewport (`.vscroll`) qualify; selections in side panels,
- * comments, or inputs fall back to the identifier-highlight prefill.
- */
 function diffSelectionPrefill(): string | null {
   const sel = window.getSelection();
   if (!sel || sel.isCollapsed || sel.rangeCount === 0) return null;
@@ -103,11 +96,6 @@ function togglePanelForKey(e: KeyboardEvent): boolean {
 
 type FileStepView = Pick<PageView, "files" | "selected_file">;
 
-/**
- * The file `j`/`k` select from `order` (paths). The move is the engine's
- * (`navigation.ts`): a selection the order does not hold snaps to its first
- * file, and a path the view lacks is skipped.
- */
 export function fileStep(snap: FileStepView, order: readonly string[], direction: 1 | -1): FileView | undefined {
   const byPath = new Map(snap.files.map((f) => [f.path, f]));
   const visible = order.flatMap((path) => byPath.get(path)?.source_index ?? []);
@@ -117,12 +105,6 @@ export function fileStep(snap: FileStepView, order: readonly string[], direction
   return snap.files.find((f) => f.source_index === move.idx);
 }
 
-/**
- * Move file selection in visual tree order (not flat `files` order, which is
- * path-sorted from `git diff`). The snapshot's `files` already reflects any
- * active filter, so we build the tree directly from it. The Tour hides the
- * tree and reads in pillar order, so there `j`/`k` follow the column instead.
- */
 function moveFile(direction: 1 | -1, diff: DiffListState, page: ReviewPageName | null) {
   const snap = pageView.current;
   if (!snap || snap.files.length === 0) return;
@@ -136,8 +118,6 @@ function moveFile(direction: 1 | -1, diff: DiffListState, page: ReviewPageName |
   });
 }
 
-/** `r` toggles reviewed on the file being read, falling back to the selected
- *  one when the reading line sits on a Tour pillar header. */
 function toggleReviewedHere(diff: DiffListState) {
   const snap = pageView.current;
   if (!snap) return;
@@ -181,11 +161,8 @@ function handled(e: KeyboardEvent): true {
 
 function handleEscape(e: KeyboardEvent, ctx: KeyContext): boolean {
   if (e.key !== "Escape") return false;
-  // Palette owns Escape (blur search, submenu back, or close).
   if (commandPalette.open) return true;
   if (overlay.dismissTopModal()) return handled(e);
-  // Esc precedence: usages popover → Cmd+F search bar → diff selection →
-  // identifier highlight.
   const { highlight, selection } = ctx.diff();
   if (highlight.popoverOpen) {
     highlight.closePopover();
@@ -256,7 +233,6 @@ function selectTabByDigit(e: KeyboardEvent, { inField, openTab }: KeyContext): b
   return true;
 }
 
-/** Checked in order; the first that returns true ends the keydown. */
 const GLOBAL_SHORTCUTS: Shortcut[] = [
   isMenuOwnedKey,
   handleEscape,
@@ -265,12 +241,7 @@ const GLOBAL_SHORTCUTS: Shortcut[] = [
     getCurrentWindow().close();
     return true;
   },
-  // Cmd/Ctrl+K belongs to the command palette.
   (e) => withMod(e) && e.key === "k",
-  // Cmd/Ctrl+F opens the diff search bar. preventDefault suppresses the
-  // webview's native find UI; works even when focus is in an input (the bar
-  // refocuses its own field on open). An active text selection in the diff
-  // prefills the query (priority over the identifier-highlight fallback).
   (e, ctx) => {
     if (!withMod(e) || e.shiftKey || !isLetter(e, "f")) return false;
     e.preventDefault();
@@ -344,7 +315,6 @@ const GLOBAL_SHORTCUTS: Shortcut[] = [
 ];
 
 function handleBareKey(e: KeyboardEvent, nav: Navigator, diff: () => DiffListState) {
-  // The arena is a full-window overlay with its own j/k; the review under it is hidden.
   if (arena.overlayOpen) return;
   const page = REVIEW_PAGE_KEYS[e.key];
   if (page && nav.pageAvailable(page)) {
@@ -359,7 +329,6 @@ function handleBareKey(e: KeyboardEvent, nav: Navigator, diff: () => DiffListSta
     }
     return;
   }
-  // The Inbox page binds its own j/k/u/Enter; diff keys would act on a hidden diff.
   const route = nav.current;
   if (route?.to === "inbox" || route?.to === "log") return;
   const shown = shownReviewPage(route);
@@ -379,7 +348,6 @@ function handleBareKey(e: KeyboardEvent, nav: Navigator, diff: () => DiffListSta
       app.toggleDiffViewMode();
       break;
     case "r":
-      // Tour and Diff only: the Overview lists files but reads none.
       if (shown === "tour" || shown === "diff") {
         e.preventDefault();
         toggleReviewedHere(diff());

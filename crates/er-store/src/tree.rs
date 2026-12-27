@@ -1,9 +1,3 @@
-//! Clearing what no kind names below a scope: a leftover snapshot, a
-//! directory an older kind left behind, a link that points out of the
-//! bucket. Each call runs under the caller's scope lock and resolves below the
-//! guard's directory, refusing a link on the way, so a cleanup never lists or
-//! deletes through a link out of the bucket.
-
 use crate::error::StoreError;
 use crate::key::RelPath;
 use crate::lock::ScopeGuard;
@@ -11,9 +5,6 @@ use crate::recovery::checked_below;
 use crate::store::ArtifactStore;
 
 impl ArtifactStore {
-    /// The entries directly in `dir`, as paths below the scope. A missing
-    /// directory has none, and an entry whose name no `RelPath` takes is
-    /// skipped, so one odd name does not hide the rest from a cleanup.
     pub fn list_dir_locked(
         &self,
         guard: &ScopeGuard,
@@ -34,8 +25,6 @@ impl ArtifactStore {
         Ok(found)
     }
 
-    /// Remove `dir` and everything below it. A missing directory is not an
-    /// error, so a cleanup can run on a bucket that never had one.
     pub fn remove_dir_locked(&self, guard: &ScopeGuard, dir: &RelPath) -> Result<(), StoreError> {
         let path = checked_below(guard.scope_dir(), dir.as_path())?;
         match std::fs::remove_dir_all(&path) {
@@ -45,8 +34,6 @@ impl ArtifactStore {
         }
     }
 
-    /// Remove `path` when it is a link, and never what it points at. Answers
-    /// whether a link was removed; a real file or directory stays.
     pub fn remove_link_locked(
         &self,
         guard: &ScopeGuard,

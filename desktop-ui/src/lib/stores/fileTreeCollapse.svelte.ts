@@ -1,6 +1,5 @@
 import { toggled, without } from "$lib/immutableSet";
 
-/** Folder paths (collapsed-chain `fullPath`) hidden by the user in the file tree. */
 class FileTreeCollapseStore {
   collapsed = $state<ReadonlySet<string>>(new Set());
 

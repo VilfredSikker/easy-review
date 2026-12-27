@@ -1,11 +1,3 @@
-// What an export carries. One store, so the Export page, quick copy and every
-// other "Copy export" entry point produce the same markdown.
-//
-// Category toggles and Only unresolved are a per-viewer preference in
-// localStorage — never repo-local config (ADR 0005). Per-item exclusions stay
-// in memory: item ids belong to one review, so a remembered exclusion would
-// silently drop an item from a review nobody has looked at yet.
-
 import { copyToClipboard } from "$lib/clipboard";
 import {
   buildExportOpts,
@@ -23,6 +15,7 @@ import {
 import { exportReview } from "$lib/tabCommands";
 import { app } from "./app.svelte";
 import { pageView } from "./pageView.svelte";
+import { bestEffort } from "./bestEffort";
 
 export const EXPORT_PREFS_KEY = "exportOptions";
 
@@ -37,11 +30,7 @@ function loadPrefs(): ExportPrefs {
 }
 
 function persistPrefs(prefs: ExportPrefs) {
-  try {
-    localStorage.setItem(EXPORT_PREFS_KEY, JSON.stringify(prefs));
-  } catch {
-    /* ignore quota / privacy-mode errors */
-  }
+  bestEffort(() => localStorage.setItem(EXPORT_PREFS_KEY, JSON.stringify(prefs)));
 }
 
 class ExportOptionsStore {
@@ -52,8 +41,6 @@ class ExportOptionsStore {
   readonly excluded = $derived(this.excludedByTab[exportTabKey(pageView.current)] ?? NO_EXCLUSIONS);
   readonly current: ExportOpts = $derived(buildExportOpts(this.prefs, this.items, this.excluded));
   readonly pickedIds: string[] = $derived(pickedItemIds(this.prefs, this.items, this.excluded));
-  // The last markdown rendered for these options on this tab. The count is
-  // read from it because the snapshot does not list every exported item.
   private rendered = $state<{ key: string; body: string } | null>(null);
   private readonly renderKey = $derived(JSON.stringify([exportTabKey(pageView.current), this.current]));
   readonly itemCount: number | null = $derived(
@@ -85,7 +72,6 @@ class ExportOptionsStore {
     const key = exportTabKey(pageView.current);
     const ids = [...this.excluded];
     const next = this.excluded.has(id) ? ids.filter((x) => x !== id) : [...ids, id];
-    // Replaced, never mutated: the record swap is what the deriveds track.
     this.excludedByTab = { ...this.excludedByTab, [key]: new Set(next) };
   }
 

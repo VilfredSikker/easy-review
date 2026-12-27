@@ -371,6 +371,7 @@ impl ActivityJournal {
                 .map(|entry| bytes_in_entries_list(&entry))
                 .sum();
             bytes = bytes.saturating_sub(freed);
+            debug_assert_eq!(bytes, self.stored_bytes());
         }
         bytes
     }
