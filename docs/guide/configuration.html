@@ -12,8 +12,8 @@
     <p class="eyebrow">Core Concepts</p>
     <h1>Configuration</h1>
     <p class="lead">
-      <code>er</code> is configured with TOML — there are no required CLI flags. One file holds everything: any key it
-      omits falls back to the built-in default. Settings apply live and save as you change them, so there is no unsaved
+      <code>er</code> is configured with TOML — there are no required CLI flags. Two files hold it: any key they
+      omit falls back to the built-in default. Settings apply live and save as you change them, so there is no unsaved
       state to lose. The desktop app exposes most of these through a settings GUI.
     </p>
 
@@ -21,12 +21,13 @@
     <table>
       <thead><tr><th>Location</th><th>Scope</th></tr></thead>
       <tbody>
-        <tr><td><code>config.toml</code> in <code>easy-review</code>'s app-data directory</td><td>Everything</td></tr>
+        <tr><td><code>config.toml</code> in <code>easy-review</code>'s app-data directory</td><td>Every setting except the agent and provider ones</td></tr>
+        <tr><td><code>agents.toml</code> beside it</td><td><code>[agent]</code> and <code>[ai_hub]</code></td></tr>
         <tr><td>built-in</td><td>Defaults, used for any key the file omits</td></tr>
       </tbody>
     </table>
     <p>
-      There is <strong>one</strong> config file, shared by every repo — there is no per-repo override. On macOS it lives
+      Both files are global and shared by every repo — there is no per-repo override. On macOS <code>config.toml</code> lives
       at <code>~/Library/Application Support/easy-review/v1/config.toml</code>; elsewhere it is the platform app-data
       directory plus <code>easy-review/v1</code>. <code>ER_CONFIG_PATH</code> overrides the file and
       <code>ER_STORAGE_ROOT</code> moves the whole data directory, config included.
@@ -51,7 +52,7 @@
       options in three scopes: <strong>General</strong> — the options shared with the terminal (theme, AI Hub
       providers and models, concurrency, commands, watched paths); <strong>Terminal</strong> — the TUI's own view
       modes, display and key hints; and <strong>Projects</strong> — per-project review settings. Changes apply live
-      and are written back to the same global config file, so the two apps always agree.
+      and are written back to the same global config files, so the two apps always agree.
     </p>
 
     <h2><code>[features]</code> — which modes and features are on</h2>
@@ -90,6 +91,7 @@ staging    = <span class="tok-key">true</span>   <span class="cmt"># s, commit</
 verbose    = <span class="tok-key">false</span>  <span class="cmt"># show all keybindings</span></code></pre>
 
     <h2 id="ai-hub"><code>[agent]</code> and <code>[ai_hub]</code> — AI providers</h2>
+    <p>Both tables live in <code>agents.toml</code>.</p>
     <p>
       <code>[agent]</code> is the single-command fallback — the executable and args used when no <code>[ai_hub]</code>
       provider resolves. <code>{prompt}</code> marks where the generated prompt goes.

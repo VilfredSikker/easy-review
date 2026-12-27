@@ -38,7 +38,7 @@ Importance is a set of **declared rules** in the user's global config, keyed by 
 
 ```toml
 [importance.easy-review]
-"crates/er-engine/src/app/**" = "foundational"
+"crates/er-core/src/**"       = "foundational"
 "*.md"                        = "isolated"
 ```
 
