@@ -496,7 +496,7 @@ fn github_replies(
         .filter(|reply| reply.in_reply_to.as_deref() == Some(source.id.as_str()))
         .map(|reply| {
             let text = defuse(&reply.text);
-            let text = if reply.ai_action.is_some() {
+            let text = if is_ai_written(reply) {
                 neutralize_mentions(&text)
             } else {
                 text
@@ -504,6 +504,10 @@ fn github_replies(
             (reply.author.clone(), text)
         })
         .collect()
+}
+
+fn is_ai_written(reply: &PrivateAnnotation) -> bool {
+    reply.ai_action.is_some() || reply.author.eq_ignore_ascii_case("ai")
 }
 
 fn normal_side(side: &str) -> String {
@@ -595,6 +599,17 @@ mod tests {
         assert!(!carries_suggestion(promoted.body()), "{}", promoted.body());
         assert!(!promoted.body().contains("@octocat"), "{}", promoted.body());
         assert_eq!(promoted.expected_head(), None);
+    }
+
+    #[test]
+    fn an_ai_reply_without_an_ai_action_has_its_mentions_broken() {
+        let source = annotation("q-1");
+        let mut reply = annotation("q-2");
+        reply.in_reply_to = Some("q-1".to_string());
+        reply.author = "ai".to_string();
+        reply.text = "cc @octocat".to_string();
+        let promoted = promote_to_github(&source, &[source.clone(), reply], None).unwrap();
+        assert!(!promoted.body().contains("@octocat"), "{}", promoted.body());
     }
 
     #[test]
