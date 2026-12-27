@@ -112,9 +112,7 @@ mod tests {
 
     use super::*;
 
-    const BUCKET: &str = "northwind-ledger";
-
-    fn held(tasks: &TaskHost) -> Sender<AgentLogEntry> {
+    fn held(tasks: &TaskHost, bucket: &str) -> Sender<AgentLogEntry> {
         let config = Arc::new(ErConfig::default());
         let hooks = TaskHooks {
             ports: er_service::front_end::Ports::cli(),
@@ -124,7 +122,7 @@ mod tests {
         };
         let target = BackgroundTaskTarget {
             repo_root: "/src/ledger".into(),
-            er_dir: BUCKET.into(),
+            er_dir: bucket.into(),
             branch_label: "main".into(),
             base_branch: "main".into(),
             scope: "branch".into(),
@@ -147,7 +145,7 @@ mod tests {
         lines.expect("the launcher got the sender")
     }
 
-    fn say(tasks: &TaskHost, lines: &Sender<AgentLogEntry>, text: &str) {
+    fn say(tasks: &TaskHost, bucket: &str, lines: &Sender<AgentLogEntry>, text: &str) {
         lines
             .send(AgentLogEntry {
                 timestamp: Instant::now(),
@@ -158,7 +156,7 @@ mod tests {
             .expect("the task takes lines");
         let deadline = Instant::now() + Duration::from_secs(10);
         while !tasks
-            .bucket_log(BUCKET)
+            .bucket_log(bucket)
             .iter()
             .any(|line| line.text == text)
         {
@@ -167,8 +165,13 @@ mod tests {
         }
     }
 
-    fn shown(cache: &mut JobsCache, tasks: &TaskHost, shows_log: bool) -> Vec<String> {
-        let jobs = cache.read(tasks, BUCKET, shows_log);
+    fn shown(
+        cache: &mut JobsCache,
+        tasks: &TaskHost,
+        bucket: &str,
+        shows_log: bool,
+    ) -> Vec<String> {
+        let jobs = cache.read(tasks, bucket, shows_log);
         jobs.log.iter().map(|line| line.text.clone()).collect()
     }
 
@@ -178,27 +181,35 @@ mod tests {
         er_service::test_support::er_store::root::with_process_test_storage_root(
             storage.path(),
             || {
+                let dir = storage.path().join("bucket").to_string_lossy().into_owned();
+                let bucket = dir.as_str();
                 let tasks = TaskHost::default();
-                let lines = held(&tasks);
+                let lines = held(&tasks, bucket);
                 let mut cache = JobsCache::default();
 
-                say(&tasks, &lines, "one");
-                assert_eq!(shown(&mut cache, &tasks, true), ["one"]);
-                say(&tasks, &lines, "two");
-                assert_eq!(shown(&mut cache, &tasks, true), ["one", "two"]);
+                say(&tasks, bucket, &lines, "one");
+                assert_eq!(shown(&mut cache, &tasks, bucket, true), ["one"]);
+                say(&tasks, bucket, &lines, "two");
+                assert_eq!(shown(&mut cache, &tasks, bucket, true), ["one", "two"]);
 
-                tasks.drop_bucket_log(BUCKET);
-                assert!(shown(&mut cache, &tasks, true).is_empty(), "read once more");
+                tasks.drop_bucket_log(bucket);
+                assert!(
+                    shown(&mut cache, &tasks, bucket, true).is_empty(),
+                    "read once more"
+                );
 
-                say(&tasks, &lines, "three");
-                assert_eq!(shown(&mut cache, &tasks, true), ["three"]);
-                assert_eq!(shown(&mut cache, &tasks, true), ["three"]);
-                tasks.drop_bucket_log(BUCKET);
-                assert_eq!(shown(&mut cache, &tasks, true), ["three"], "reused");
+                say(&tasks, bucket, &lines, "three");
+                assert_eq!(shown(&mut cache, &tasks, bucket, true), ["three"]);
+                assert_eq!(shown(&mut cache, &tasks, bucket, true), ["three"]);
+                tasks.drop_bucket_log(bucket);
+                assert_eq!(shown(&mut cache, &tasks, bucket, true), ["three"], "reused");
 
-                assert!(shown(&mut cache, &tasks, false).is_empty());
+                assert!(shown(&mut cache, &tasks, bucket, false).is_empty());
                 assert!(cache.jobs.log.is_empty() && cache.stamp.is_none());
-                assert!(shown(&mut cache, &tasks, true).is_empty(), "read afresh");
+                assert!(
+                    shown(&mut cache, &tasks, bucket, true).is_empty(),
+                    "read afresh"
+                );
             },
         );
     }
