@@ -273,13 +273,26 @@ Use this when shipping a desktop `.dmg` others can open without right-click → 
    # expect: "Developer ID Application: … (TEAMID)"
    ```
 
-4. Create an [app-specific password](https://appleid.apple.com) for notarization.
+4. Create an [app-specific password](https://appleid.apple.com) for notarization,
+   and save it in a notarytool keychain profile. notarytool prompts for the
+   password, so it never reaches a command line:
+
+   ```bash
+   xcrun notarytool store-credentials easy-review-notary \
+     --apple-id you@example.com --team-id TEAMID
+   ```
+
 5. Credentials file (gitignored — never commit):
 
    ```bash
    cp .env.signing.example .env.signing
-   # edit: APPLE_ID, APPLE_PASSWORD, APPLE_TEAM_ID
+   # edit: APPLE_KEYCHAIN_PROFILE (the profile name above)
    ```
+
+   The script notarizes with, in order: `APPLE_KEYCHAIN_PROFILE`, an App Store
+   Connect API key (`APPLE_API_KEY`, `APPLE_API_ISSUER`, `APPLE_API_KEY_PATH`),
+   or `APPLE_ID` + `APPLE_PASSWORD` + `APPLE_TEAM_ID`. Only the last puts a
+   secret on notarytool's command line. Why: ADR 0207.
 
    `APPLE_SIGNING_IDENTITY` is optional if only one Developer ID Application identity exists.
 
@@ -316,8 +329,17 @@ Repository secrets (Settings → Secrets and variables → Actions):
 | --- | --- |
 | `APPLE_CERTIFICATE` | base64 of the exported `.p12` |
 | `APPLE_CERTIFICATE_PASSWORD` | the export password you set |
-| `APPLE_ID`, `APPLE_PASSWORD`, `APPLE_TEAM_ID` | as in `.env.signing` |
+| `APPLE_API_KEY` | the App Store Connect API key's id |
+| `APPLE_API_ISSUER` | the key's issuer id |
+| `APPLE_API_KEY_P8` | the contents of the downloaded `AuthKey_<id>.p8` |
+| `APPLE_TEAM_ID` | optional, as locally |
 | `APPLE_SIGNING_IDENTITY` | optional, as locally |
+
+CI notarizes only with the API key, which the job writes to a file in the
+runner's temp directory; it takes no Apple ID password (ADR 0207). Create the
+key in App Store Connect → Users and Access → Integrations, with the Developer
+role. With the certificate set but no API key, the DMG job fails and the release
+still ships the TUI (ADR 0203).
 
 Without `APPLE_CERTIFICATE` the job skips the build and the release publishes
 the TUI binaries with no DMG — upload a locally signed one with
@@ -358,6 +380,20 @@ codesign -dv --verbose=4 "target/desktop/release/bundle/macos/Easy Review.app"
 spctl -a -vv "target/desktop/release/bundle/macos/Easy Review.app"
 ```
 
+### Check on a Mac before a release
+
+The main webview's Content Security Policy allows only the hosts ADR 0207
+lists, so a flow that reached another host fails without an error page. In a
+signed build, check that:
+
+- the review browser opens a local dev server and a remote preview, and
+  navigates, parks and shows annotations;
+- the sidebar's update pill finds, downloads and installs an update;
+- a PR description with a GitHub screenshot and a private attachment shows
+  both images, and an image from another host shows its placeholder;
+- avatars load, and sign-in from the empty state opens GitHub in the system
+  browser.
+
 ### Notarization stuck on “In Progress”
 
 First submissions (especially on a new Developer ID) can sit in Apple’s queue for **hours to a few days**. That is normal.
@@ -367,9 +403,8 @@ First submissions (especially on a new Developer ID) can sit in Apple’s queue 
 
    ```bash
    set -a && source .env.signing && set +a
-   xcrun notarytool history --apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID"
-   xcrun notarytool info <submission-id> \
-     --apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID"
+   xcrun notarytool history --keychain-profile "$APPLE_KEYCHAIN_PROFILE"
+   xcrun notarytool info <submission-id> --keychain-profile "$APPLE_KEYCHAIN_PROFILE"
    ```
 
 3. When status is **Accepted**:
@@ -383,8 +418,7 @@ First submissions (especially on a new Developer ID) can sit in Apple’s queue 
 4. If **Invalid**, fetch the log:
 
    ```bash
-   xcrun notarytool log <submission-id> \
-     --apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID"
+   xcrun notarytool log <submission-id> --keychain-profile "$APPLE_KEYCHAIN_PROFILE"
    ```
 
 5. Still In Progress after ~7 days → Apple Developer Forums (Notarization) with the submission id.
