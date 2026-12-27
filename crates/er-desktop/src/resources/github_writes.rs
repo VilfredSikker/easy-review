@@ -478,10 +478,11 @@ mod tests {
     }
 
     #[cfg(unix)]
-    fn classified_review_fixture() -> er_github::GhError {
+    fn classified_review_fixture(name: &str) -> er_github::GhError {
         use std::os::unix::process::ExitStatusExt;
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../er-github/tests/fixtures/gh/api_422_review_string_errors.synthetic");
+            .join("../er-github/tests/fixtures/gh")
+            .join(name);
         let stdout = std::fs::read(dir.join("stdout")).unwrap();
         let stderr = std::fs::read(dir.join("stderr")).unwrap();
         let exit: i32 = std::fs::read_to_string(dir.join("exit"))
@@ -500,7 +501,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_classified_422_keeps_githubs_message_and_earns_the_hints() {
-        let error = classified_review_fixture();
+        let error = classified_review_fixture("api_422_ref_missing");
         assert!(matches!(error, er_github::GhError::Unprocessable { .. }));
         let github = error.to_string();
 
@@ -508,6 +509,16 @@ mod tests {
 
         assert!(message.contains(&github), "{message}");
         assert!(message.contains("Likely causes"), "{message}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn githubs_own_pr_approval_refusal_reads_as_ers_plain_refusal() {
+        let error = classified_review_fixture("api_422_review_string_errors.synthetic");
+
+        let message = review_failure(WorkspaceError::Github(error));
+
+        assert_eq!(message, er_service::OWN_PR_APPROVAL_REFUSED);
     }
 
     #[test]
