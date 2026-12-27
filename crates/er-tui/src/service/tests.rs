@@ -192,7 +192,7 @@ fn modules_name_no_app_and_never_wait() {
                     "{name} names the watched module's or the port's {named}"
                 );
             }
-        } else if name != "pr_probe.rs" && name != "../update.rs" {
+        } else if !["pr_probe.rs", "watcher.rs", "../update.rs"].contains(&name.as_str()) {
             for spawn in ["thread::spawn", "thread::Builder"] {
                 assert!(!flat.contains(spawn), "{name} names {spawn}");
             }

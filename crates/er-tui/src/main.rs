@@ -4,6 +4,7 @@ mod golden;
 mod help;
 mod input;
 mod os_launch;
+mod panics;
 mod quit;
 mod release_install;
 mod review_cli;
@@ -83,28 +84,25 @@ enum Commands {
     Review(review_cli::ReviewArgs),
 }
 
-/// Restore the terminal before the default panic handler runs, so a panic
-/// inside the event loop doesn't leave the shell in raw mode with no cursor.
-/// A panic the service's planning worker catches stands the hook down: the
-/// worker answers it as the run's error, and the TUI keeps drawing.
 fn install_panic_hook() {
     let default_hook = std::panic::take_hook();
+    let ui = std::thread::current().id();
     std::panic::set_hook(Box::new(move |info| {
-        if !leaves_the_screen() {
-            return;
+        match panics::verdict(ui, panics::is_screen_up()) {
+            panics::Verdict::Caught => {}
+            panics::Verdict::LeaveScreen => {
+                leave_the_screen();
+                default_hook(info);
+            }
+            panics::Verdict::Record => panics::record(info.to_string()),
+            panics::Verdict::Print => default_hook(info),
         }
-        leave_the_screen();
-        default_hook(info);
     }));
 }
 
 fn leave_the_screen() {
     let _ = disable_raw_mode();
     let _ = execute!(io::stdout(), LeaveAlternateScreen, Show);
-}
-
-fn leaves_the_screen() -> bool {
-    !er_service::catching_panics()
 }
 
 fn run_uninstall(yes: bool, dry_run: bool, opts: uninstall::UninstallOptions) -> Result<()> {
@@ -243,13 +241,28 @@ fn main() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use panics::{verdict, Verdict};
 
     #[test]
     fn a_caught_planning_panic_leaves_the_screen_alone() {
-        assert!(leaves_the_screen());
-        let on_worker = er_service::test_support::on_planning_worker(leaves_the_screen);
-        assert_eq!(on_worker, Ok(false), "the hook would leave the screen");
-        let here = er_service::test_support::while_planning(leaves_the_screen);
-        assert!(here, "a panic here while a plan runs would keep the screen");
+        let ui = std::thread::current().id();
+        assert_eq!(verdict(ui, true), Verdict::LeaveScreen);
+        let on_worker = er_service::test_support::on_planning_worker(move || verdict(ui, true));
+        assert_eq!(
+            on_worker,
+            Ok(Verdict::Caught),
+            "the hook would leave the screen"
+        );
+        let here = er_service::test_support::while_planning(|| verdict(ui, true));
+        assert_eq!(here, Verdict::LeaveScreen, "a panic here while a plan runs");
+    }
+
+    #[test]
+    fn a_panic_on_another_thread_leaves_the_screen_alone() {
+        let ui = std::thread::current().id();
+        let elsewhere = std::thread::spawn(move || (verdict(ui, true), verdict(ui, false)));
+        let (drawing, headless) = elsewhere.join().expect("the thread answers");
+        assert_eq!(drawing, Verdict::Record);
+        assert_eq!(headless, Verdict::Print);
     }
 }

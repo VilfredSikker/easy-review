@@ -28,7 +28,7 @@ use ratatui::text::Line;
 use ratatui::widgets::Paragraph;
 use ratatui::Terminal;
 
-use super::agent_log::{self, Jobs};
+use super::agent_log::{self, JobsCache};
 use super::ai_picker;
 use super::ai_runs::{self, Next, Rerun};
 use super::chrome::{self, HelpHub};
@@ -87,6 +87,7 @@ pub fn run(args: &Args, updates: Receiver<String>) -> anyhow::Result<()> {
     shell.first_launch(er_service::front_end::first_launch::notice());
     let mut highlighter = Highlighter::new();
 
+    let screen = crate::panics::screen_up();
     enable_raw_mode()?;
     execute!(io::stdout(), EnterAlternateScreen)?;
     let mut terminal = Terminal::new(CrosstermBackend::new(io::stdout()))?;
@@ -94,6 +95,10 @@ pub fn run(args: &Args, updates: Receiver<String>) -> anyhow::Result<()> {
     disable_raw_mode()?;
     execute!(terminal.backend_mut(), LeaveAlternateScreen)?;
     terminal.show_cursor()?;
+    drop(screen);
+    for panic in &shell.panics {
+        eprintln!("{panic}");
+    }
     if let Err(err) = result {
         eprintln!("Error: {err:?}");
     }
@@ -154,6 +159,7 @@ pub struct Shell {
     unsaved: HashSet<TabKey>,
     save_due: Option<Instant>,
     reviewed: ReviewedCache,
+    jobs: JobsCache,
     /// The watched files' reader, a worker thread that only reads.
     watched: Reader,
     watch: Watch,
@@ -178,6 +184,7 @@ pub struct Shell {
     setup_asked: HashSet<String>,
     setup_seen: (String, u64),
     pub should_quit: bool,
+    panics: Vec<String>,
     #[cfg(test)]
     pub refuse_reloads: Option<String>,
     #[cfg(test)]
@@ -237,6 +244,7 @@ impl Shell {
             unsaved: HashSet::new(),
             save_due: None,
             reviewed: ReviewedCache::default(),
+            jobs: JobsCache::default(),
             watched: Reader::spawn(git),
             watch: Watch::default(),
             probe,
@@ -258,6 +266,7 @@ impl Shell {
             setup_asked: HashSet::new(),
             setup_seen: (String::new(), 0),
             should_quit: false,
+            panics: Vec::new(),
             #[cfg(test)]
             refuse_reloads: None,
             #[cfg(test)]
@@ -377,6 +386,11 @@ impl Shell {
     }
 
     #[cfg(test)]
+    pub fn watch(&self) -> &Watch {
+        &self.watch
+    }
+
+    #[cfg(test)]
     pub fn watch_mut(&mut self) -> &mut Watch {
         &mut self.watch
     }
@@ -472,6 +486,19 @@ impl Shell {
     }
 
     #[cfg(test)]
+    pub fn lose_reply(&mut self, key: TabKey, after: After) {
+        let (_, replies) = std::sync::mpsc::channel();
+        let workspace = self.workspace_of(key).expect("the tab is open");
+        self.pending.push(Pending {
+            key,
+            workspace,
+            replies,
+            after,
+            retry: None,
+        });
+    }
+
+    #[cfg(test)]
     pub fn hold_tab_records(&mut self, key: TabKey) {
         self.branch_prs.insert(key, (7, "feature".into()));
         self.stacks_reading.insert(key);
@@ -558,6 +585,7 @@ impl Shell {
                 Err(TryRecvError::Empty | TryRecvError::Disconnected) => break,
             }
         }
+        self.drain_panics();
         self.drain_replies();
         self.drain_runs();
         self.drain_flows();
@@ -643,6 +671,14 @@ impl Shell {
             self.runs_started += 1;
         }
         self.runs.push(self.host.run(key, request));
+    }
+
+    fn drain_panics(&mut self) {
+        for panic in crate::panics::take() {
+            let first = panic.lines().collect::<Vec<_>>().join(" ");
+            self.refuse(format!("A background task failed: {first}"));
+            self.panics.push(panic);
+        }
     }
 
     fn drain_runs(&mut self) {
@@ -873,37 +909,13 @@ impl Shell {
                     false
                 }
                 Err(TryRecvError::Empty) => true,
-                // A dead write or reload answers as a refusal.
-                Err(TryRecvError::Disconnected)
-                    if pending.after.follows()
-                        || matches!(
-                            pending.after,
-                            After::Composed
-                                | After::Push
-                                | After::Deleted
-                                | After::Closed
-                                | After::Dismissed { .. }
-                                | After::Remembered
-                                | After::Memory
-                                | After::FixApplied
-                                | After::Posted
-                                | After::ReviewRead
-                                | After::ReviewEdit
-                                | After::ReviewSubmit
-                                | After::Checklist { .. }
-                                | After::Cleared(_)
-                                | After::StackRead
-                                | After::PrRefreshed { .. }
-                                | After::Rerun(_)
-                        ) =>
-                {
+                Err(TryRecvError::Disconnected) => {
                     let lost = er_service::WorkspaceError::Failed(
                         "The write stopped before it answered".into(),
                     );
                     landed.push((Landing::of(pending), Err(lost)));
                     false
                 }
-                Err(TryRecvError::Disconnected) => false,
             });
         for (landing, reply) in landed {
             let Landing {
@@ -1228,7 +1240,9 @@ impl Shell {
         }
         let state = self.view.tab(key)?;
         let shows_log = state.panel == Some(er_service::front_end::ai::PanelContent::AgentLog);
-        let jobs: Jobs = agent_log::read(self.host.tasks(), &content.context.er_dir, shows_log);
+        let jobs = self
+            .jobs
+            .read(self.host.tasks(), &content.context.er_dir, shows_log);
         let frame = tui_view::Frame {
             tab_names,
             active_tab,
@@ -1238,7 +1252,7 @@ impl Shell {
             ai_selection_label,
             reviewed_count,
             watching: self.watch.watching(),
-            jobs: &jobs,
+            jobs,
         };
         Some(read(&tui_view::screen(&self.view, state, frame)))
     }
@@ -2677,6 +2691,10 @@ impl Shell {
         // Changes already queued belong to the tab watched when they came.
         self.watch.count(now);
         self.watch.follow(shown, now);
+        let failed = self.watch.built();
+        if let Some(message) = failed {
+            self.refuse(message);
+        }
         let Some((key, files)) = self.watch.ready(now) else {
             return;
         };
@@ -2802,6 +2820,10 @@ impl Shell {
             self.redraw = true;
             let key = match &landed {
                 Landed::Scanned { key, .. } | Landed::File { key, .. } => *key,
+                Landed::Stopped => {
+                    self.refuse("Watched files stopped updating; restart er".into());
+                    continue;
+                }
             };
             let Some(state) = self.view.tab_mut_if_open(key) else {
                 continue;
@@ -2814,6 +2836,7 @@ impl Shell {
                     None
                 }
                 Landed::File { path, read, .. } => state.watched.read(path, read),
+                Landed::Stopped => None,
             };
             let workspace = self.workspace_of(key);
             if let (Some(path), Some(workspace)) = (save, workspace) {

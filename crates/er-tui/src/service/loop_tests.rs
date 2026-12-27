@@ -16,7 +16,7 @@ use er_service::{Command, TabContent};
 use er_store::kinds::session::{self, SessionState};
 
 use super::shell::Shell;
-use super::startup::Args;
+use super::startup::{After, Args};
 use super::tests::{
     fixture, git, key, loaded, path_of, plan, rows, settle, settle_within, shell, shell_frame,
     shell_on, WAIT,
@@ -540,4 +540,24 @@ fn a_watched_refresh_reads_github_on_the_background_handle_and_a_key_refresh_doe
     assert_eq!(background(Refresh::Watched { files: 3 }), (true, false));
     assert_eq!(background(Refresh::Key), (false, false));
     assert_eq!(background(Refresh::Sort), (false, false));
+}
+
+#[test]
+fn a_write_whose_reply_is_lost_is_refused() {
+    let repo = fixture(2);
+    let storage = storage();
+    er_store::root::with_process_test_storage_root(storage.path(), || {
+        let mut shell = shell(&args(vec![path_of(&repo)]), storage.path());
+        settle(&mut shell, loaded);
+        let key = content(&shell).key;
+        for after in [After::Commit, After::Approved] {
+            shell.told.clear();
+            shell.lose_reply(key, after);
+            shell.tick(Instant::now());
+            let lost = "stopped before it answered";
+            let said = shell.told.iter().any(|message| message.contains(lost));
+            assert!(said, "{after:?}: {:?}", shell.told);
+            shell.tick(Instant::now() + Duration::from_secs(60));
+        }
+    });
 }

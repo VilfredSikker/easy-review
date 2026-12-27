@@ -4,7 +4,7 @@
 //! delete is a service command; this module writes nothing.
 
 use std::collections::HashMap;
-use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
@@ -33,6 +33,7 @@ enum Request {
 }
 
 pub enum Landed {
+    Stopped,
     Scanned {
         key: TabKey,
         generation: u64,
@@ -55,6 +56,8 @@ pub struct Reader {
     /// and the rescan after a write leave it: the worker answers in order,
     /// so a scan still in flight then is as current as the next one.
     generation: u64,
+    scanning: Option<u64>,
+    stopped: bool,
     pub rescan: bool,
 }
 
@@ -74,6 +77,8 @@ impl Reader {
             landed,
             scanned: None,
             generation: 0,
+            scanning: None,
+            stopped: false,
             rescan: false,
         }
     }
@@ -81,12 +86,25 @@ impl Reader {
     /// The next landed read. A scan sent before a newer one was due is
     /// dropped: its patterns or its tab are no longer the ones shown, and
     /// applied after a clear it would put back a list the config emptied.
-    pub fn try_landed(&self) -> Option<Landed> {
+    pub fn try_landed(&mut self) -> Option<Landed> {
         loop {
-            match self.landed.try_recv().ok()? {
-                Landed::Scanned { generation, .. } if generation != self.generation => {}
-                landed => return Some(landed),
+            let landed = match self.landed.try_recv() {
+                Ok(landed) => landed,
+                Err(TryRecvError::Disconnected) if !self.stopped => {
+                    self.stopped = true;
+                    return Some(Landed::Stopped);
+                }
+                Err(_) => return None,
+            };
+            if let Landed::Scanned { generation, .. } = &landed {
+                if self.scanning == Some(*generation) {
+                    self.scanning = None;
+                }
+                if *generation != self.generation {
+                    continue;
+                }
             }
+            return Some(landed);
         }
     }
 
@@ -94,14 +112,17 @@ impl Reader {
         let moved = self
             .scanned
             .is_none_or(|(tab, revision, _)| tab != key || revision != settings_revision);
+        if moved {
+            self.generation += 1;
+        }
+        if self.scanning == Some(self.generation) {
+            return false;
+        }
         let due = std::mem::take(&mut self.rescan)
             || moved
             || self
                 .scanned
                 .is_some_and(|(_, _, at)| now.saturating_duration_since(at) >= RESCAN_INTERVAL);
-        if moved {
-            self.generation += 1;
-        }
         if due {
             self.scanned = Some((key, settings_revision, now));
         }
@@ -113,7 +134,8 @@ impl Reader {
         self.generation += 1;
     }
 
-    pub fn scan(&self, key: TabKey, root: &str, config: &WatchedConfig) {
+    pub fn scan(&mut self, key: TabKey, root: &str, config: &WatchedConfig) {
+        self.scanning = Some(self.generation);
         let _ = self.requests.send(Request::Scan {
             key,
             generation: self.generation,
@@ -305,5 +327,55 @@ impl TabWatched {
         self.reading = true;
         self.stale = false;
         Some(file)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn reader() -> (Reader, Receiver<Request>, Sender<Landed>) {
+        let (requests, inbox) = mpsc::channel();
+        let (outbox, landed) = mpsc::channel();
+        let reader = Reader {
+            requests,
+            landed,
+            scanned: None,
+            generation: 0,
+            scanning: None,
+            stopped: false,
+            rescan: false,
+        };
+        (reader, inbox, outbox)
+    }
+
+    #[test]
+    fn a_scan_in_flight_is_not_sent_again() {
+        let (mut reader, inbox, outbox) = reader();
+        let config = WatchedConfig::default();
+        let (key, now) = (TabKey::next(), Instant::now());
+        assert!(reader.scan_due(key, 1, now));
+        reader.scan(key, "/northwind/ledger", &config);
+        let later = now + RESCAN_INTERVAL * 3;
+        reader.rescan = true;
+        assert!(!reader.scan_due(key, 1, later));
+        assert!(inbox.try_recv().is_ok() && inbox.try_recv().is_err());
+        let landed = Landed::Scanned {
+            key,
+            generation: reader.generation,
+            files: Vec::new(),
+            not_ignored: Vec::new(),
+        };
+        assert!(outbox.send(landed).is_ok());
+        assert!(reader.try_landed().is_some());
+        assert!(reader.scan_due(key, 1, later), "the rescan asked for waits");
+    }
+
+    #[test]
+    fn a_dead_reader_is_said_once() {
+        let (mut reader, _inbox, outbox) = reader();
+        drop(outbox);
+        assert!(matches!(reader.try_landed(), Some(Landed::Stopped)));
+        assert!(reader.try_landed().is_none());
     }
 }

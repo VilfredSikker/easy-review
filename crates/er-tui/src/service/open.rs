@@ -40,6 +40,7 @@ impl Worktrees {
 
 pub struct Directory {
     pub current_path: String,
+    pub title: String,
     pub entries: Vec<DirEntry>,
     pub selected: usize,
 }
@@ -52,7 +53,13 @@ impl Directory {
     }
 
     fn at(current_path: String) -> Self {
-        let entries = read_directory(&current_path)
+        let listing = read_directory(&current_path);
+        let title = match listing.left_out {
+            0 => current_path.clone(),
+            left_out => format!("{current_path} ({left_out} more not shown)"),
+        };
+        let entries = listing
+            .entries
             .into_iter()
             .map(|entry| DirEntry {
                 name: entry.name,
@@ -62,6 +69,7 @@ impl Directory {
             .collect();
         Self {
             current_path,
+            title,
             entries,
             selected: 0,
         }

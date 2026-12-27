@@ -520,6 +520,7 @@ const CHROME: &[Fixture] = &[
         };
         scene.overlay(Overlay::Directory(super::open::Directory {
             current_path: "/src".into(),
+            title: "/src".into(),
             entries: vec![
                 entry("er", true, true),
                 entry("notes", true, false),

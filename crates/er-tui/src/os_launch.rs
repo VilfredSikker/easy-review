@@ -27,6 +27,7 @@ pub fn version_of(bin: &Path) -> std::io::Result<Output> {
             .stdin(Stdio::null())
             .output();
         match ran {
+            // ADR 0043
             Err(error)
                 if error.kind() == std::io::ErrorKind::ExecutableFileBusy && tries < BUSY_TRIES =>
             {

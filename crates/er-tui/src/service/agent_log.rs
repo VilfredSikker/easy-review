@@ -16,16 +16,45 @@ pub struct Jobs {
     pub running: Vec<String>,
 }
 
-pub fn read(tasks: &TaskHost, er_dir: &str, shows_log: bool) -> Jobs {
-    let log = if shows_log {
-        tasks.bucket_log(er_dir).into_iter().map(entry).collect()
-    } else {
-        Vec::new()
-    };
-    Jobs {
-        log,
-        running: running(tasks, er_dir),
+type Stamp = (String, Vec<(String, String, Option<u64>)>);
+
+#[derive(Default)]
+pub struct JobsCache {
+    stamp: Option<Stamp>,
+    settled: bool,
+    jobs: Jobs,
+}
+
+impl JobsCache {
+    pub fn read(&mut self, tasks: &TaskHost, er_dir: &str, shows_log: bool) -> &Jobs {
+        if shows_log {
+            let stamp = stamp(tasks, er_dir);
+            let same = self.stamp.as_ref() == Some(&stamp);
+            if !(same && self.settled) {
+                self.jobs.log = tasks.bucket_log(er_dir).into_iter().map(entry).collect();
+                self.stamp = Some(stamp);
+                self.settled = same;
+            }
+        } else {
+            self.stamp = None;
+            self.jobs.log.clear();
+        }
+        self.jobs.running = running(tasks, er_dir);
+        &self.jobs
     }
+}
+
+fn stamp(tasks: &TaskHost, er_dir: &str) -> Stamp {
+    let rows = tasks
+        .rows()
+        .into_iter()
+        .filter(|row| row.er_dir == er_dir)
+        .map(|row| {
+            let written = tasks.log_written(&row.id);
+            (row.id, row.status, written)
+        })
+        .collect();
+    (er_dir.to_string(), rows)
 }
 
 /// Whether a command runs on `er_dir`, so the open Log panel draws each

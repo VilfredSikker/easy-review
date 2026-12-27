@@ -306,7 +306,11 @@ fn emptied_watched_paths_clear_the_list() {
 /// The scans that land before a diff read sent after them. The worker
 /// answers in order, so once the diff lands every earlier scan has landed
 /// or been dropped.
-fn scans_before_a_diff(reader: &Reader, key: er_service::front_end::TabKey, root: &str) -> usize {
+fn scans_before_a_diff(
+    reader: &mut Reader,
+    key: er_service::front_end::TabKey,
+    root: &str,
+) -> usize {
     let file = listed("a.env", SystemTime::now());
     reader.read(key, root, &file, Some(root));
     let deadline = Instant::now() + WAIT;
@@ -315,6 +319,7 @@ fn scans_before_a_diff(reader: &Reader, key: er_service::front_end::TabKey, root
         match reader.try_landed() {
             Some(Landed::Scanned { .. }) => scans += 1,
             Some(Landed::File { .. }) => return scans,
+            Some(Landed::Stopped) => panic!("the reader stopped"),
             None => std::thread::sleep(Duration::from_millis(10)),
         }
     }
@@ -342,10 +347,11 @@ fn a_scan_slower_than_the_rescan_still_lands() {
     let repo = watched_repo(storage.path());
     let root = path_of(&repo);
     let (gate, mut reader, key, start) = held_scan(&root);
-    assert!(reader.scan_due(key, 1, start + Duration::from_secs(6)));
+    let later = start + Duration::from_secs(6);
+    assert!(!reader.scan_due(key, 1, later), "a second scan queued");
     gate.set(false);
     assert_eq!(
-        scans_before_a_diff(&reader, key, &root),
+        scans_before_a_diff(&mut reader, key, &root),
         1,
         "the held scan was dropped"
     );
@@ -360,7 +366,7 @@ fn a_scan_sent_before_a_settings_edit_is_dropped() {
     assert!(reader.scan_due(key, 2, start));
     gate.set(false);
     assert_eq!(
-        scans_before_a_diff(&reader, key, &root),
+        scans_before_a_diff(&mut reader, key, &root),
         0,
         "the stale scan landed"
     );

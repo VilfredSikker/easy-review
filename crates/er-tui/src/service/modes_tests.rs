@@ -100,6 +100,7 @@ fn the_watcher_refreshes_its_tab_and_counts_cleared_marks() {
         let mut shell = start(vec![path.clone()], None, storage.path());
         shell.watch_mut().on = true;
         shell.tick(Instant::now());
+        settle(&mut shell, |shell| !shell.watch().arming());
         assert_eq!(shell.watch_mut().root(), Some(path.as_str()));
         shell.watch_mut().on = false;
         shell.tick(Instant::now());
@@ -383,8 +384,11 @@ fn changes_refresh_the_tab_they_were_counted_on() {
         git(first.path(), &["commit", "-qam", "unwatched"]);
         shell.watch_mut().on = true;
         shell.handle_key(key(KeyCode::Char('[')));
-        // Before the file system could report anything, the re-arm sent one.
         shell.tick(Instant::now());
+        while shell.watch().arming() {
+            std::thread::yield_now();
+            shell.tick(Instant::now());
+        }
         assert_eq!(
             shell.in_flight(),
             1,

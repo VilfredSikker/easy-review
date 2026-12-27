@@ -167,7 +167,7 @@ impl Overlay {
                 selected: picker.selected,
             },
             Self::Directory(ref browser) => OverlayData::DirectoryBrowser {
-                current_path: &browser.current_path,
+                current_path: &browser.title,
                 entries: &browser.entries,
                 selected: browser.selected,
             },
