@@ -51,6 +51,36 @@ impl CliGitHub {
     }
 }
 
+impl CliGitHub {
+    pub(crate) fn pr_file_changes_remote(
+        &self,
+        owner: &str,
+        repo: &str,
+        number: u64,
+    ) -> Result<Vec<crate::PrFileChange>, GhError> {
+        let repo_slug = format!("{owner}/{repo}");
+        let n = number.to_string();
+        let out = self.run_gh_args(
+            &["pr", "view", &n, "--repo", &repo_slug, "--json", "files"],
+            None,
+        )?;
+        parse_pr_file_changes(&out.body)
+    }
+}
+
+fn parse_pr_file_changes(body: &[u8]) -> Result<Vec<crate::PrFileChange>, GhError> {
+    #[derive(serde::Deserialize)]
+    struct Files {
+        #[serde(default)]
+        files: Vec<crate::PrFileChange>,
+    }
+    serde_json::from_slice::<Files>(body)
+        .map(|parsed| parsed.files)
+        .map_err(|error| GhError::Local {
+            message: format!("PR files JSON: {error}"),
+        })
+}
+
 fn diff_is_too_large(error: &GhError) -> bool {
     matches!(error, GhError::TooLarge { .. })
 }
@@ -528,6 +558,50 @@ mod tests {
         }
         let github = CliGitHub::new(runner.clone());
         (runner, github)
+    }
+
+    #[test]
+    fn file_changes_come_from_one_pr_view_and_carry_each_files_counts() {
+        let runner = Arc::new(ScriptedRunner::new());
+        runner.script(
+            &["gh", "pr", "view"],
+            Ok(ScriptedRunner::output(
+                0,
+                r#"{"files":[{"path":"src/lib.rs","additions":12,"deletions":3},{"path":"tests/it.rs","additions":40,"deletions":0}]}"#,
+                "",
+            )),
+        );
+        let github = CliGitHub::new(runner.clone());
+
+        let files = github.pr_file_changes_remote("o", "r", 7).unwrap();
+
+        assert_eq!(
+            files,
+            [
+                crate::PrFileChange {
+                    path: "src/lib.rs".into(),
+                    additions: 12,
+                    deletions: 3,
+                },
+                crate::PrFileChange {
+                    path: "tests/it.rs".into(),
+                    additions: 40,
+                    deletions: 0,
+                },
+            ]
+        );
+        let calls = runner.calls();
+        assert_eq!(calls.len(), 1, "{calls:?}");
+        assert_eq!(
+            calls[0],
+            ["gh", "pr", "view", "7", "--repo", "o/r", "--json", "files"]
+        );
+    }
+
+    #[test]
+    fn a_malformed_files_answer_is_an_error() {
+        assert!(parse_pr_file_changes(b"not json").is_err());
+        assert_eq!(parse_pr_file_changes(b"{}").unwrap(), []);
     }
 
     #[test]

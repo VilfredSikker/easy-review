@@ -38,6 +38,19 @@ pub fn gh_pr_prod_diff_stats(
     er_github::gh_pr_prod_diff_stats(&*ports.git, &*ports.github, owner, repo, number)
 }
 
+pub fn summary_production_lines(
+    ports: &Ports,
+    owner: &str,
+    repo: &str,
+    pr: &QueuePr,
+) -> anyhow::Result<Option<u64>> {
+    let files = ports
+        .github
+        .pr_file_changes_remote(owner, repo, pr.number)
+        .map_err(|error| with_gh_sentence("gh pr view failed", error))?;
+    Ok(review_queue::production_lines_from_files(pr, &files))
+}
+
 pub fn prepare_review_kit(
     ports: &Ports,
     owner: &str,

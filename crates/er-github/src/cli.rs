@@ -825,6 +825,15 @@ impl GitHub for CliGitHub {
         CliGitHub::pr_size_check_remote(self, owner, repo, number)
     }
 
+    fn pr_file_changes_remote(
+        &self,
+        owner: &str,
+        repo: &str,
+        number: u64,
+    ) -> Result<Vec<crate::PrFileChange>, GhError> {
+        CliGitHub::pr_file_changes_remote(self, owner, repo, number)
+    }
+
     fn pr_diff_remote(
         &self,
         git: &dyn er_git::Git,

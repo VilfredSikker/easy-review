@@ -75,7 +75,7 @@ pub use review::{
 };
 pub use runner::{GhCall, GhRunner, ProcessRunner};
 pub use slug::RepoSlug;
-pub use types::{parse_github_updated_at, QueuePr, ThreadAddressingSummary};
+pub use types::{parse_github_updated_at, PrFileChange, QueuePr, ThreadAddressingSummary};
 
 pub mod testing {
     pub use crate::runner::testing::ScriptedRunner;
@@ -388,6 +388,12 @@ pub trait GitHub: Send + Sync {
     fn pr_head_branch_name(&self, number: u64, root: &str) -> Result<String, GhError>;
 
     fn pr_size_check_remote(&self, owner: &str, repo: &str, number: u64) -> Result<(), GhError>;
+    fn pr_file_changes_remote(
+        &self,
+        owner: &str,
+        repo: &str,
+        number: u64,
+    ) -> Result<Vec<PrFileChange>, GhError>;
     fn pr_diff_remote(
         &self,
         git: &dyn er_git::Git,
