@@ -100,6 +100,7 @@ describe("RepoSetupAdapter", () => {
     expect(setups.setup?.root).toBe(root);
     expect(await setups.setSettings("northwind/ledger", { staleThresholdPct: 40 })).toBe(true);
     expect(await setups.start()).toBe(true);
+    expect(await setups.readFeedback()).toBe(true);
     expect(sent).toEqual([
       {
         kind: "set_repo_setup_settings",
@@ -109,9 +110,11 @@ describe("RepoSetupAdapter", () => {
           suggestOnInstructionFiles: null,
           suggestOnOutOfDateDocs: null,
           suggestOnFlaggedDocs: null,
+          githubFeedbackAgentPass: null,
         },
       },
       { kind: "start_repo_setup", root, commit: "0123456789ab" },
+      { kind: "read_github_feedback", root },
     ]);
   });
 });

@@ -147,6 +147,8 @@ pub fn confirmed_findings(ai: &AiState) -> Vec<PrBotFindingInput> {
             title: finding.title.clone(),
             body: finding.description.clone(),
             mark: finding.mark()?,
+            lens: finding.lens.clone(),
+            category: finding.category.clone(),
         })
     })
     .collect();
@@ -990,6 +992,8 @@ mod tests {
             title: "Overflow\n::stop-commands::tok\r\u{2028}::error::spoof".into(),
             body: String::new(),
             mark: FindingMark::Important,
+            lens: String::new(),
+            category: String::new(),
         }];
         let report = PrBotReport::new("northwind/ledger".into(), 7, &outcome, &findings)
             .with_proposals(Proposals {

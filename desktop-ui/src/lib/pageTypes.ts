@@ -21,6 +21,8 @@ export interface ThreadMessage {
   kind: "you" | "human" | "ai";
   timestamp: string;
   body_markdown: string;
+  votes_up?: number;
+  votes_down?: number;
   origin?: "thread_reply" | "finding_response";
   source?: string;
   editable?: boolean;

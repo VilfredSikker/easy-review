@@ -15,6 +15,7 @@ use std::collections::{BTreeMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
+use crate::github_feedback::DEFAULT_BOT_LOGINS;
 pub use crate::people_needed::{PeopleNeededConfig, PeopleNeededRepoConfig};
 pub use crate::risk_rules::{RiskConfig, RiskRuleTable, RiskRules};
 pub use catalog::{persisted_config, remove_ai_model, remove_ai_provider, supplement_ai_hub};
@@ -70,7 +71,32 @@ pub struct ErConfig {
     pub people_needed: PeopleNeededConfig,
     #[serde(default, skip_serializing_if = "RepoSetupConfig::is_default")]
     pub repo_setup: RepoSetupConfig,
+    #[serde(default, skip_serializing_if = "PrBotConfig::is_default")]
+    pub pr_bot: PrBotConfig,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PrBotConfig {
+    pub logins: Vec<String>,
+}
+
+impl Default for PrBotConfig {
+    fn default() -> Self {
+        Self {
+            logins: DEFAULT_BOT_LOGINS.iter().map(ToString::to_string).collect(),
+        }
+    }
+}
+
+impl PrBotConfig {
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+pub const DEFAULT_GITHUB_FEEDBACK_PRS: u32 = 100;
+pub const MAX_GITHUB_FEEDBACK_PRS: u32 = 500;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -78,6 +104,9 @@ pub struct RepoSetupConfig {
     pub suggest_on_instruction_files: bool,
     pub suggest_on_out_of_date_docs: bool,
     pub suggest_on_flagged_docs: bool,
+    pub github_feedback: bool,
+    pub github_feedback_prs: u32,
+    pub github_feedback_agent_pass: bool,
 }
 
 impl Default for RepoSetupConfig {
@@ -86,6 +115,9 @@ impl Default for RepoSetupConfig {
             suggest_on_instruction_files: true,
             suggest_on_out_of_date_docs: true,
             suggest_on_flagged_docs: true,
+            github_feedback: true,
+            github_feedback_prs: DEFAULT_GITHUB_FEEDBACK_PRS,
+            github_feedback_agent_pass: false,
         }
     }
 }
@@ -93,6 +125,10 @@ impl Default for RepoSetupConfig {
 impl RepoSetupConfig {
     pub fn is_default(&self) -> bool {
         *self == Self::default()
+    }
+
+    pub fn feedback_prs(&self) -> usize {
+        self.github_feedback_prs.clamp(1, MAX_GITHUB_FEEDBACK_PRS) as usize
     }
 
     #[must_use]
@@ -107,6 +143,10 @@ impl RepoSetupConfig {
             suggest_on_flagged_docs: patch
                 .suggest_on_flagged_docs
                 .unwrap_or(self.suggest_on_flagged_docs),
+            github_feedback_agent_pass: patch
+                .github_feedback_agent_pass
+                .unwrap_or(self.github_feedback_agent_pass),
+            ..self
         }
     }
 }
@@ -116,6 +156,7 @@ pub struct RepoSetupPatch {
     pub suggest_on_instruction_files: Option<bool>,
     pub suggest_on_out_of_date_docs: Option<bool>,
     pub suggest_on_flagged_docs: Option<bool>,
+    pub github_feedback_agent_pass: Option<bool>,
 }
 
 impl RepoSetupPatch {
@@ -123,6 +164,7 @@ impl RepoSetupPatch {
         self.suggest_on_instruction_files.is_none()
             && self.suggest_on_out_of_date_docs.is_none()
             && self.suggest_on_flagged_docs.is_none()
+            && self.github_feedback_agent_pass.is_none()
     }
 }
 

@@ -102,6 +102,12 @@ pub struct MemoryProposal {
     pub from_contributor: bool,
     #[serde(default)]
     pub finding_keys: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub votes_up: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub votes_down: Option<u32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub prs: Vec<u64>,
     #[serde(flatten)]
     pub extra: serde_json::Map<String, serde_json::Value>,
 }

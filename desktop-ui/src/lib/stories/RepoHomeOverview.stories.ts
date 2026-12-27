@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/svelte";
 import OverviewPage from "$lib/components/repoHome/overview/OverviewPage.svelte";
 import { OverviewData } from "$lib/repoHome/overviewData";
-import { EVERYTHING_WAITING, LEDGER_PROJECT, ROOT } from "$lib/repoHome/overviewFixtures";
+import { EVERYTHING_WAITING, LEDGER_PROJECT, ROOT, WAITING_FROM_VOTES } from "$lib/repoHome/overviewFixtures";
 import { RunHistory } from "$lib/repoHome/runHistory";
 import type { Resource } from "$lib/protocol/generated/Resource";
 import type { ResourceKey } from "$lib/protocol/generated/ResourceKey";
@@ -62,3 +62,5 @@ export const Empty: Story = { args: { view: viewOf(EMPTY) } };
 export const SetupNeverRan: Story = { args: { view: viewOf(EMPTY, { status: "never_set_up" } as RepoSetup) } };
 
 export const EverythingWaiting: Story = { args: { view: viewOf(EVERYTHING_WAITING) } };
+
+export const WaitingFromGithubVotes: Story = { args: { view: viewOf(WAITING_FROM_VOTES) } };

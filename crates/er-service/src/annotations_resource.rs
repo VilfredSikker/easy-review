@@ -1,9 +1,11 @@
 use std::collections::HashSet;
 
 use er_core::ai_state::AiState;
+use er_core::annotations::{GithubComment, LOCAL_AUTHOR};
 use er_core::comments::CommentRef;
 use er_core::config::ErConfig;
 use er_core::file_rows::{finding_is_escalated, severity_str};
+use er_core::github_feedback::{attribute, Attribution, Author, Authors};
 use er_core::place::{AnnotationKind, DetachReason, Place, Placement};
 use er_core::review::{Finding, FindingMark, RiskLevel};
 use er_core::tab_identity::DiffMode;
@@ -28,7 +30,14 @@ pub fn annotations_resource(content: &TabContent, config: &ErConfig) -> wire::An
     let ai = &content.ai.state;
     let shown_tour = ai.tour.as_ref();
     wire::Annotations {
-        ai: ai_annotations(content, PeopleFacts::of(content, config)),
+        ai: ai_annotations(
+            content,
+            PeopleFacts::of(content, config),
+            &Authors {
+                bot_logins: config.pr_bot.logins.clone(),
+                viewer: Some(LOCAL_AUTHOR.to_string()),
+            },
+        ),
         tour: tour_resource(content),
         other_bucket: content.ai.extras.other_bucket.as_ref().map(|facts| {
             let hashes = [
@@ -67,7 +76,11 @@ fn step_back_card(rounds: &er_core::review_rounds::ReviewRounds) -> Option<wire:
         })
 }
 
-fn ai_annotations(content: &TabContent, people: PeopleFacts<'_>) -> wire::AiAnnotations {
+fn ai_annotations(
+    content: &TabContent,
+    people: PeopleFacts<'_>,
+    authors: &Authors,
+) -> wire::AiAnnotations {
     let ai = &content.ai.state;
     let review_hash = content.review_diff_hash();
     let branch_diff_hash = content.context.branch_diff_hash.as_str();
@@ -122,7 +135,7 @@ fn ai_annotations(content: &TabContent, people: PeopleFacts<'_>) -> wire::AiAnno
         comments: count(comments.map_or(0, <[_]>::len)),
         questions: count(ai.questions.as_ref().map_or(0, |q| q.questions.len())),
         notes: count(ai.notes.as_ref().map_or(0, |n| n.notes.len())),
-        threads: threads(content),
+        threads: threads(content, authors),
         findings,
         arbiter_dropped: count(ai.arbiter_effect.dropped),
         arbiter_merged: count(ai.arbiter_effect.merged),
@@ -415,7 +428,7 @@ fn file_risks(review: &er_core::review::ErReview) -> Vec<wire::FileRisk> {
 }
 
 // ADR 0194
-fn threads(content: &TabContent) -> Vec<wire::Thread> {
+fn threads(content: &TabContent, authors: &Authors) -> Vec<wire::Thread> {
     let ai = &content.ai.state;
     let questions = ai.questions.iter().flat_map(|q| &q.questions);
     let notes = ai.notes.iter().flat_map(|n| &n.notes);
@@ -433,18 +446,21 @@ fn threads(content: &TabContent) -> Vec<wire::Thread> {
         .map(CommentRef::GithubComment);
     private
         .chain(comments)
-        .map(|c| thread(content, &c))
+        .map(|c| thread(content, authors, &c))
         .collect()
 }
 
-fn thread(content: &TabContent, c: &CommentRef<'_>) -> wire::Thread {
+fn thread(content: &TabContent, authors: &Authors, c: &CommentRef<'_>) -> wire::Thread {
     let ai = &content.ai.state;
     let (kind, row) = match c {
         CommentRef::Question(q) => ("question", Root::private(q)),
         CommentRef::Note(n) => ("note", Root::private(n)),
         CommentRef::GithubComment(g) => {
             let you = g.author.is_empty() || g.author == "You";
+            let (votes_up, votes_down) = own_votes(authors, g);
             let row = Root {
+                votes_up,
+                votes_down,
                 id: &g.id,
                 file: &g.file,
                 side: &g.side,
@@ -453,7 +469,7 @@ fn thread(content: &TabContent, c: &CommentRef<'_>) -> wire::Thread {
                 author: &g.author,
                 author_kind: if you { "you" } else { "human" },
                 timestamp: &g.timestamp,
-                text: &g.comment,
+                text: g.shown_text(),
                 promoted_to: None,
                 github_id: g.github_id,
             };
@@ -490,8 +506,10 @@ fn thread(content: &TabContent, c: &CommentRef<'_>) -> wire::Thread {
             editable: None,
             deletable: None,
             ai_action: None,
+            votes_up: row.votes_up,
+            votes_down: row.votes_down,
         },
-        replies: replies(ai, row.id),
+        replies: replies(ai, authors, row.id),
         promoted_to: row.promoted_to,
         github_id: row.github_id,
         hunk_index: at.hunk_index.map(count),
@@ -511,6 +529,8 @@ struct Root<'a> {
     text: &'a str,
     promoted_to: Option<String>,
     github_id: Option<u64>,
+    votes_up: Option<u32>,
+    votes_down: Option<u32>,
 }
 
 impl<'a> Root<'a> {
@@ -527,7 +547,17 @@ impl<'a> Root<'a> {
             text: &q.text,
             promoted_to: q.promoted_to.clone(),
             github_id: None,
+            votes_up: None,
+            votes_down: None,
         }
+    }
+}
+
+fn own_votes(authors: &Authors, comment: &GithubComment) -> (Option<u32>, Option<u32>) {
+    let author = Author::named(&comment.author);
+    match attribute(&author, &comment.comment, authors) {
+        Attribution::ErFinding(_) => (comment.votes_up, comment.votes_down),
+        Attribution::OtherBot | Attribution::Human => (None, None),
     }
 }
 
@@ -535,7 +565,7 @@ fn display_author(raw: &str) -> String {
     if raw.is_empty() { "You" } else { raw }.to_string()
 }
 
-fn replies(ai: &AiState, root: &str) -> Vec<wire::ThreadMessage> {
+fn replies(ai: &AiState, authors: &Authors, root: &str) -> Vec<wire::ThreadMessage> {
     let questions = ai.questions.iter().flat_map(|q| &q.questions);
     let notes = ai.notes.iter().flat_map(|n| &n.notes);
     let private = questions
@@ -557,7 +587,21 @@ fn replies(ai: &AiState, root: &str) -> Vec<wire::ThreadMessage> {
         .iter()
         .flat_map(|gc| &gc.comments)
         .filter(|c| c.in_reply_to.as_deref() == Some(root))
-        .map(|c| message(&c.id, &c.author, &c.timestamp, &c.comment, &c.source, None));
+        .map(|c| {
+            let (votes_up, votes_down) = own_votes(authors, c);
+            wire::ThreadMessage {
+                votes_up,
+                votes_down,
+                ..message(
+                    &c.id,
+                    &c.author,
+                    &c.timestamp,
+                    c.shown_text(),
+                    &c.source,
+                    None,
+                )
+            }
+        });
     let mut replies: Vec<_> = private.chain(comments).collect();
     replies.sort_by(|a, b| a.timestamp.cmp(&b.timestamp));
     replies
@@ -588,6 +632,8 @@ fn message(
         deletable: Some(true),
         ai_action,
         author,
+        votes_up: None,
+        votes_down: None,
     }
 }
 

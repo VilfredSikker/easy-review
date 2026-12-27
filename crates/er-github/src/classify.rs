@@ -51,6 +51,11 @@ pub fn classify_at(
         Err(error) if error.kind() == std::io::ErrorKind::TimedOut => {
             return Err(GhError::Timeout);
         }
+        Err(error) if error.kind() == std::io::ErrorKind::InvalidData => {
+            return Err(GhError::TooLarge {
+                message: error.to_string(),
+            });
+        }
         Err(error) => {
             return Err(GhError::Tool {
                 status: -1,
@@ -603,6 +608,19 @@ mod tests {
         let error = classify(Ok(output(4, Vec::new(), Vec::new())), true, false).unwrap_err();
         assert!(
             matches!(error, GhError::Unauthenticated { .. }),
+            "{error:?}"
+        );
+    }
+
+    #[test]
+    fn a_bounded_read_over_its_limit_is_too_large() {
+        let over = std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "command output exceeds byte limit",
+        );
+        let error = classify(Err(over), false, false).unwrap_err();
+        assert!(
+            matches!(&error, GhError::TooLarge { message } if message.contains("byte limit")),
             "{error:?}"
         );
     }

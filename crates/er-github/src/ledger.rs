@@ -550,7 +550,10 @@ pub(crate) fn shape(args: &[String]) -> String {
                 }
                 None => None,
             };
-            out.push(flag_shape(flag, value));
+            let shaped = flag_shape(flag, value);
+            if !(shaped.ends_with("[]=<v>") && out.contains(&shaped)) {
+                out.push(shaped);
+            }
             continue;
         }
         positionals += 1;

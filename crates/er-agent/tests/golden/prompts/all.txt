@@ -1420,6 +1420,7 @@ You are preparing a **Mermaid diagram** of a code diff for a reviewer. A diff fo
 - First line must be the diagram type (`flowchart TD`, `sequenceDiagram`, …). No title/frontmatter comment before it.
 - Quote any node label containing special characters: `A["calls foo()"]`, not `A[calls foo()]`.
 - Keep ids alphanumeric (`parser`, `store2`) — put display text in the quoted label.
+- Flowchart edge labels only as quoted pipes: `A -->|"calls foo()"| B`, `A -.->|"uses vite.base.ts"| B`. Never inline (`A -- text --> B`, `A -. text .-> B`, `A == text ==> B`).
 - No `click` handlers, links, or raw HTML in labels.
 - Aim for readability in a ~350px-wide panel: ≤ 15 nodes for flowcharts, ≤ 8 participants for sequence diagrams. Omit detail rather than shrink it.
 
@@ -1453,6 +1454,7 @@ You are preparing a **Mermaid diagram** of a code diff for a reviewer. A diff fo
 - First line must be the diagram type (`flowchart TD`, `sequenceDiagram`, …). No title/frontmatter comment before it.
 - Quote any node label containing special characters: `A["calls foo()"]`, not `A[calls foo()]`.
 - Keep ids alphanumeric (`parser`, `store2`) — put display text in the quoted label.
+- Flowchart edge labels only as quoted pipes: `A -->|"calls foo()"| B`, `A -.->|"uses vite.base.ts"| B`. Never inline (`A -- text --> B`, `A -. text .-> B`, `A == text ==> B`).
 - No `click` handlers, links, or raw HTML in labels.
 - Aim for readability in a ~350px-wide panel: ≤ 15 nodes for flowcharts, ≤ 8 participants for sequence diagrams. Omit detail rather than shrink it.
 
@@ -1486,6 +1488,7 @@ You are preparing a **Mermaid diagram** of a code diff for a reviewer. A diff fo
 - First line must be the diagram type (`flowchart TD`, `sequenceDiagram`, …). No title/frontmatter comment before it.
 - Quote any node label containing special characters: `A["calls foo()"]`, not `A[calls foo()]`.
 - Keep ids alphanumeric (`parser`, `store2`) — put display text in the quoted label.
+- Flowchart edge labels only as quoted pipes: `A -->|"calls foo()"| B`, `A -.->|"uses vite.base.ts"| B`. Never inline (`A -- text --> B`, `A -. text .-> B`, `A == text ==> B`).
 - No `click` handlers, links, or raw HTML in labels.
 - Aim for readability in a ~350px-wide panel: ≤ 15 nodes for flowcharts, ≤ 8 participants for sequence diagrams. Omit detail rather than shrink it.
 
@@ -1515,6 +1518,7 @@ You are preparing a **Mermaid diagram** of a code diff for a reviewer. A diff fo
 - First line must be the diagram type (`flowchart TD`, `sequenceDiagram`, …). No title/frontmatter comment before it.
 - Quote any node label containing special characters: `A["calls foo()"]`, not `A[calls foo()]`.
 - Keep ids alphanumeric (`parser`, `store2`) — put display text in the quoted label.
+- Flowchart edge labels only as quoted pipes: `A -->|"calls foo()"| B`, `A -.->|"uses vite.base.ts"| B`. Never inline (`A -- text --> B`, `A -. text .-> B`, `A == text ==> B`).
 - No `click` handlers, links, or raw HTML in labels.
 - Aim for readability in a ~350px-wide panel: ≤ 15 nodes for flowcharts, ≤ 8 participants for sequence diagrams. Omit detail rather than shrink it.
 
@@ -1551,6 +1555,7 @@ You are preparing a **Mermaid diagram** of a code diff for a reviewer. A diff fo
 - First line must be the diagram type (`flowchart TD`, `sequenceDiagram`, …). No title/frontmatter comment before it.
 - Quote any node label containing special characters: `A["calls foo()"]`, not `A[calls foo()]`.
 - Keep ids alphanumeric (`parser`, `store2`) — put display text in the quoted label.
+- Flowchart edge labels only as quoted pipes: `A -->|"calls foo()"| B`, `A -.->|"uses vite.base.ts"| B`. Never inline (`A -- text --> B`, `A -. text .-> B`, `A == text ==> B`).
 - No `click` handlers, links, or raw HTML in labels.
 - Aim for readability in a ~350px-wide panel: ≤ 15 nodes for flowcharts, ≤ 8 participants for sequence diagrams. Omit detail rather than shrink it.
 ===== build_diagram_prompt_mcp/custom =====
@@ -1578,6 +1583,7 @@ You are preparing a **Mermaid diagram** of a code diff for a reviewer. A diff fo
 - First line must be the diagram type (`flowchart TD`, `sequenceDiagram`, …). No title/frontmatter comment before it.
 - Quote any node label containing special characters: `A["calls foo()"]`, not `A[calls foo()]`.
 - Keep ids alphanumeric (`parser`, `store2`) — put display text in the quoted label.
+- Flowchart edge labels only as quoted pipes: `A -->|"calls foo()"| B`, `A -.->|"uses vite.base.ts"| B`. Never inline (`A -- text --> B`, `A -. text .-> B`, `A == text ==> B`).
 - No `click` handlers, links, or raw HTML in labels.
 - Aim for readability in a ~350px-wide panel: ≤ 15 nodes for flowcharts, ≤ 8 participants for sequence diagrams. Omit detail rather than shrink it.
 

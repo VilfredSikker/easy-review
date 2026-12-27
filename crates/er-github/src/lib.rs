@@ -12,6 +12,7 @@ pub mod diff_fetch;
 pub mod diff_load;
 mod error;
 mod fake;
+mod feedback;
 mod gate;
 pub mod gh_stack;
 pub mod history;
@@ -56,6 +57,10 @@ pub use commits::*;
 pub use diff::*;
 pub use error::{GhError, RateKind};
 pub use fake::FakeGitHub;
+pub use feedback::{
+    CommentVoters, FeedbackComment, FeedbackPr, FeedbackReview, FeedbackThread, PrFeedback, Vote,
+    Voter, MAX_FEEDBACK_THREAD_PAGES,
+};
 pub use gate::{Clock, RateBlock, UNKNOWN_RESET_SECS};
 pub use ledger::{
     Bucket, CallRecord, Outcome, RateHeaders, RateSample, ShapeTally, Tally, UsageReport,
@@ -542,6 +547,9 @@ pub trait GitHub: Send + Sync {
         head_oid: &str,
     ) -> Result<Vec<FailedCheck>, GhError>;
     fn cached_pr_template(&self, owner: &str, repo: &str, git_ref: &str) -> Option<String>;
+    fn pr_list(&self, owner: &str, repo: &str, limit: usize) -> Result<Vec<FeedbackPr>, GhError>;
+    fn pr_feedback(&self, owner: &str, repo: &str, number: u64) -> Result<PrFeedback, GhError>;
+    fn reactors(&self, node_ids: &[String]) -> Result<Vec<CommentVoters>, GhError>;
     fn background(&self) -> Arc<dyn GitHub>;
 }
 

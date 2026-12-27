@@ -646,3 +646,104 @@ fn a_pending_review_is_submitted_at_the_reviewed_commit() -> anyhow::Result<()> 
     assert!(calls.contains("expected_head=\"abc123\""), "{calls}");
     Ok(())
 }
+
+fn voted_finding(id: u64) -> anyhow::Result<er_github::GitHubComment> {
+    let now = er_core::clock::now_rfc3339();
+    Ok(serde_json::from_value(serde_json::json!({
+        "id": id, "path": "src/b.rs", "line": 2,
+        "body": "**Important** Unchecked overflow\n\n<!-- er-finding:v2:0123456789abcdef0123456789abcdef01234567:correctness:arithmetic -->",
+        "user": { "login": "github-actions[bot]" },
+        "reactions": { "+1": 0, "-1": 1, "total_count": 1 },
+        "created_at": now, "updated_at": now,
+    }))?)
+}
+
+fn voting_github(viewer_down: bool) -> anyhow::Result<Arc<FakeGitHub>> {
+    let ids = [1, 2, 3];
+    let state = er_github::ReviewThreadState {
+        viewer_down,
+        ..er_github::ReviewThreadState::default()
+    };
+    let bundle = er_github::PrCommentBundle {
+        comments: ids
+            .into_iter()
+            .map(voted_finding)
+            .collect::<anyhow::Result<_>>()?,
+        threads: ids.into_iter().map(|id| (id, state)).collect(),
+    };
+    Ok(Arc::new(
+        FakeGitHub::default()
+            .with_pr_diff_remote(Ok(RAW.to_string()))
+            .with_fetch_pr_comment_bundle(Ok(bundle))
+            .with_overview_remote(Ok(Some(overview("author")))),
+    ))
+}
+
+#[test]
+fn the_viewers_down_votes_feed_memory_without_another_github_call() -> anyhow::Result<()> {
+    let expected_calls = [
+        "fetch_pr_comment_bundle",
+        "fetch_pr_comment_bundle",
+        "invalidate_comments",
+        "invalidate_comments",
+        "overview_remote",
+        "overview_remote",
+        "pr_diff_remote",
+        "pr_diff_remote",
+        "viewer_login",
+        "viewer_login",
+    ];
+    for viewer_down in [false, true] {
+        let dir = tempfile::tempdir()?;
+        let github = voting_github(viewer_down)?;
+        er_store::root::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
+            let store = er_store::layout::store();
+            let scope = er_store::Scope::Pr {
+                repo: er_store::Slug::new(&er_core::slug::repo_storage_slug(
+                    "northwind",
+                    "ledger",
+                ))?,
+                number: 7,
+            };
+            let comments = er_store::kinds::annotation_store::path_of::<
+                er_core::annotations::ErGithubComments,
+            >(&store, &scope)?;
+            let bucket = comments
+                .parent()
+                .map(|parent| parent.to_string_lossy().into_owned())
+                .ok_or_else(|| anyhow::anyhow!("no comments bucket"))?;
+            std::fs::create_dir_all(&bucket)?;
+            let handle = actor(&github);
+            let tick = || Command::SyncGithubComments {
+                context: TabContext {
+                    remote_repo: Some("northwind/ledger".to_string()),
+                    ..pr_tab(&bucket)
+                },
+                source: SyncSource::Background { head_oid: None },
+            };
+            handle.send_and_wait_with(tick(), WAIT)?;
+            handle.send_and_wait_with(tick(), WAIT)?;
+            let memory = || er_store::kinds::memory::load_memory("northwind", "ledger", &store);
+            if viewer_down {
+                let deadline = Instant::now() + WAIT;
+                while memory().is_none() && Instant::now() < deadline {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                let entries = memory().map(|memory| memory.entries).unwrap_or_default();
+                assert_eq!(entries.len(), 1, "{entries:?}");
+                assert!(!entries[0].enabled);
+            } else {
+                assert!(memory().is_none());
+            }
+            Ok(())
+        })?;
+        let mut calls: Vec<String> = github
+            .calls()
+            .iter()
+            .filter_map(|call| call.split('(').next().map(str::to_string))
+            .collect();
+        calls.sort();
+        assert_eq!(calls, expected_calls, "viewer_down: {viewer_down}");
+    }
+    Ok(())
+}

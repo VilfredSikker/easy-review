@@ -34,25 +34,27 @@ fn write_fix(er_dir: &Path, hash: &str) {
 }
 
 fn github(post_head: &str) -> Arc<FakeGitHub> {
-    Arc::new(
-        FakeGitHub::default()
-            .with_pr_diff_remote(Ok(MOVED.to_string()))
-            .with_pr_head_oid_remote(Ok("h1".to_string()))
-            .with_overview_remote(Ok(None))
-            .with_commits_remote(Ok(Vec::new()))
-            .with_viewer_login(Ok("you".to_string()))
-            .with_lookup_pr_for_current_branch(Ok(PrLookup::Present {
-                owner: "acme".to_string(),
-                repo: "widgets".to_string(),
-                number: 7,
-            }))
-            .with_pr_head_oid(Ok(post_head.to_string()))
-            .with_post_line_comment(Ok(er_github::CreatedComment {
-                id: 77,
-                created_at: "2026-01-01T00:00:00Z".to_string(),
-                author: "you".to_string(),
-            })),
-    )
+    Arc::new(github_at(post_head))
+}
+
+fn github_at(post_head: &str) -> FakeGitHub {
+    FakeGitHub::default()
+        .with_pr_diff_remote(Ok(MOVED.to_string()))
+        .with_pr_head_oid_remote(Ok("h1".to_string()))
+        .with_overview_remote(Ok(None))
+        .with_commits_remote(Ok(Vec::new()))
+        .with_viewer_login(Ok("you".to_string()))
+        .with_lookup_pr_for_current_branch(Ok(PrLookup::Present {
+            owner: "acme".to_string(),
+            repo: "widgets".to_string(),
+            number: 7,
+        }))
+        .with_pr_head_oid(Ok(post_head.to_string()))
+        .with_post_line_comment(Ok(er_github::CreatedComment {
+            id: 77,
+            created_at: "2026-01-01T00:00:00Z".to_string(),
+            author: "you".to_string(),
+        }))
 }
 
 fn remote_tab() -> TabDescriptor {
@@ -120,7 +122,9 @@ fn suggest_only_from_a_pr_view_at_the_pinned_head() -> anyhow::Result<()> {
         let post = &pr.posts[0];
         assert!(post.contains("line_start: 2, line_end: Some(3)"), "{post}");
         assert!(
-            post.contains(r#"body: "```suggestion\nb-fixed\n```\n\nMerge them\n\nd""#),
+            post.contains(
+                r#"body: "```suggestion\nb-fixed\n```\n\nMerge them\n\nd\n\n<!-- er-finding:v2:"#
+            ),
             "{post}"
         );
         assert!(post.contains(r#"commit_id="h1""#), "{post}");
@@ -295,9 +299,18 @@ fn the_wire_previews_the_body_a_null_promote_posts() -> anyhow::Result<()> {
 }
 
 #[test]
-fn a_null_promote_posts_the_body_the_wire_previewed() -> anyhow::Result<()> {
+fn a_null_promote_posts_the_previewed_body_with_its_marker() -> anyhow::Result<()> {
     with_root(|_| {
-        let github = github("h1");
+        let synced = er_github::CreatedComment {
+            id: 77,
+            created_at: "2026-01-01T00:00:00Z".to_string(),
+            author: "You".to_string(),
+        };
+        let github = Arc::new(
+            github_at("h1")
+                .with_post_line_comment(Ok(synced))
+                .with_update_review_comment(Ok(())),
+        );
         let handle = spawn(WorkspaceDeps::new(Ports {
             git: git(MOVED),
             github: github.clone(),
@@ -333,10 +346,53 @@ fn a_null_promote_posts_the_body_the_wire_previewed() -> anyhow::Result<()> {
             .filter(|call| call.starts_with("post_line_comment("))
             .collect();
         assert_eq!(posts.len(), 1, "{posts:?}");
+        let marker = format!(
+            "<!-- er-finding:v2:{}:general: -->",
+            er_core::identity::no_repeat_key("src/b.rs", "Merge them")
+        );
+        let sent = format!("{previewed}\n\n{marker}");
         assert!(
-            posts[0].contains(&format!("body: {previewed:?}")),
+            posts[0].contains(&format!("body: {sent:?}")),
             "{previewed:?} not in {}",
             posts[0]
+        );
+
+        handle.send_and_wait_with(Command::ReloadSidecars { key }, WAIT)?;
+        let content = content_of(&handle.view(), key)?;
+        let root = crate::annotations_resource(&content, &config)
+            .ai
+            .threads
+            .into_iter()
+            .find(|t| t.kind == "comment")
+            .ok_or_else(|| anyhow::anyhow!("no comment thread"))?
+            .root;
+        assert_eq!(root.body_markdown, previewed);
+
+        let path = Path::new(&content.context.comments_dir).join("github-comments.json");
+        let mut sidecar: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path)?)?;
+        sidecar["payload"]["github"] =
+            json!({ "pr_number": 7, "owner": "acme", "repo": "widgets" });
+        std::fs::write(&path, sidecar.to_string())?;
+
+        let edit = crate::edit_message(content.context.clone(), root.id, "Reworded".to_string());
+        handle.send_and_wait_with(edit, WAIT)?;
+        let edited = format!("Reworded\n\n{marker}");
+        let calls = github.calls();
+        let patched = calls
+            .iter()
+            .find(|call| call.starts_with("update_review_comment("))
+            .ok_or_else(|| anyhow::anyhow!("GitHub was not edited: {calls:?}"))?;
+        assert!(patched.contains(&format!("{edited:?}")), "{patched}");
+
+        handle.send_and_wait_with(Command::ReloadSidecars { key }, WAIT)?;
+        let content = content_of(&handle.view(), key)?;
+        let comments = content.ai.state.github_comments.as_ref();
+        let stored = comments.and_then(|c| c.comments.first());
+        assert_eq!(stored.map(|c| c.comment.as_str()), Some(edited.as_str()));
+        assert_eq!(
+            stored.map(er_core::annotations::GithubComment::shown_text),
+            Some("Reworded")
         );
         Ok(())
     })

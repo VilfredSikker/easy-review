@@ -222,6 +222,10 @@ pub fn write_annotation(
                 input.side,
             );
             let comment = GithubComment {
+                votes_up: None,
+                votes_down: None,
+                viewer_vote: None,
+                author_association: None,
                 id: id.clone(),
                 timestamp,
                 file: input.file.to_string(),
@@ -318,6 +322,10 @@ mod tests {
 
     fn github_comment(id: &str) -> GithubComment {
         GithubComment {
+            votes_up: None,
+            votes_down: None,
+            viewer_vote: None,
+            author_association: None,
             id: id.to_string(),
             timestamp: String::new(),
             file: "a.rs".to_string(),

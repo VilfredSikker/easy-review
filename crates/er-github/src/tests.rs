@@ -206,7 +206,7 @@ fn parse_review_threads_response_extracts_resolved_and_outdated_state() {
                                 "isOutdated": true,
                                 "comments": {
                                     "nodes": [
-                                        { "databaseId": 3188301632 }
+                                        { "fullDatabaseId": "3188301632" }
                                     ]
                                 }
                             },
@@ -215,8 +215,14 @@ fn parse_review_threads_response_extracts_resolved_and_outdated_state() {
                                 "isOutdated": false,
                                 "comments": {
                                     "nodes": [
-                                        { "databaseId": 3188301633 },
-                                        { "databaseId": null }
+                                        {
+                                            "fullDatabaseId": "3188301633",
+                                            "reactionGroups": [
+                                                { "content": "THUMBS_UP", "viewerHasReacted": false },
+                                                { "content": "THUMBS_DOWN", "viewerHasReacted": true }
+                                            ]
+                                        },
+                                        { "fullDatabaseId": null }
                                     ]
                                 }
                             }
@@ -235,6 +241,7 @@ fn parse_review_threads_response_extracts_resolved_and_outdated_state() {
         Some(&ReviewThreadState {
             resolved: false,
             outdated: true,
+            ..ReviewThreadState::default()
         })
     );
     assert_eq!(
@@ -242,6 +249,8 @@ fn parse_review_threads_response_extracts_resolved_and_outdated_state() {
         Some(&ReviewThreadState {
             resolved: true,
             outdated: false,
+            viewer_up: false,
+            viewer_down: true,
         })
     );
     assert!(!state.contains_key(&0));

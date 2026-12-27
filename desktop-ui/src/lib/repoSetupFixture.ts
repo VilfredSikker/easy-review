@@ -8,6 +8,7 @@ export function plan(over: Partial<RepoSetupPlan> = {}): RepoSetupPlan {
     defaultBranch: "main",
     commit: "0123456789ab",
     agentCalls: 2,
+    githubCalls: 0,
     instructionFiles: ["CLAUDE.md", "docs/adr/0001-why.md"],
     leftOut: [],
     added: [],

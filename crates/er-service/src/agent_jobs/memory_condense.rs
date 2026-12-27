@@ -1,5 +1,6 @@
 use anyhow::{Context, Result};
 use er_core::activity::ActivityResult;
+use er_core::github_feedback::Authors;
 use er_core::memory_condense::{
     apply_rule, cap_groups, proposals_from_reply, reword, rule_groups, validate_proposals,
     CondenseGroup, CondenseProposal,
@@ -34,8 +35,20 @@ pub fn rule_input(events: &[FeedbackEvent]) -> Vec<CondenseGroup> {
     rule_groups(events, now)
 }
 
-pub fn condense_input(store: &ArtifactStore, owner: &str, repo: &str) -> Vec<CondenseGroup> {
-    cap_groups(rule_input(&collect_feedback(store, owner, repo)))
+pub(crate) fn feedback_authors() -> Authors {
+    Authors {
+        bot_logins: crate::config::load_global_config().pr_bot.logins,
+        viewer: Some(er_core::annotations::LOCAL_AUTHOR.to_string()),
+    }
+}
+
+pub fn condense_input(
+    store: &ArtifactStore,
+    owner: &str,
+    repo: &str,
+    authors: &Authors,
+) -> Vec<CondenseGroup> {
+    cap_groups(rule_input(&collect_feedback(store, owner, repo, authors)))
 }
 
 pub fn commit_from_reply(
@@ -44,11 +57,12 @@ pub fn commit_from_reply(
     repo_root: &str,
     remote_repo: Option<&str>,
     store: &ArtifactStore,
+    authors: &Authors,
 ) -> Result<CondenseCommit> {
     let (owner, repo) = condense_repo(git, repo_root, remote_repo)
         .context("the repository has no GitHub owner and name")?;
     let proposals = proposals_from_reply(reply)?;
-    commit_proposals(proposals, &owner, &repo, store)
+    commit_proposals(proposals, &owner, &repo, store, authors)
 }
 
 pub fn commit_proposals(
@@ -56,8 +70,9 @@ pub fn commit_proposals(
     owner: &str,
     repo: &str,
     store: &ArtifactStore,
+    authors: &Authors,
 ) -> Result<CondenseCommit> {
-    let groups = rule_input(&collect_feedback(store, owner, repo));
+    let groups = rule_input(&collect_feedback(store, owner, repo, authors));
     let outcome = validate_proposals(proposals, &cap_groups(groups.clone()));
     let dropped = outcome.dropped;
     if outcome.rewordings.is_empty() {

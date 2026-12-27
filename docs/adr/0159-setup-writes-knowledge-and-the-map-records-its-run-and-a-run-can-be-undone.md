@@ -4,6 +4,8 @@ _Area: agents-jobs._
 
 _Amends ADR 0132._
 
+_Amended by ADR 0162: the first run, and "Read again", read GitHub feedback from past PRs and write disabled learned entries that the run's undo covers._
+
 Repo setup (ADR 0132) writes a repo profile, risk rules and setup memory in one run, and the Journal (ADR 0156) records that the run wrote them. Repo Home's Setup tab has to say more than that: what each part of the run did, which part used an agent, how long it took, and whether a re-run would change anything. This ADR records how a run describes itself, how it drafts knowledge docs, and how a run is undone. It also records how a run extracts the map.
 
 ## Decision

@@ -592,6 +592,7 @@ impl StageJob {
                 &repo_root,
                 remote_repo.as_deref(),
                 &store,
+                &super::memory_condense::feedback_authors(),
             )
             .with_context(|| format!("{command_name}: failed to commit its memory proposals"))?;
             log_missed(job_log.as_ref(), commit.missed);
@@ -742,6 +743,9 @@ pub(crate) fn strict_read_only_label(task_kind: &str) -> Option<&'static str> {
     match task_kind {
         er_agent::prompts::IMPORTANCE_TASK_KIND => Some("Importance"),
         er_agent::memory_condense_prompt::MEMORY_CONDENSE_TASK_KIND => Some("Memory condense"),
+        er_agent::feedback_condense_prompt::FEEDBACK_CONDENSE_TASK_KIND => {
+            Some("GitHub feedback replies")
+        }
         er_agent::prompts::SETUP_DIGEST_TASK_KIND => Some("Setup digest"),
         er_agent::knowledge_refresh_prompt::KNOWLEDGE_REFRESH_TASK_KIND => {
             Some("Knowledge refresh")
@@ -2022,6 +2026,11 @@ mod tests {
                 er_agent::memory_condense_prompt::MEMORY_CONDENSE_TASK_KIND,
                 false,
                 Some("Memory condense"),
+            ),
+            (
+                er_agent::feedback_condense_prompt::FEEDBACK_CONDENSE_TASK_KIND,
+                false,
+                Some("GitHub feedback replies"),
             ),
             ("review", false, None),
             ("expert:security", false, None),

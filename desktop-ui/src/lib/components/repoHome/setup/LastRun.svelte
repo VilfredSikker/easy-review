@@ -2,14 +2,16 @@
   import DataTable, { type Column } from "$lib/components/ui/DataTable.svelte";
   import type { SetupRunStep } from "$lib/protocol/generated/SetupRunStep";
   import type { SetupRunSummary } from "$lib/protocol/generated/SetupRunSummary";
-  import { duration, RESULTS, runLine, stepLabel, stepSource, wroteLine } from "./setupModel";
+  import { duration, READ_AGAIN, RESULTS, runLine, stepLabel, stepSource, wroteLine } from "./setupModel";
 
   interface Props {
     run: SetupRunSummary | null;
     architectureHref: string;
+    running: boolean;
+    onreadagain: () => void;
   }
 
-  const { run, architectureHref }: Props = $props();
+  const { run, architectureHref, running, onreadagain }: Props = $props();
 
   const columns: Column<SetupRunStep>[] = [
     { label: "Step", value: (row) => stepLabel(row.step), cell: stepCell },
@@ -27,9 +29,15 @@
 {#snippet wroteCell(row: SetupRunStep)}
   {#if row.note}
     <span class="block text-warning" data-testid="setup-step-note">{row.note}</span>
-    {#if row.action}<a class="text-[11px] text-accent" href={architectureHref}>{row.action}</a>{/if}
   {:else}
-    {wroteLine(row)}
+    <span class="block">{wroteLine(row)}</span>
+  {/if}
+  {#if row.action === READ_AGAIN}
+    <button type="button" class="text-[11px] text-accent disabled:text-muted" disabled={running} onclick={onreadagain}>
+      Read again
+    </button>
+  {:else if row.action}
+    <a class="text-[11px] text-accent" href={architectureHref}>{row.action}</a>
   {/if}
 {/snippet}
 
