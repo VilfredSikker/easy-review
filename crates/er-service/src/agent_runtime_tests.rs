@@ -148,36 +148,6 @@ fn codex_config() -> ErConfig {
 }
 
 #[test]
-fn codex_artifact_invocation_adds_managed_dir_once() {
-    let config = codex_config();
-    let task = AgentTaskKind::Review;
-    let request = AgentInvocationRequest {
-        selection: AgentSelection::Runtime {
-            provider_id: Some("codex"),
-            model_id: Some("gpt-5.6-terra"),
-        },
-        task: &task,
-        effort: None,
-        effort_override: None,
-        work_dir: "/repo".into(),
-        access: AgentAccessProfile::PreparedArtifacts {
-            output_dir: "/managed/review".into(),
-        },
-        live_logs: true,
-    };
-    let invocation = resolve_invocation(&config, request).unwrap();
-    assert_eq!(invocation.family, CliFamily::Codex);
-    assert_eq!(
-        invocation
-            .args
-            .windows(2)
-            .filter(|pair| pair[0] == "--add-dir" && pair[1] == "/managed/review")
-            .count(),
-        1
-    );
-}
-
-#[test]
 fn codex_invocation_injects_reasoning_effort() {
     let config = codex_config();
     let task = AgentTaskKind::Review;
@@ -322,16 +292,15 @@ fn claude_invocation_injects_tools_effort_and_live_protocol() {
             effort: Some("high"),
             effort_override: None,
             work_dir: "/repo".into(),
-            access: AgentAccessProfile::PreparedArtifacts {
-                output_dir: "/managed/review".into(),
-            },
+            access: AgentAccessProfile::ReadOnly,
             live_logs: true,
         },
     )
     .unwrap();
     assert_eq!(invocation.family, CliFamily::Claude);
     assert_eq!(invocation.output_protocol, OutputProtocol::ClaudeStreamJson);
-    assert!(has_option_value(
+    assert!(has_option_value(&invocation.args, "--allowedTools", "Read"));
+    assert!(!has_option_value(
         &invocation.args,
         "--allowedTools",
         "Write"
@@ -465,9 +434,7 @@ fn opencode_invocation_orders_model_and_variant_before_prompt() {
             effort: Some("high"),
             effort_override: None,
             work_dir: "/repo".into(),
-            access: AgentAccessProfile::LocalArtifacts {
-                output_dir: "/managed/review".into(),
-            },
+            access: AgentAccessProfile::ReadOnly,
             live_logs: false,
         },
     )
@@ -494,7 +461,6 @@ fn opencode_invocation_orders_model_and_variant_before_prompt() {
     assert!(invocation.args.iter().any(|a| a == "--auto"));
     assert_eq!(invocation.env.len(), 1);
     assert_eq!(invocation.env[0].0, "OPENCODE_PERMISSION");
-    assert!(invocation.env[0].1.contains("/managed/review/**"));
     assert!(
         !invocation.env[0].1.contains("\"permission\""),
         "OPENCODE_PERMISSION must be the bare permission object"
@@ -502,7 +468,7 @@ fn opencode_invocation_orders_model_and_variant_before_prompt() {
     assert!(invocation.env[0].1.contains("\"external_directory\""));
     let parsed: serde_json::Value = serde_json::from_str(&invocation.env[0].1).unwrap();
     assert_eq!(parsed["external_directory"]["*"], "deny");
-    assert_eq!(parsed["external_directory"]["/managed/review/**"], "allow");
+    assert_eq!(parsed["edit"], "deny");
 }
 
 #[test]
@@ -562,9 +528,7 @@ fn family_override_drives_opencode_and_claude_injection() {
             effort: None,
             effort_override: None,
             work_dir: "/repo".into(),
-            access: AgentAccessProfile::LocalArtifacts {
-                output_dir: "/managed/review".into(),
-            },
+            access: AgentAccessProfile::ReadOnly,
             live_logs: false,
         },
     )
@@ -610,9 +574,7 @@ fn provider_spec_carries_program_args_env_protocol_and_timeout() {
             effort: None,
             effort_override: None,
             work_dir: "/repo".into(),
-            access: AgentAccessProfile::LocalArtifacts {
-                output_dir: "/managed/review".into(),
-            },
+            access: AgentAccessProfile::ReadOnly,
             live_logs: false,
         },
     )

@@ -300,16 +300,116 @@ pub fn apply_readonly_spawn(family: CliFamily, args: &mut Vec<String>) {
         }
         CliFamily::Cursor => {
             args.retain(|arg| arg != "--force" && arg != "-f" && arg != "--yolo");
-            if !args
-                .iter()
-                .any(|arg| arg == "--mode" || arg.starts_with("--mode="))
-            {
+            let mut narrowed = false;
+            for index in 0..args.len() {
+                if args[index] == "--mode" {
+                    if let Some(value) = args.get_mut(index + 1) {
+                        "plan".clone_into(value);
+                        narrowed = true;
+                    }
+                } else if args[index].starts_with("--mode=") {
+                    "--mode=plan".clone_into(&mut args[index]);
+                    narrowed = true;
+                }
+            }
+            if !narrowed {
                 args.push("--mode".to_string());
                 args.push("plan".to_string());
             }
         }
         CliFamily::Claude | CliFamily::OpenCode | CliFamily::Other => {}
     }
+}
+
+pub const CLAUDE_READ_ONLY_TOOLS: &[&str] = &["Read", "Grep", "Glob"];
+const CLAUDE_WRITE_TOOLS: &str = "Write,Edit,MultiEdit,NotebookEdit";
+const CLAUDE_APPROVAL_OVERRIDES: &[&str] = &[
+    "--dangerously-skip-permissions",
+    "--allow-dangerously-skip-permissions",
+    "--settings",
+    "--plugin-dir",
+];
+const CLAUDE_READ_ONLY_PERMISSION_MODES: &[&str] = &["default", "plan", "dontAsk"];
+const OPENCODE_PERMISSION_OVERRIDES: &[&str] = &["--permission", "--config", "-c", "--agent"];
+
+fn has_flag(args: &[String], flag: &str) -> bool {
+    let joined = format!("{flag}=");
+    args.iter()
+        .any(|arg| arg == flag || arg.starts_with(&joined))
+}
+
+fn flag_values<'a>(args: &'a [String], flag: &str) -> Vec<&'a str> {
+    let joined = format!("{flag}=");
+    args.iter()
+        .enumerate()
+        .filter_map(|(index, arg)| {
+            if arg == flag {
+                args.get(index + 1).map(String::as_str)
+            } else {
+                arg.strip_prefix(&joined)
+            }
+        })
+        .collect()
+}
+
+pub fn enforce_read_only_launch(family: CliFamily, args: &mut Vec<String>) -> anyhow::Result<()> {
+    match family {
+        CliFamily::Claude => {
+            if let Some(flag) = CLAUDE_APPROVAL_OVERRIDES
+                .iter()
+                .find(|flag| has_flag(args, flag))
+            {
+                anyhow::bail!("a read-only run refuses the configured Claude option {flag}");
+            }
+            let modes = flag_values(args, "--permission-mode");
+            if modes
+                .iter()
+                .any(|mode| !CLAUDE_READ_ONLY_PERMISSION_MODES.contains(mode))
+            {
+                anyhow::bail!(
+                    "a read-only run refuses a Claude permission mode that approves tools"
+                );
+            }
+            for flag in ["--allowedTools", "--allowed-tools"] {
+                let widened = flag_values(args, flag).into_iter().any(|rule| {
+                    rule.split([',', ' '])
+                        .filter(|tool| !tool.is_empty())
+                        .any(|tool| !CLAUDE_READ_ONLY_TOOLS.contains(&tool))
+                });
+                if widened {
+                    anyhow::bail!(
+                        "a read-only run refuses Claude tool approvals beyond Read, Grep and Glob"
+                    );
+                }
+            }
+            let mut ceiling = vec![
+                "--disallowedTools".to_string(),
+                CLAUDE_WRITE_TOOLS.to_string(),
+            ];
+            if modes.is_empty() {
+                ceiling.extend(["--permission-mode".to_string(), "default".to_string()]);
+            }
+            args.splice(0..0, ceiling);
+        }
+        CliFamily::Codex | CliFamily::Cursor => {
+            if has_flag(args, "--add-dir") {
+                anyhow::bail!("a read-only run refuses a configured --add-dir grant");
+            }
+            if family == CliFamily::Cursor && flag_values(args, "--mode") != ["plan"] {
+                anyhow::bail!("a read-only run requires one Cursor --mode plan option");
+            }
+        }
+        CliFamily::OpenCode => {
+            if let Some(flag) = OPENCODE_PERMISSION_OVERRIDES
+                .iter()
+                .find(|flag| has_flag(args, flag))
+            {
+                anyhow::bail!("a read-only run refuses the configured OpenCode option {flag}");
+            }
+        }
+        CliFamily::Other => {}
+    }
+    Ok(())
 }
 
 /// Allow built-in agent CLIs to access a specific Easy Review storage directory.

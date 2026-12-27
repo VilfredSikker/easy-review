@@ -1,8 +1,8 @@
 use crate::argv::{
-    apply_opencode_readonly_spawn, apply_opencode_readonly_storage_spawn, apply_opencode_spawn,
-    apply_readonly_spawn, extend_provider_model_args, inject_agent_storage_access,
+    apply_opencode_readonly_spawn, apply_opencode_readonly_storage_spawn, apply_readonly_spawn,
+    enforce_read_only_launch, extend_provider_model_args, inject_agent_storage_access,
     inject_claude_startup_trim, inject_codex_ignore_user_config, inject_provider_effort,
-    ProviderFamily,
+    ProviderFamily, CLAUDE_READ_ONLY_TOOLS,
 };
 use anyhow::{Context, Result};
 use er_core::accepted_validation::AcceptedValidationDraft;
@@ -67,6 +67,8 @@ pub fn provider_spec(
     if let Some(pair) = apply_opencode_readonly_storage_spawn(family, &mut args, storage_dir) {
         env.push(pair);
     }
+    enforce_read_only_launch(family, &mut args)
+        .with_context(|| format!("provider {provider_id} cannot run an arena round"))?;
     Ok(ResolvedProvider {
         program: provider.command.clone(),
         args,
@@ -159,40 +161,6 @@ impl AgentTaskKind {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AgentAccessProfile {
     ReadOnly,
-    PreparedArtifacts { output_dir: String },
-    LocalArtifacts { output_dir: String },
-    RemoteArtifacts { output_dir: String },
-}
-
-impl AgentAccessProfile {
-    fn output_dir(&self) -> Option<&str> {
-        match self {
-            Self::ReadOnly => None,
-            Self::PreparedArtifacts { output_dir }
-            | Self::LocalArtifacts { output_dir }
-            | Self::RemoteArtifacts { output_dir } => Some(output_dir),
-        }
-    }
-
-    // ADR 0143
-    const fn claude_tools(&self) -> &'static [&'static str] {
-        match self {
-            Self::ReadOnly => &["Read", "Grep", "Glob"],
-            Self::PreparedArtifacts { .. }
-            | Self::LocalArtifacts { .. }
-            | Self::RemoteArtifacts { .. } => &[
-                "Read",
-                "Write",
-                "Edit",
-                "Grep",
-                "Glob",
-                "Bash(cp *)",
-                "Bash(shasum*)",
-                "Bash(sha256sum*)",
-                "Bash(mkdir*)",
-            ],
-        }
-    }
 }
 
 #[derive(Debug, Clone)]
@@ -311,20 +279,15 @@ pub fn resolve_invocation(
         }
     };
 
+    let AgentAccessProfile::ReadOnly = request.access;
     if family == CliFamily::Claude {
-        inject_allowed_tools(&mut args, request.access.claude_tools());
+        inject_allowed_tools(&mut args, CLAUDE_READ_ONLY_TOOLS);
     }
     inject_claude_startup_trim(family, &mut args);
-    inject_agent_storage_access(family, &mut args, request.access.output_dir());
     if family == CliFamily::Codex {
         inject_codex_ignore_user_config(&mut args);
-        if let Some(output_dir) = request.access.output_dir() {
-            inject_codex_writable_dir(&mut args, output_dir);
-        }
     }
-    if request.access == AgentAccessProfile::ReadOnly {
-        apply_readonly_spawn(family, &mut args);
-    }
+    apply_readonly_spawn(family, &mut args);
     if matches!(
         family,
         CliFamily::Claude | CliFamily::Codex | CliFamily::OpenCode
@@ -354,15 +317,10 @@ pub fn resolve_invocation(
         OutputProtocol::Plain
     };
 
-    let mut env = Vec::new();
-    if matches!(request.access, AgentAccessProfile::ReadOnly) {
-        if let Some(pair) = apply_opencode_readonly_spawn(family, &mut args) {
-            env.push(pair);
-        }
-    } else if let Some(pair) = apply_opencode_spawn(family, &mut args, request.access.output_dir())
-    {
-        env.push(pair);
-    }
+    let env: Vec<_> = apply_opencode_readonly_spawn(family, &mut args)
+        .into_iter()
+        .collect();
+    enforce_read_only_launch(family, &mut args)?;
 
     Ok(AgentInvocation {
         command,
@@ -382,18 +340,6 @@ fn inject_allowed_tools(args: &mut Vec<String>, tools: &[&str]) {
         args.insert(0, (*tool).to_string());
         args.insert(0, "--allowedTools".to_string());
     }
-}
-
-fn inject_codex_writable_dir(args: &mut Vec<String>, output_dir: &str) {
-    if has_option_value(args, "--add-dir", output_dir)
-        || args
-            .iter()
-            .any(|arg| arg == &format!("--add-dir={output_dir}"))
-    {
-        return;
-    }
-    args.push("--add-dir".to_string());
-    args.push(output_dir.to_string());
 }
 
 fn inject_stream_json(args: &mut Vec<String>, family: CliFamily) {
@@ -762,18 +708,135 @@ mod tests {
         .unwrap()
     }
 
-    fn every_access() -> [AgentAccessProfile; 4] {
-        let output_dir = "/managed/review".to_string();
-        [
-            AgentAccessProfile::ReadOnly,
-            AgentAccessProfile::PreparedArtifacts {
-                output_dir: output_dir.clone(),
+    fn every_access() -> [AgentAccessProfile; 1] {
+        [AgentAccessProfile::ReadOnly]
+    }
+
+    fn refusal(config: &ErConfig) -> String {
+        resolve_invocation(
+            config,
+            AgentInvocationRequest {
+                selection: AgentSelection::Exact {
+                    provider_id: "probe",
+                    model_id: "m",
+                },
+                task: &AgentTaskKind::CardReply,
+                effort: None,
+                effort_override: None,
+                work_dir: "/repo".into(),
+                access: AgentAccessProfile::ReadOnly,
+                live_logs: false,
             },
-            AgentAccessProfile::LocalArtifacts {
-                output_dir: output_dir.clone(),
-            },
-            AgentAccessProfile::RemoteArtifacts { output_dir },
-        ]
+        )
+        .unwrap_err()
+        .to_string()
+    }
+
+    #[test]
+    fn a_read_only_run_refuses_a_provider_configured_to_approve_writes() {
+        for (family, command, args) in [
+            (
+                "claude",
+                "claude",
+                &["--dangerously-skip-permissions", "--print", "{prompt}"][..],
+            ),
+            (
+                "claude",
+                "claude",
+                &[
+                    "--permission-mode",
+                    "bypassPermissions",
+                    "--print",
+                    "{prompt}",
+                ],
+            ),
+            (
+                "claude",
+                "claude",
+                &["--allowedTools", "Bash", "--print", "{prompt}"],
+            ),
+            (
+                "claude",
+                "claude",
+                &["--allowedTools=Read,Write", "--print", "{prompt}"],
+            ),
+            (
+                "codex",
+                "codex",
+                &["exec", "--add-dir", "/home", "{prompt}"],
+            ),
+            (
+                "cursor",
+                "agent",
+                &["--print", "--add-dir=/home", "{prompt}"],
+            ),
+            (
+                "opencode",
+                "opencode",
+                &["run", "--agent", "build", "{prompt}"],
+            ),
+        ] {
+            let config = hub_with(family, command, args);
+            assert!(!refusal(&config).is_empty(), "{family} {args:?}");
+            assert!(
+                provider_spec(&config.ai_hub, "probe", "m", None, Some("/run")).is_err(),
+                "an arena round launched {family} {args:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_read_only_claude_run_denies_the_write_tools_and_pins_the_permission_mode() {
+        let config = hub_with("claude", "claude", &["--print", "-p", "{prompt}"]);
+        let card = resolved(&config, AgentAccessProfile::ReadOnly).args;
+        let arena = provider_spec(&config.ai_hub, "probe", "m", None, Some("/run"))
+            .unwrap()
+            .args;
+        for args in [&card, &arena] {
+            assert!(
+                has_option_value(
+                    args,
+                    "--disallowedTools",
+                    "Write,Edit,MultiEdit,NotebookEdit"
+                ),
+                "{args:?}"
+            );
+            assert!(
+                has_option_value(args, "--permission-mode", "default"),
+                "{args:?}"
+            );
+        }
+
+        let chosen = hub_with(
+            "claude",
+            "claude",
+            &["--permission-mode", "plan", "--print", "{prompt}"],
+        );
+        let args = resolved(&chosen, AgentAccessProfile::ReadOnly).args;
+        assert_eq!(
+            args.iter()
+                .filter(|arg| *arg == "--permission-mode")
+                .count(),
+            1,
+            "{args:?}"
+        );
+    }
+
+    #[test]
+    fn a_cursor_provider_configured_for_agent_mode_runs_in_plan_mode() {
+        let config = hub_with(
+            "cursor",
+            "agent",
+            &["--print", "--mode", "agent", "{prompt}"],
+        );
+        let card = resolved(&config, AgentAccessProfile::ReadOnly).args;
+        let arena = provider_spec(&config.ai_hub, "probe", "m", None, Some("/run"))
+            .unwrap()
+            .args;
+        for args in [&card, &arena] {
+            assert!(has_option_value(args, "--mode", "plan"), "{args:?}");
+            assert!(!args.iter().any(|arg| arg == "agent"), "{args:?}");
+        }
     }
 
     #[test]

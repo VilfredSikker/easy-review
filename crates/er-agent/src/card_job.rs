@@ -41,6 +41,7 @@ pub struct CardAiInvocation {
     pub timeout: std::time::Duration,
     pub slot_cap: usize,
     pub slot_ceiling: usize,
+    pub refused: Option<String>,
 }
 
 /// Resolve provider/command/args from config (mirrors background review selection).
@@ -76,7 +77,7 @@ pub fn plan_card_ai_invocation(
         },
     );
 
-    let (command, args, work_dir, family, output_protocol, env) = match resolved {
+    let (command, args, work_dir, family, output_protocol, env, refused) = match resolved {
         Ok(inv) => (
             inv.command,
             inv.args,
@@ -84,17 +85,16 @@ pub fn plan_card_ai_invocation(
             inv.family,
             inv.output_protocol,
             inv.env,
+            None,
         ),
-        // Unreachable in practice — `resolve_invocation` falls back internally
-        // rather than failing — but this path's contract is a display string,
-        // so a resolution failure has to produce a shape rather than a panic.
-        Err(_) => (
+        Err(error) => (
             config.agent.command.clone(),
-            config.agent.args.clone(),
+            Vec::new(),
             work_dir,
             CliFamily::detect(&config.agent.command),
             crate::agent_runtime::OutputProtocol::Plain,
             Vec::new(),
+            Some(format!("{error:#}")),
         ),
     };
 
@@ -114,6 +114,7 @@ pub fn plan_card_ai_invocation(
         timeout: config.ai_hub.effective_agent_timeout(),
         slot_cap: config.ai_hub.effective_max_concurrent_reviews(),
         slot_ceiling: config.ai_hub.effective_max_concurrent_agents(),
+        refused,
     }
 }
 
@@ -170,6 +171,10 @@ pub fn run_card_ai_subprocess(
             other if !other.is_empty() => other.to_string(),
             _ => "mocked ok".to_string(),
         });
+    }
+
+    if let Some(reason) = &inv.refused {
+        return CardReply(format!("Pending — invoke via CLI ({reason})"));
     }
 
     let mut args = inv.args.clone();
@@ -299,6 +304,7 @@ mod tests {
                 timeout: std::time::Duration::from_mins(15),
                 slot_cap: 3,
                 slot_ceiling: 6,
+                refused: None,
             };
             let prompt = card_prompt("system context", "how does this work?");
             let spec = card_job_spec(&inv, inv.args.clone(), OutputProtocol::Plain, prompt);
@@ -390,6 +396,7 @@ mod tests {
             timeout: std::time::Duration::from_secs(2),
             slot_cap: 1,
             slot_ceiling: 1,
+            refused: None,
         }
     }
 
@@ -450,6 +457,29 @@ mod tests {
         assert!(inv.args.iter().any(|a| a == "Grep"));
         assert!(inv.args.iter().any(|a| a == "Glob"));
         assert!(!inv.args.iter().any(|a| a.contains("--add-dir")));
+    }
+
+    #[test]
+    fn a_refused_card_ask_reports_why_and_spawns_nothing() {
+        let mut config = ErConfig::default();
+        config.agent.command = "claude".into();
+        config.agent.args = vec![
+            "--dangerously-skip-permissions".into(),
+            "--print".into(),
+            "{prompt}".into(),
+        ];
+        let inv = plan_card_ai_invocation(&config, None, None, None, "/repo".into());
+        assert!(inv.args.is_empty(), "{:?}", inv.args);
+        let reason = inv.refused.clone().expect("the ask must be refused");
+        assert!(
+            reason.contains("--dangerously-skip-permissions"),
+            "{reason}"
+        );
+        let reply = run_card_ai_subprocess(&inv, "", "", None, None, None);
+        assert_eq!(
+            reply.as_str(),
+            format!("Pending — invoke via CLI ({reason})")
+        );
     }
 
     #[test]
