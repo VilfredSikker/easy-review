@@ -360,6 +360,11 @@ impl AskContext {
         (head.confirmed_by_diff(git, repo_root, raw_diff), true)
     }
 
+    pub fn readable_revision(&self) -> Option<String> {
+        let head = self.head.as_ref()?;
+        head.borrowed().readable_revision().map(str::to_owned)
+    }
+
     pub fn system_prompt(&self) -> String {
         build_card_ai_system_context(&CardAiContextParams {
             repo_root: &self.shown_root,

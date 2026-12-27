@@ -563,6 +563,35 @@ fn a_pr_diff_ask_whose_head_is_local_reads_it_with_git_show() {
     assert!(!system.contains("as last synced"), "{system}");
 }
 
+#[test]
+fn an_ask_pre_approves_reading_only_the_revision_its_prompt_names() {
+    let oid = "4f2a9c1e7b3d5a6f8e0c2b4d6a8f0e1c3b5d7a9f";
+    let named = ask_with(
+        "/work/ledger",
+        pr_head(false, oid, HeadOnDisk::InRepository),
+        String::new(),
+    );
+    assert!(named
+        .system_prompt()
+        .contains(&format!("`git show {oid}:<path>`")));
+    assert_eq!(named.readable_revision().as_deref(), Some(oid));
+    for on_disk in [
+        HeadOnDisk::CheckedOut,
+        HeadOnDisk::Missing,
+        HeadOnDisk::NoRepository,
+    ] {
+        let ask = ask_with("/work/ledger", pr_head(false, oid, on_disk), String::new());
+        assert!(!ask.system_prompt().contains("git show"), "{on_disk:?}");
+        assert_eq!(ask.readable_revision(), None, "{on_disk:?}");
+    }
+    let unsafe_oid = ask_with(
+        "/work/ledger",
+        pr_head(false, "main *", HeadOnDisk::InRepository),
+        String::new(),
+    );
+    assert_eq!(unsafe_oid.readable_revision(), None);
+}
+
 fn confirmed(pr: &PrFixture, oid: &str, raw: &str) -> Option<AskHead> {
     pr_head(true, oid, HeadOnDisk::InRepository)
         .map(|head| head.confirmed_by_diff(&er_git::CliGit, &pr.repo, Some(raw)))

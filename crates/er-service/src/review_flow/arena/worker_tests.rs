@@ -198,6 +198,7 @@ fn config(reviewers: &[&str], cap: usize) -> ErConfig {
         "fake".to_string(),
         AiProviderConfig {
             command: "fake-provider".to_string(),
+            family: Some("claude".to_string()),
             args: vec!["{prompt}".to_string()],
             models: reviewers
                 .iter()

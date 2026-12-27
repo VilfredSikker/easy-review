@@ -675,6 +675,29 @@ pub fn build_review_prompt_prepared_diff(
     )
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReviewedRef {
+    revision: String,
+    note: String,
+}
+
+impl ReviewedRef {
+    pub fn new(head_ref: &str, pr_number: Option<u64>) -> Self {
+        Self {
+            revision: head_ref.to_owned(),
+            note: reviewed_ref_section(head_ref, pr_number),
+        }
+    }
+
+    pub fn revision(&self) -> &str {
+        &self.revision
+    }
+
+    pub fn note(&self) -> &str {
+        &self.note
+    }
+}
+
 pub fn reviewed_ref_section(head_ref: &str, pr_number: Option<u64>) -> String {
     let fetch = pr_number
         .map(|n| {

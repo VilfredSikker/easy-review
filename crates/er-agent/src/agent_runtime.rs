@@ -2,7 +2,7 @@ use crate::argv::{
     apply_opencode_readonly_spawn, apply_opencode_readonly_storage_spawn, apply_readonly_spawn,
     enforce_read_only_launch, extend_provider_model_args, inject_agent_storage_access,
     inject_claude_startup_trim, inject_codex_ignore_user_config, inject_provider_effort,
-    ProviderFamily, CLAUDE_READ_ONLY_TOOLS,
+    ProviderFamily,
 };
 use anyhow::{Context, Result};
 use er_core::accepted_validation::AcceptedValidationDraft;
@@ -41,6 +41,7 @@ pub fn provider_spec(
     model_id: &str,
     effort: Option<&str>,
     storage_dir: Option<&str>,
+    revision: Option<&str>,
 ) -> Result<ResolvedProvider> {
     let provider = hub
         .providers
@@ -67,7 +68,7 @@ pub fn provider_spec(
     if let Some(pair) = apply_opencode_readonly_storage_spawn(family, &mut args, storage_dir) {
         env.push(pair);
     }
-    enforce_read_only_launch(family, &mut args)
+    enforce_read_only_launch(family, &mut args, revision)
         .with_context(|| format!("provider {provider_id} cannot run an arena round"))?;
     Ok(ResolvedProvider {
         program: provider.command.clone(),
@@ -207,6 +208,7 @@ pub struct AgentInvocationRequest<'a> {
     pub work_dir: String,
     pub access: AgentAccessProfile,
     pub live_logs: bool,
+    pub revision: Option<&'a str>,
 }
 
 pub fn resolve_invocation(
@@ -280,9 +282,6 @@ pub fn resolve_invocation(
     };
 
     let AgentAccessProfile::ReadOnly = request.access;
-    if family == CliFamily::Claude {
-        inject_allowed_tools(&mut args, CLAUDE_READ_ONLY_TOOLS);
-    }
     inject_claude_startup_trim(family, &mut args);
     if family == CliFamily::Codex {
         inject_codex_ignore_user_config(&mut args);
@@ -320,7 +319,7 @@ pub fn resolve_invocation(
     let env: Vec<_> = apply_opencode_readonly_spawn(family, &mut args)
         .into_iter()
         .collect();
-    enforce_read_only_launch(family, &mut args)?;
+    enforce_read_only_launch(family, &mut args, request.revision)?;
 
     Ok(AgentInvocation {
         command,
@@ -330,13 +329,6 @@ pub fn resolve_invocation(
         output_protocol,
         env,
     })
-}
-
-fn inject_allowed_tools(args: &mut Vec<String>, tools: &[&str]) {
-    let approval = format!("--allowedTools={}", tools.join(","));
-    if !args.contains(&approval) {
-        args.insert(0, approval);
-    }
 }
 
 fn inject_stream_json(args: &mut Vec<String>, family: CliFamily) {
@@ -701,6 +693,7 @@ mod tests {
                 work_dir: "/repo".into(),
                 access,
                 live_logs: false,
+                revision: None,
             },
         )
         .unwrap()
@@ -724,6 +717,7 @@ mod tests {
                 work_dir: "/repo".into(),
                 access: AgentAccessProfile::ReadOnly,
                 live_logs: false,
+                revision: None,
             },
         )
         .unwrap_err()
@@ -783,7 +777,7 @@ mod tests {
             let config = hub_with(family, command, args);
             assert!(!refusal(&config).is_empty(), "{family} {args:?}");
             assert!(
-                provider_spec(&config.ai_hub, "probe", "m", None, Some("/run")).is_err(),
+                provider_spec(&config.ai_hub, "probe", "m", None, Some("/run"), None).is_err(),
                 "an arena round launched {family} {args:?}"
             );
         }
@@ -796,20 +790,21 @@ mod tests {
             "claude",
             &["--allowedTools", "Read", "Grep", "--print", "{prompt}"],
         );
-        assert!(provider_spec(&config.ai_hub, "probe", "m", None, Some("/run")).is_ok());
+        assert!(provider_spec(&config.ai_hub, "probe", "m", None, Some("/run"), None).is_ok());
     }
 
     #[test]
     fn a_read_only_claude_run_denies_the_write_tools_and_pins_the_permission_mode() {
         let config = hub_with("claude", "claude", &["--print", "-p", "{prompt}"]);
         let card = resolved(&config, AgentAccessProfile::ReadOnly).args;
-        let arena = provider_spec(&config.ai_hub, "probe", "m", None, Some("/run"))
+        let arena = provider_spec(&config.ai_hub, "probe", "m", None, Some("/run"), None)
             .unwrap()
             .args;
         for args in [&card, &arena] {
             assert!(
                 args.iter()
-                    .any(|arg| arg == "--disallowedTools=Write,Edit,MultiEdit,NotebookEdit"),
+                    .any(|arg| arg
+                        .starts_with("--disallowedTools=Write,Edit,MultiEdit,NotebookEdit,")),
                 "{args:?}"
             );
             assert!(
@@ -833,6 +828,169 @@ mod tests {
         );
     }
 
+    fn resolved_reading(config: &ErConfig, revision: &str) -> Vec<String> {
+        resolve_invocation(
+            config,
+            AgentInvocationRequest {
+                selection: AgentSelection::Exact {
+                    provider_id: "probe",
+                    model_id: "m",
+                },
+                task: &AgentTaskKind::CardReply,
+                effort: None,
+                effort_override: None,
+                work_dir: "/repo".into(),
+                access: AgentAccessProfile::ReadOnly,
+                live_logs: false,
+                revision: Some(revision),
+            },
+        )
+        .unwrap()
+        .args
+    }
+
+    const OID: &str = "4f2a9c1e7b3d5a6f8e0c2b4d6a8f0e1c3b5d7a9f";
+
+    #[test]
+    fn a_read_only_claude_run_has_a_tool_ceiling_and_reads_only_the_named_revision() {
+        let config = hub_with("claude", "claude", &["--print", "-p", "{prompt}"]);
+        let card = resolved_reading(&config, OID);
+        let arena = provider_spec(&config.ai_hub, "probe", "m", None, Some("/run"), Some(OID))
+            .unwrap()
+            .args;
+        let approved =
+            format!("--allowedTools=Read,Grep,Glob,Bash(git show {OID}:*),Bash(git grep * {OID})");
+        for args in [&card, &arena] {
+            assert!(
+                args.iter().any(|arg| arg == "--tools=Read,Glob,Grep,Bash"),
+                "{args:?}"
+            );
+            assert_eq!(
+                args.iter()
+                    .filter(|arg| arg.starts_with("--allowedTools"))
+                    .collect::<Vec<_>>(),
+                [&approved],
+                "{args:?}"
+            );
+            let denied = args
+                .iter()
+                .find(|arg| arg.starts_with("--disallowedTools="))
+                .unwrap();
+            for rule in [
+                "Bash(git grep *-O*)",
+                "Bash(git grep *--open-files-in-pager*)",
+                "Bash(git show *--output*)",
+            ] {
+                assert!(denied.contains(rule), "{rule} is not denied: {denied}");
+            }
+        }
+        let unnamed = resolved(&config, AgentAccessProfile::ReadOnly).args;
+        assert!(
+            unnamed
+                .iter()
+                .any(|arg| arg == "--tools=Read,Glob,Grep,Bash"),
+            "{unnamed:?}"
+        );
+        assert!(
+            unnamed
+                .iter()
+                .any(|arg| arg == "--allowedTools=Read,Grep,Glob"),
+            "{unnamed:?}"
+        );
+    }
+
+    #[test]
+    fn a_revision_that_could_widen_a_rule_pre_approves_no_command() {
+        let config = hub_with("claude", "claude", &["--print", "-p", "{prompt}"]);
+        for revision in ["", "-O/bin/sh", "main *", "a)b", "x:y", "a,Bash"] {
+            let args = resolved_reading(&config, revision);
+            assert!(
+                args.iter()
+                    .any(|arg| arg == "--allowedTools=Read,Grep,Glob"),
+                "{revision}: {args:?}"
+            );
+            assert!(
+                !args
+                    .iter()
+                    .any(|arg| arg.starts_with("--allowedTools") && arg.contains("Bash")),
+                "{revision}: {args:?}"
+            );
+        }
+        let pr_ref = resolved_reading(&config, "refs/er/pr-7");
+        assert!(
+            pr_ref
+                .iter()
+                .any(|arg| arg.contains("Bash(git show refs/er/pr-7:*)")),
+            "{pr_ref:?}"
+        );
+    }
+
+    #[test]
+    fn a_read_only_run_refuses_claude_tools_beyond_the_ceiling() {
+        for args in [
+            &["--tools", "Read,Write", "--print", "{prompt}"][..],
+            &["--tools=WebFetch", "--print", "{prompt}"],
+            &["--tools", "Read", "Task", "--print", "{prompt}"],
+        ] {
+            let config = hub_with("claude", "claude", args);
+            assert!(
+                refusal(&config).contains("Read, Glob, Grep and Bash"),
+                "{args:?}"
+            );
+            assert!(
+                provider_spec(&config.ai_hub, "probe", "m", None, Some("/run"), None).is_err(),
+                "{args:?}"
+            );
+        }
+        let narrower = hub_with(
+            "claude",
+            "claude",
+            &["--tools=Read,Grep", "--print", "{prompt}"],
+        );
+        assert!(provider_spec(&narrower.ai_hub, "probe", "m", None, Some("/run"), None).is_ok());
+    }
+
+    #[test]
+    fn a_custom_cli_provider_cannot_run_a_card_ask_or_an_arena_round() {
+        let mut config = ErConfig::default();
+        config.ai_hub.providers.insert(
+            "probe".into(),
+            er_core::config::AiProviderConfig {
+                command: "/opt/ledger/bin/my-agent".into(),
+                args: vec!["{prompt}".into()],
+                models: vec![er_core::config::AiModelConfig {
+                    id: "m".into(),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            },
+        );
+        assert!(
+            refusal(&config).contains(crate::argv::CUSTOM_CLI_READ_ONLY_REFUSAL),
+            "{}",
+            refusal(&config)
+        );
+        let arena =
+            provider_spec(&config.ai_hub, "probe", "m", None, Some("/run"), None).unwrap_err();
+        assert!(
+            format!("{arena:#}").contains(crate::argv::CUSTOM_CLI_READ_ONLY_REFUSAL),
+            "{arena:#}"
+        );
+        let card = crate::card_job::plan_card_ai_invocation(
+            &config,
+            Some("probe"),
+            Some("m"),
+            None,
+            "/repo".into(),
+            None,
+        );
+        assert!(card.args.is_empty(), "{:?}", card.args);
+        assert!(card
+            .refused
+            .as_deref()
+            .is_some_and(|reason| reason.contains(crate::argv::CUSTOM_CLI_READ_ONLY_REFUSAL)));
+    }
+
     #[test]
     fn a_cursor_provider_configured_for_agent_mode_runs_in_plan_mode() {
         let config = hub_with(
@@ -841,7 +999,7 @@ mod tests {
             &["--print", "--mode", "agent", "{prompt}"],
         );
         let card = resolved(&config, AgentAccessProfile::ReadOnly).args;
-        let arena = provider_spec(&config.ai_hub, "probe", "m", None, Some("/run"))
+        let arena = provider_spec(&config.ai_hub, "probe", "m", None, Some("/run"), None)
             .unwrap()
             .args;
         for args in [&card, &arena] {
@@ -860,7 +1018,7 @@ mod tests {
                 "{access:?}: {args:?}"
             );
         }
-        let arena = provider_spec(&config.ai_hub, "probe", "m", None, Some("/run")).unwrap();
+        let arena = provider_spec(&config.ai_hub, "probe", "m", None, Some("/run"), None).unwrap();
         assert!(
             has_option_value(&arena.args, "--setting-sources", "user"),
             "{:?}",
@@ -881,7 +1039,7 @@ mod tests {
             let args = resolved(&config, access.clone()).args;
             assert_eq!(conventions_in(&args), 1, "{access:?}: {args:?}");
         }
-        let arena = provider_spec(&config.ai_hub, "probe", "m", None, Some("/run")).unwrap();
+        let arena = provider_spec(&config.ai_hub, "probe", "m", None, Some("/run"), None).unwrap();
         assert_eq!(conventions_in(&arena.args), 1, "{:?}", arena.args);
 
         let codex = hub_with("codex", "codex", &["exec", "{prompt}"]);
@@ -899,6 +1057,7 @@ mod tests {
                 Some("m"),
                 None,
                 "/repo".into(),
+                None,
             );
             let spec = crate::card_job::card_job_spec(
                 &plan,
@@ -957,7 +1116,7 @@ mod tests {
     #[test]
     fn an_arena_round_cannot_write() {
         let args_of = |config: &ErConfig| {
-            provider_spec(&config.ai_hub, "probe", "m", None, Some("/run")).unwrap()
+            provider_spec(&config.ai_hub, "probe", "m", None, Some("/run"), None).unwrap()
         };
         let cursor = args_of(&hub_with(
             "cursor",

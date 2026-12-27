@@ -54,14 +54,14 @@ fn deep_config(bucket: &str, gate: &Path) -> ErConfig {
         gate = gate.display(),
         dir = gate.parent().unwrap_or(gate).display(),
     );
+    let command = er_agent::test_support::claude_shell(
+        "fake-flow",
+        &er_agent::test_support::staged_script(&script, bucket),
+    )
+    .unwrap();
     let provider = AiProviderConfig {
-        command: "/bin/sh".into(),
-        args: vec![
-            "-c".into(),
-            er_agent::test_support::staged_script(&script, bucket),
-            "fake-flow".into(),
-            "{prompt}".into(),
-        ],
+        command,
+        args: vec!["{prompt}".into()],
         models: vec![AiModelConfig {
             id: "fake-model".into(),
             ..Default::default()
@@ -575,8 +575,13 @@ fn gated_standard_config(bucket: &str, dir: &Path) -> ErConfig {
         .replace("__REVIEW__", er_agent::test_support::WRITE_REVIEW_SIDECARS)
         .replace("__DIR__", &dir.to_string_lossy());
     let mut config = deep_config(bucket, &dir.join("gate"));
+    let command = er_agent::test_support::claude_shell(
+        "fake-flow",
+        &er_agent::test_support::staged_script(&script, bucket),
+    )
+    .unwrap();
     for provider in config.ai_hub.providers.values_mut() {
-        provider.args[1] = er_agent::test_support::staged_script(&script, bucket);
+        provider.command.clone_from(&command);
     }
     config.ai_hub.max_concurrent_reviews = 1;
     config

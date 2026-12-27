@@ -249,6 +249,7 @@ fn start(
             model.as_deref(),
             effort.as_deref(),
             ask.work_dir.clone(),
+            ask.readable_revision().as_deref(),
         );
         let model = card_model(model, config.agent.model.clone());
         let asked = Asked {

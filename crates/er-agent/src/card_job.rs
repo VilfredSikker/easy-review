@@ -43,6 +43,7 @@ pub fn plan_card_ai_invocation(
     model_id: Option<&str>,
     runtime_effort: Option<&str>,
     work_dir: String,
+    revision: Option<&str>,
 ) -> CardAiInvocation {
     let resolved = crate::agent_runtime::resolve_invocation(
         config,
@@ -57,6 +58,7 @@ pub fn plan_card_ai_invocation(
             work_dir: work_dir.clone(),
             access: crate::agent_runtime::AgentAccessProfile::ReadOnly,
             live_logs: false,
+            revision,
         },
     );
 
@@ -412,7 +414,7 @@ mod tests {
         let mut config = ErConfig::default();
         config.agent.command = "claude".into();
         config.agent.args = vec!["--print".into(), "-p".into(), "{prompt}".into()];
-        let inv = plan_card_ai_invocation(&config, None, None, None, "/repo".into());
+        let inv = plan_card_ai_invocation(&config, None, None, None, "/repo".into(), None);
         assert!(inv
             .args
             .iter()
@@ -429,7 +431,7 @@ mod tests {
             "--print".into(),
             "{prompt}".into(),
         ];
-        let inv = plan_card_ai_invocation(&config, None, None, None, "/repo".into());
+        let inv = plan_card_ai_invocation(&config, None, None, None, "/repo".into(), None);
         assert!(inv.args.is_empty(), "{:?}", inv.args);
         let reason = inv.refused.clone().expect("the ask must be refused");
         assert!(
@@ -448,7 +450,7 @@ mod tests {
         let mut config = ErConfig::default();
         config.agent.command = "opencode".into();
         config.agent.args = vec!["run".into(), "{prompt}".into()];
-        let inv = plan_card_ai_invocation(&config, None, None, None, "/repo".into());
+        let inv = plan_card_ai_invocation(&config, None, None, None, "/repo".into(), None);
         assert_eq!(inv.command, "opencode");
         assert!(inv.args.iter().any(|a| a == "--auto"));
         let prompt_idx = inv
@@ -492,6 +494,7 @@ mod tests {
             Some("gpt-5.6-sol"),
             None,
             "/repo".into(),
+            None,
         );
         assert!(inv
             .args
@@ -503,14 +506,14 @@ mod tests {
     #[test]
     fn the_planned_invocation_carries_the_configured_deadline() {
         let mut config = ErConfig::default();
-        let inv = plan_card_ai_invocation(&config, None, None, None, "/repo".into());
+        let inv = plan_card_ai_invocation(&config, None, None, None, "/repo".into(), None);
         assert_eq!(
             inv.timeout,
             std::time::Duration::from_secs(er_core::config::DEFAULT_AGENT_TIMEOUT_SECS)
         );
 
         config.ai_hub.agent_timeout_secs = 120;
-        let inv = plan_card_ai_invocation(&config, None, None, None, "/repo".into());
+        let inv = plan_card_ai_invocation(&config, None, None, None, "/repo".into(), None);
         assert_eq!(inv.timeout, std::time::Duration::from_secs(120));
     }
 
@@ -522,6 +525,7 @@ mod tests {
         config.ai_hub.providers.insert(
             "codex".into(),
             er_core::config::AiProviderConfig {
+                command: "codex".into(),
                 models: vec![
                     er_core::config::AiModelConfig {
                         id: "gpt-5.6-luna".into(),
@@ -538,7 +542,7 @@ mod tests {
             },
         );
 
-        let inv = plan_card_ai_invocation(&config, Some("codex"), None, None, "/repo".into());
+        let inv = plan_card_ai_invocation(&config, Some("codex"), None, None, "/repo".into(), None);
         assert!(inv
             .args
             .windows(2)

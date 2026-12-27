@@ -1,5 +1,7 @@
 use super::control::ArenaRunControl;
-use super::jobs::{arena_job, arena_limits, run_arena_job, CancelBridge, JobFailure};
+use super::jobs::{
+    arena_job, arena_limits, run_arena_job, ArenaWorkspace, CancelBridge, JobFailure,
+};
 use super::model::{Reviewer, ReviewerRunStatus, RunStatus, Vote};
 use super::supervisor_ctx::{
     record_reviewer_failure, Round1ParallelOutcome, Round2ParallelOutcome, SupervisorCtx,
@@ -28,7 +30,7 @@ struct JobCtx {
     paths: ArenaPaths,
     control: Arc<ArenaRunControl>,
     cancel: Arc<AtomicBool>,
-    reviewed_ref_note: Option<String>,
+    reviewed_ref_note: Option<er_agent::prompts::ReviewedRef>,
     patch_path: String,
     effort: Option<String>,
     er_dir: String,
@@ -50,7 +52,7 @@ impl Panel {
                 paths: ctx.paths.clone(),
                 control,
                 cancel,
-                reviewed_ref_note: ctx.reviewed_ref_note.map(str::to_owned),
+                reviewed_ref_note: ctx.reviewed_ref_note.cloned(),
                 patch_path: patch_path.to_string(),
                 effort: effort.map(str::to_owned),
                 er_dir: ctx.er_dir.to_string(),
@@ -174,7 +176,11 @@ impl Panel {
     }
 
     fn prompt(&self, round: &Round, reviewer: &Reviewer, review_md: Option<&str>) -> String {
-        let note = self.ctx.reviewed_ref_note.as_deref();
+        let note = self
+            .ctx
+            .reviewed_ref_note
+            .as_ref()
+            .map(er_agent::prompts::ReviewedRef::note);
         match round {
             Round::Propose => arena_propose_prompt(
                 &self.ctx.paths.diff_annotated().display().to_string(),
@@ -263,9 +269,16 @@ impl Panel {
             &reviewer.provider_id,
             &reviewer.model_id,
             self.ctx.effort.as_deref(),
-            &storage_dir,
             prompt,
-            &self.ctx.repo_root,
+            &ArenaWorkspace {
+                storage_dir: &storage_dir,
+                work_dir: &self.ctx.repo_root,
+                revision: self
+                    .ctx
+                    .reviewed_ref_note
+                    .as_ref()
+                    .map(er_agent::prompts::ReviewedRef::revision),
+            },
         )
         .map_err(|error| JobFailure::Failed(error.to_string()))?;
         run_arena_job(
@@ -467,9 +480,15 @@ mod tests {
         }
     }
 
+    fn shell_config(script: String, models: &[&str]) -> ErConfig {
+        let command = er_agent::test_support::claude_shell("fake", &script).unwrap();
+        config(&command, vec!["{prompt}".into()], models)
+    }
+
     fn config(command: &str, args: Vec<String>, models: &[&str]) -> ErConfig {
         let provider = AiProviderConfig {
             command: command.into(),
+            family: Some("claude".into()),
             args,
             models: models
                 .iter()
@@ -588,11 +607,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let bucket = bucket(dir.path());
         let counter = dir.path().join("spawns");
-        let config = config(
-            "/bin/sh",
-            vec!["-c".into(), format!("printf x >> '{}'", counter.display())],
-            &["m1"],
-        );
+        let config = shell_config(format!("printf x >> '{}'", counter.display()), &["m1"]);
         let harness = harness(&bucket, &config, "run-jobs");
         let reviewers = vec![reviewer("fake-a"), reviewer("fake-b"), reviewer("fake-c")];
         let outcome = harness.panel.round1(&reviewers).unwrap();
@@ -641,11 +656,7 @@ mod tests {
         let bucket = bucket(dir.path());
         let seeded: &[u8] = br#"{"version":1,"diff_hash":"hash","files":{}}"#;
         std::fs::write(bucket.join("review.json"), seeded).unwrap();
-        let config = config(
-            "/bin/sh",
-            vec!["-c".into(), r#"printf '{"findings":[]}'"#.into()],
-            &["m1"],
-        );
+        let config = shell_config(r#"printf '{"findings":[]}'"#.into(), &["m1"]);
         let harness = harness(&bucket, &config, "run-readonly");
         let outcome = harness.panel.round1(&[reviewer("fake-a")]).unwrap();
         assert!(outcome.failed.is_empty(), "{:?}", outcome.failed);
@@ -841,7 +852,7 @@ mod tests {
             "echo $$ >> '{pids}'; sleep 30 & echo $! >> '{pids}'; wait",
             pids = pids.display()
         );
-        let config = config("/bin/sh", vec!["-c".into(), script], &["m1"]);
+        let config = shell_config(script, &["m1"]);
         let harness = harness(&bucket, &config, "run-cancel");
         let panel = harness.panel.clone();
         let reviewers = vec![reviewer("fake-a")];
