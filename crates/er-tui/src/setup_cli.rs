@@ -153,7 +153,12 @@ fn describe(plan: &SetupPlan, setup_config: &RepoSetupConfig, feedback: Feedback
         setup_config.feedback_prs()
     );
     if feedback == FeedbackChoice::Only {
-        text.push_str("Runs only the GitHub feedback step: no agent runs.\n");
+        match plan.agent_calls(setup_config, feedback) {
+            0 => text.push_str("Runs only the GitHub feedback step: no agent runs.\n"),
+            calls => text.push_str(&format!(
+                "Runs only the GitHub feedback step, with {calls} agent call(s) that send trusted replies to the configured provider.\n"
+            )),
+        }
         text.push_str(&github);
         return text;
     }
@@ -181,7 +186,7 @@ fn describe(plan: &SetupPlan, setup_config: &RepoSetupConfig, feedback: Feedback
     } else {
         text.push_str(&format!(
             "Spends {} agent call(s) and writes the repo profile, risk rules and memory entries.\n",
-            plan.agent_calls()
+            plan.agent_calls(setup_config, feedback)
         ));
         if github_calls > 0 {
             text.push_str(&github);

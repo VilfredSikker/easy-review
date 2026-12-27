@@ -335,6 +335,26 @@ fn the_output_entries_are_disabled_agent_entries_with_their_provenance() {
     assert_eq!(proposal.prs, [7, 9]);
 }
 
+#[test]
+fn an_entry_keeps_at_most_twenty_prs_from_its_evidence() {
+    let threads: Vec<ReplyThread> = (1..=30)
+        .map(|n| reply_thread(&format!("gh-{n}"), n, "reply"))
+        .collect();
+    let input = render(&threads);
+    let proposal = er_core::proposals::MemoryProposal {
+        text: "Do not flag rounding in the ledger.".into(),
+        kind: None,
+        scope: None,
+        evidence: (1..=30).map(|n| format!("gh-{n}")).collect(),
+    };
+
+    let written = entries(&[proposal], &input, "setup-1", "2026-12-27T10:00:00Z");
+
+    let prs = &written[0].proposal.as_ref().unwrap().prs;
+    assert_eq!(prs.len(), VOTE_MAX_PROPOSAL_PRS);
+    assert_eq!(prs, &(1..=20).collect::<Vec<u64>>());
+}
+
 fn condensed(proposed: Vec<MemoryEntry>) -> Condensed {
     Condensed {
         result: StepResult::Done,

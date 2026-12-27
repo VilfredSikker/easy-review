@@ -175,13 +175,17 @@ impl SetupPlan {
         }
     }
 
-    pub fn agent_calls(&self) -> usize {
-        if self.unchanged {
+    pub fn agent_calls(&self, setup: &RepoSetupConfig, choice: FeedbackChoice) -> usize {
+        let pass =
+            usize::from(setup.github_feedback_agent_pass && choice.reads(setup, self.first_setup));
+        if choice == FeedbackChoice::Only {
+            pass
+        } else if self.unchanged {
             0
         } else if self.instruction_files.is_empty() {
-            1
+            1 + pass
         } else {
-            2
+            2 + pass
         }
     }
 }
@@ -907,6 +911,7 @@ pub fn run_feedback_again(run: &SetupRun<'_>) -> anyhow::Result<SetupOutcome> {
     let condensed = read.condense(run, &run_id);
     stop_if_cancelled(run)?;
     let started = std::time::Instant::now();
+    let mut replies_failure = None;
     let writes = with_repo_lock(run.store, &request.owner, &request.repo, |txn| {
         let memory_was = undo::memory_entries(txn)?;
         let mut learned = github_feedback::Applied::default();
@@ -935,6 +940,7 @@ pub fn run_feedback_again(run: &SetupRun<'_>) -> anyhow::Result<SetupOutcome> {
         steps.push(read.row(memory && learned.wrote()));
         if let Some(condensed) = &condensed {
             steps.push(condensed.row(&admitted));
+            replies_failure = condensed.failure(&admitted);
         }
         steps.add(STEP_WRITE, None, started, changed_or_not(&wrote), &wrote);
         journal_setup(run, txn, &run_id, wrote, steps.0, &before);
@@ -953,6 +959,9 @@ pub fn run_feedback_again(run: &SetupRun<'_>) -> anyhow::Result<SetupOutcome> {
     }
     if let Some(note) = read.failure() {
         anyhow::bail!("setup: GitHub feedback was not read: {note}");
+    }
+    if let Some(note) = replies_failure {
+        anyhow::bail!("setup: the GitHub replies agent pass wrote nothing: {note}");
     }
     Ok(SetupOutcome::Unchanged)
 }

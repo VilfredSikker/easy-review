@@ -701,6 +701,33 @@ fn the_plan_counts_github_reads_only_for_a_first_setup_with_the_step_on() {
     assert_eq!(plan.github_calls(&on, FeedbackChoice::Only), 111);
 }
 
+#[test]
+fn the_plan_counts_the_agent_pass_only_when_it_is_on_and_the_step_runs() {
+    let mut plan = super::super::SetupPlan {
+        request: fixture().request,
+        commit: "c".repeat(40),
+        instruction_files: vec!["CLAUDE.md".into()],
+        left_out: Vec::new(),
+        unchanged: false,
+        first_setup: true,
+    };
+    let off = er_core::config::RepoSetupConfig::default();
+    let on = er_core::config::RepoSetupConfig {
+        github_feedback_agent_pass: true,
+        ..off
+    };
+    assert_eq!(plan.agent_calls(&off, FeedbackChoice::Config), 2);
+    assert_eq!(plan.agent_calls(&on, FeedbackChoice::Config), 3);
+    assert_eq!(plan.agent_calls(&on, FeedbackChoice::Off), 2);
+    assert_eq!(plan.agent_calls(&on, FeedbackChoice::Only), 1);
+    assert_eq!(plan.agent_calls(&off, FeedbackChoice::Only), 0);
+    plan.instruction_files.clear();
+    assert_eq!(plan.agent_calls(&on, FeedbackChoice::Config), 2);
+    plan.first_setup = false;
+    assert_eq!(plan.agent_calls(&on, FeedbackChoice::Config), 1);
+    assert_eq!(plan.agent_calls(&on, FeedbackChoice::On), 2);
+}
+
 fn replied_thread(root: &Root, reply: &str) -> FeedbackThread {
     let mut thread = thread(root);
     thread.comments.push(FeedbackComment {
@@ -976,4 +1003,80 @@ fn read_again_runs_the_agent_pass_and_journals_what_it_wrote() {
     let held = replied_entries(&fixture);
     assert_eq!(held.len(), 1, "{held:#?}");
     assert!(!held[0].enabled);
+}
+
+#[test]
+fn read_again_whose_agent_reply_is_refused_and_votes_write_nothing_says_why() {
+    let fixture = fixture();
+    let agent = Agent::new(two_rules(""));
+    *agent.replies.lock().unwrap() = "I would rather not answer in a block.".into();
+
+    let ran = drive_with(
+        &fixture,
+        &Arc::new(replied_github("Rounding is done by the ledger service.")),
+        &agent_pass_on(),
+        None,
+        true,
+        &agent,
+    );
+
+    let error = ran
+        .outcome
+        .expect_err("a refused reply is the task's failure");
+    assert!(
+        error.to_string().contains("the agent's reply was refused"),
+        "{error:#}"
+    );
+    assert!(replied_entries(&fixture).is_empty());
+}
+
+#[test]
+fn undo_removes_the_agent_pass_entries_unless_they_were_edited() -> anyhow::Result<()> {
+    let fixture = fixture();
+    let agent = replies_agent(&serde_json::json!({"memory": [
+        {"text": "Rounding in the ledger is the ledger service's job.", "kind": "fact",
+         "evidence": ["gh-1101"]},
+        {"text": "Ledger totals are checked by the caller.", "kind": "fact",
+         "evidence": ["gh-1201"]},
+    ]}));
+    let ran = drive_with(
+        &fixture,
+        &Arc::new(replied_github("Rounding is done by the ledger service.")),
+        &agent_pass_on(),
+        None,
+        false,
+        &agent,
+    );
+    assert!(matches!(ran.outcome?, SetupOutcome::Written(_)));
+    let run = run_id(&journal(&fixture).pop().unwrap());
+    let held = replied_entries(&fixture);
+    assert_eq!(held.len(), 2, "{held:#?}");
+    let edited_id = held
+        .iter()
+        .find(|entry| entry.text.contains("totals"))
+        .unwrap()
+        .id
+        .clone();
+    update_memory(OWNER, REPO, &store(&fixture), |entries| {
+        let held = entries
+            .iter_mut()
+            .find(|entry| entry.id == edited_id)
+            .unwrap();
+        held.text = "Ledger totals are checked by the posting job.".into();
+        held.edited = true;
+    })?;
+
+    let outcome = er_store::root::with_test_storage_root(&fixture.storage, || {
+        undo::undo_setup_run(&store(&fixture), OWNER, REPO, &run, &ErConfig::default())
+    })?;
+
+    assert!(outcome.failed.is_empty(), "{outcome:#?}");
+    let left = replied_entries(&fixture);
+    assert_eq!(left.len(), 1, "{left:#?}");
+    assert_eq!(left[0].id, edited_id);
+    assert_eq!(
+        left[0].text,
+        "Ledger totals are checked by the posting job."
+    );
+    Ok(())
 }

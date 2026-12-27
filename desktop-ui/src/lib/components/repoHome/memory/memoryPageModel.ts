@@ -82,12 +82,15 @@ export function isFromGithubVotes(row: MemoryRow): boolean {
   return row.proposedBy?.flow === GITHUB_VOTES_FLOW;
 }
 
+function onPrs(prs: number[]): string | null {
+  return prs.length === 0 ? null : `on PR${prs.length === 1 ? "" : "s"} ${prs.map((pr) => `#${pr}`).join(", ")}`;
+}
+
 function votesLine(by: NonNullable<MemoryRow["proposedBy"]>): string | null {
   const { votesUp, votesDown } = by;
   if (votesUp === undefined || votesDown === undefined) return null;
-  const { prs } = by;
-  const on = prs.length === 0 ? "" : ` on PR${prs.length === 1 ? "" : "s"} ${prs.map((pr) => `#${pr}`).join(", ")}`;
-  return `voted down ${votesDown} of ${votesUp + votesDown} times${on}`;
+  const on = onPrs(by.prs);
+  return `voted down ${votesDown} of ${votesUp + votesDown} times${on ? ` ${on}` : ""}`;
 }
 
 export function githubVotesLine(row: MemoryRow): string | null {
@@ -95,9 +98,16 @@ export function githubVotesLine(row: MemoryRow): string | null {
   return ["From GitHub votes at setup", votesLine(row.proposedBy)].filter(Boolean).join(" · ");
 }
 
+export const GITHUB_REPLIES_FLOW = "github_replies";
+
+function githubRepliesLine(row: MemoryRow): string | null {
+  if (row.proposedBy?.flow !== GITHUB_REPLIES_FLOW) return null;
+  return ["From GitHub replies at setup", onPrs(row.proposedBy.prs)].filter(Boolean).join(" · ");
+}
+
 export function provenanceLine(row: MemoryRow): string {
-  const votes = githubVotesLine(row);
-  if (votes) return votes;
+  const github = githubVotesLine(row) ?? githubRepliesLine(row);
+  if (github) return github;
   return [proposer(row), evidenceSummary(row)].filter(Boolean).join(" · ");
 }
 

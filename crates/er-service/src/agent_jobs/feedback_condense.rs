@@ -7,7 +7,9 @@ use er_agent::feedback_condense_prompt::{
     FEEDBACK_CONDENSE_TASK_KIND, FEEDBACK_REPLIES_BEGIN, FEEDBACK_REPLIES_END,
 };
 use er_core::activity::{ActivityStep, StepResult};
-use er_core::github_feedback::{attribute, Attribution, Authors, HarvestPr, Trusted};
+use er_core::github_feedback::{
+    attribute, Attribution, Authors, HarvestPr, Trusted, VOTE_MAX_PROPOSAL_PRS,
+};
 use er_core::invisible::{is_invisible, EMOJI_SELECTOR};
 use er_core::memory::{
     fence_untrusted, fresh_agent_entry_id, MemoryEntry, MemoryOrigin, MemoryProposal as Provenance,
@@ -86,7 +88,10 @@ pub fn reply_threads(harvest: &[HarvestPr], authors: &Authors) -> Vec<ReplyThrea
                 .comments
                 .iter()
                 .filter(|comment| comment.id != root.id && parse_marker(&comment.body).is_none())
-                .filter(|comment| trust.is_trusted(&comment.author.login, authors))
+                .filter(|comment| {
+                    !authors.is_bot(&comment.author)
+                        && trust.is_trusted(&comment.author.login, authors)
+                })
                 .map(|comment| clean_excerpt(&comment.body))
                 .filter(|text| !text.is_empty())
                 .collect();
@@ -286,7 +291,7 @@ pub fn entries(
                     finding_keys: proposal.evidence.clone(),
                     votes_up: None,
                     votes_down: None,
-                    prs: prs.into_iter().collect(),
+                    prs: prs.into_iter().take(VOTE_MAX_PROPOSAL_PRS).collect(),
                     extra: serde_json::Map::new(),
                 }),
                 extra: serde_json::Map::new(),
@@ -353,13 +358,24 @@ impl Condensed {
             .map_err(|error| error.to_string())
     }
 
-    pub fn row(&self, admitted: &Admitted) -> ActivityStep {
-        let (result, note, wrote) = match (&self.result, admitted) {
+    fn outcome(&self, admitted: &Admitted) -> (StepResult, Option<&'static str>, bool) {
+        match (&self.result, admitted) {
             (StepResult::Done, Ok(0)) => (StepResult::Unchanged, self.note, false),
             (StepResult::Done, Ok(_)) => (StepResult::Done, self.note, true),
             (StepResult::Done, Err(_)) => (StepResult::Failed, Some(NOTE_MEMORY_FULL), false),
             (other, _) => (other.clone(), self.note, false),
-        };
+        }
+    }
+
+    pub fn failure(&self, admitted: &Admitted) -> Option<&'static str> {
+        match self.outcome(admitted) {
+            (StepResult::Failed, note, _) => note.and_then(note_text),
+            _ => None,
+        }
+    }
+
+    pub fn row(&self, admitted: &Admitted) -> ActivityStep {
+        let (result, note, wrote) = self.outcome(admitted);
         ActivityStep {
             wrote: if wrote {
                 vec![crate::activity::MEMORY_SUBJECT.to_string()]

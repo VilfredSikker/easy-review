@@ -699,7 +699,10 @@ fn the_plan_names_the_repo_the_commit_and_the_instruction_files_and_starts_no_ag
         ["CLAUDE.md", "docs/adr/0001-why.md"]
     );
     assert!(!plan.unchanged);
-    assert_eq!(plan.agent_calls(), 2);
+    assert_eq!(
+        plan.agent_calls(&RepoSetupConfig::default(), FeedbackChoice::Config),
+        2
+    );
     Ok(())
 }
 
@@ -720,7 +723,10 @@ fn a_headless_run_writes_then_a_second_is_unchanged_and_writes_nothing() -> anyh
         plan(&ports(), fixture.repo.to_str().unwrap())
     })?;
     assert!(plan.unchanged);
-    assert_eq!(plan.agent_calls(), 0);
+    assert_eq!(
+        plan.agent_calls(&RepoSetupConfig::default(), FeedbackChoice::Config),
+        0
+    );
 
     let before = mtimes(&fixture.storage);
     let (second, _) = headless(&fixture, &agent)?;
