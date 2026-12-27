@@ -52,6 +52,16 @@ fn held_locks() -> &'static Mutex<HashMap<(PathBuf, LockKind), std::thread::Thre
     HELD_LOCKS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
+pub(crate) fn write_lock_held_here() -> Option<PathBuf> {
+    let held = held_locks()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let me = std::thread::current().id();
+    held.iter()
+        .find(|((_, kind), thread)| *kind == LockKind::Write && **thread == me)
+        .map(|((dir, _), _)| dir.clone())
+}
+
 fn release(dir: &Path, kind: LockKind) {
     let mut held = held_locks()
         .lock()

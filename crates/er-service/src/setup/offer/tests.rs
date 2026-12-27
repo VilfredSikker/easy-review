@@ -1,6 +1,6 @@
 use super::*;
 use crate::setup::tests::{
-    claude_config, fixture, git, ports, two_rules, write, Agent, Fixture, REPO,
+    claude_config, fixture, git, no_map, ports, two_rules, write, Agent, Fixture, OWNER, REPO,
 };
 use std::time::{Duration, Instant};
 
@@ -13,7 +13,8 @@ fn setups() -> (RepoSetups, std::sync::mpsc::Receiver<u64>) {
     let tx = Mutex::new(tx);
     let setups = RepoSetups::new(ports(), move |revision| {
         let _ = tx.lock().unwrap().send(revision);
-    });
+    })
+    .with_arch(no_map());
     (setups, rx)
 }
 
@@ -366,5 +367,244 @@ fn a_run_that_fails_at_once_does_not_stay_running_and_can_be_started_again() {
         until(&setups, &root, |view| {
             view.status == wire::RepoSetupStatus::Done
         });
+    });
+}
+
+#[test]
+fn a_desktop_run_is_one_journal_entry_with_step_rows_shown_as_the_last_run() {
+    let fixture = fixture();
+    er_store::root::with_process_test_storage_root(&fixture.storage, || {
+        let (setups, _moved) = setups();
+        let host = watched(&setups);
+        let root = root(&fixture);
+        setups.check(&root);
+        let before = checked(&setups, &root);
+        assert!(before.last_run.is_none());
+        let agent = Arc::new(Agent::new(two_rules("")));
+        setups
+            .start_with(&root, &shown(&setups, &root), &host, &hooks(), agent)
+            .unwrap();
+        let done = until(&setups, &root, |view| {
+            view.status == wire::RepoSetupStatus::Done && view.last_run.is_some()
+        });
+
+        let store = er_store::layout::store();
+        let held = crate::activity::tests::entries(&store, OWNER, REPO);
+        assert_eq!(held.len(), 1, "{held:#?}");
+        let last = done.last_run.unwrap();
+        assert_eq!(last.entry_id, held[0].id);
+        assert!(last.run_id.starts_with("setup-"));
+        assert_eq!(last.result, wire::ActivityResult::Applied);
+        let steps: Vec<(&str, Option<&str>, wire::SetupStepResult)> = last
+            .steps
+            .iter()
+            .map(|step| (step.step.as_str(), step.agent.as_deref(), step.result))
+            .collect();
+        assert_eq!(
+            steps,
+            [
+                ("read_repo", None, wire::SetupStepResult::Done),
+                ("extract_map", None, wire::SetupStepResult::Skipped),
+                (
+                    "digest_instructions",
+                    Some("claude"),
+                    wire::SetupStepResult::Done
+                ),
+                (
+                    "rank_risk_rules",
+                    Some("claude"),
+                    wire::SetupStepResult::Done
+                ),
+                ("write_results", None, wire::SetupStepResult::Done),
+            ]
+        );
+        assert_eq!(last.steps[3].wrote, ["risk_rules"]);
+        assert_eq!(last.steps[4].wrote, ["memory", "repo_profile"]);
+        assert_eq!(last.wrote, ["memory", "repo_profile", "risk_rules"]);
+    });
+}
+
+#[test]
+fn each_instruction_file_carries_its_status_against_the_last_setup() {
+    let fixture = fixture();
+    er_store::root::with_process_test_storage_root(&fixture.storage, || {
+        let (setups, _moved) = setups();
+        let host = watched(&setups);
+        let root = root(&fixture);
+        setups.check(&root);
+        let never = checked(&setups, &root);
+        let status = |view: &wire::RepoSetup| -> Vec<(String, wire::RepoSetupInstructionStatus)> {
+            view.instructions
+                .iter()
+                .map(|file| (file.path.clone(), file.status))
+                .collect()
+        };
+        use wire::RepoSetupInstructionStatus as S;
+        assert_eq!(
+            status(&never),
+            [
+                ("CLAUDE.md".to_string(), S::Added),
+                ("docs/adr/0001-why.md".to_string(), S::Added),
+            ]
+        );
+        let agent = Arc::new(Agent::new(two_rules("")));
+        setups
+            .start_with(&root, &shown(&setups, &root), &host, &hooks(), agent)
+            .unwrap();
+        until(&setups, &root, |view| {
+            view.status == wire::RepoSetupStatus::Done && view.summary.is_some()
+        });
+        git(&fixture.repo, &["checkout", "-q", "--", "CLAUDE.md"]);
+        write(&fixture.repo, "CLAUDE.md", "new committed rules");
+        write(&fixture.repo, "AGENTS.md", "agent rules");
+        git(&fixture.repo, &["rm", "-q", "docs/adr/0001-why.md"]);
+        git(&fixture.repo, &["add", "-A"]);
+        git(&fixture.repo, &["commit", "-q", "-m", "rules"]);
+
+        let (fresh, _) = self::setups();
+        fresh.check(&root);
+        let stale = checked(&fresh, &root);
+
+        assert_eq!(
+            status(&stale),
+            [
+                ("AGENTS.md".to_string(), S::Added),
+                ("CLAUDE.md".to_string(), S::Changed),
+                ("docs/adr/0001-why.md".to_string(), S::Removed),
+            ]
+        );
+        assert!(
+            stale.last_run.is_some(),
+            "a later check still shows the run"
+        );
+    });
+}
+
+fn set_up_then_change_rules(fixture: &Fixture, root: &str) {
+    let (setups, _moved) = setups();
+    let host = watched(&setups);
+    setups.check(root);
+    checked(&setups, root);
+    let agent = Arc::new(Agent::new(two_rules("")));
+    setups
+        .start_with(root, &shown(&setups, root), &host, &hooks(), agent)
+        .unwrap();
+    until(&setups, root, |view| {
+        view.status == wire::RepoSetupStatus::Done && view.summary.is_some()
+    });
+    git(&fixture.repo, &["checkout", "-q", "--", "CLAUDE.md"]);
+    write(&fixture.repo, "CLAUDE.md", "new committed rules");
+    git(&fixture.repo, &["commit", "-q", "-am", "rules"]);
+}
+
+fn setup_suggestions() -> Vec<ActivityEntry> {
+    crate::activity::tests::entries(&er_store::layout::store(), OWNER, REPO)
+        .into_iter()
+        .filter(|entry| entry.change.kind == crate::knowledge::suggest::SETUP_OFFERED)
+        .collect()
+}
+
+#[test]
+fn a_changed_instruction_file_is_suggested_once_from_the_watcher() {
+    let fixture = fixture();
+    er_store::root::with_process_test_storage_root(&fixture.storage, || {
+        let root = root(&fixture);
+        set_up_then_change_rules(&fixture, &root);
+
+        let (fresh, _) = self::setups();
+        fresh.check(&root);
+        assert!(checked(&fresh, &root).offer);
+        fresh.recheck(&root);
+        checked(&fresh, &root);
+
+        let suggested = setup_suggestions();
+        assert_eq!(suggested.len(), 1, "{suggested:#?}");
+        assert_eq!(suggested[0].area, ActivityArea::Setup);
+        assert_eq!(suggested[0].change.subjects, ["CLAUDE.md"]);
+        assert!(matches!(
+            &suggested[0].trigger,
+            ActivityTrigger::Watcher { reason }
+                if reason == crate::knowledge::suggest::INSTRUCTION_FILES
+        ));
+    });
+}
+
+#[test]
+fn with_the_instruction_file_toggle_off_a_change_is_not_offered_or_suggested() {
+    let fixture = fixture();
+    er_store::root::with_process_test_storage_root(&fixture.storage, || {
+        let root = root(&fixture);
+        set_up_then_change_rules(&fixture, &root);
+
+        let (fresh, _) = self::setups();
+        let fresh = fresh.with_suggest(|| RepoSetupConfig {
+            suggest_on_instruction_files: false,
+            ..RepoSetupConfig::default()
+        });
+        fresh.check(&root);
+        let view = checked(&fresh, &root);
+
+        assert_eq!(view.status, wire::RepoSetupStatus::Stale, "{view:#?}");
+        assert!(!view.offer);
+        assert!(!fresh.offers(&root));
+        assert!(setup_suggestions().is_empty());
+    });
+}
+
+#[test]
+fn with_every_toggle_off_a_repo_never_set_up_is_still_offered() {
+    let fixture = fixture();
+    er_store::root::with_process_test_storage_root(&fixture.storage, || {
+        let root = root(&fixture);
+        let (setups, _moved) = setups();
+        let setups = setups.with_suggest(|| RepoSetupConfig {
+            suggest_on_instruction_files: false,
+            suggest_on_out_of_date_docs: false,
+            suggest_on_flagged_docs: false,
+        });
+        setups.check(&root);
+        let view = checked(&setups, &root);
+        assert_eq!(view.status, wire::RepoSetupStatus::NeverSetUp);
+        assert!(view.offer);
+    });
+}
+
+fn settings(pct: u32, out_of_date_docs: bool) -> Option<wire::RepoSetupSettings> {
+    Some(wire::RepoSetupSettings {
+        stale_threshold_pct: pct,
+        suggest_on_instruction_files: true,
+        suggest_on_out_of_date_docs: out_of_date_docs,
+        suggest_on_flagged_docs: true,
+    })
+}
+
+#[test]
+fn a_settings_change_reaches_the_view_without_a_recheck() {
+    let fixture = fixture();
+    er_store::root::with_process_test_storage_root(&fixture.storage, || {
+        let root = root(&fixture);
+        let toggles = Arc::new(Mutex::new(RepoSetupConfig::default()));
+        let read = Arc::clone(&toggles);
+        let (setups, _moved) = setups();
+        let setups = setups.with_suggest(move || *read.lock().unwrap());
+        setups.check(&root);
+        let view = checked(&setups, &root);
+        assert_eq!(view.settings, settings(30, true), "{view:#?}");
+
+        let before = setups.revision();
+        *toggles.lock().unwrap() = RepoSetupConfig {
+            suggest_on_out_of_date_docs: false,
+            ..RepoSetupConfig::default()
+        };
+        let store = er_store::layout::store();
+        crate::knowledge::KnowledgeRepo::new(&store, OWNER, REPO)
+            .set_threshold(crate::activity::user("setup_settings_test"), 45)
+            .unwrap();
+        setups.settings_moved();
+
+        let view = setups.view(&root);
+        assert_eq!(view.status, wire::RepoSetupStatus::NeverSetUp);
+        assert_eq!(view.settings, settings(45, false));
+        assert!(setups.revision() > before);
     });
 }

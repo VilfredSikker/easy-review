@@ -906,7 +906,7 @@ fn other_bucket(
 
 mod open_findings;
 pub use open_findings::open_findings;
-pub(crate) use open_findings::open_must_fix;
+pub(crate) use open_findings::{open_must_fix, open_rows};
 
 #[cfg(test)]
 mod tests;

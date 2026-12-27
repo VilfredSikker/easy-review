@@ -79,6 +79,22 @@ pub fn scoped(run: &RunTab<'_>, ask: ScopedAsk) -> Result<(), ErError> {
     } else {
         Default::default()
     };
+    let sections = {
+        let id = content.tab.identity();
+        let paths = if scope_paths.is_empty() {
+            crate::knowledge_prompt::diff_paths(&full)
+        } else {
+            scope_paths.clone()
+        };
+        crate::knowledge_prompt::review_context_for_paths(
+            &*run.hooks.ports.git,
+            id.repo_root,
+            id.remote_repo,
+            &paths,
+        )
+    };
+    let target = target(content, er_dir, scope);
+    let pr = target.pr_number;
     let (started, skipped) = spawn_scoped_reviewers(
         &mut |reviewer, target, prompt, stamp| {
             let scoped = ScopedLaunch {
@@ -88,14 +104,17 @@ pub fn scoped(run: &RunTab<'_>, ask: ScopedAsk) -> Result<(), ErError> {
             // The run's own message below is its one notice.
             spawn_reviewer(run.host, run.hooks, reviewer, target, prompt, scoped, true)
         },
-        target(content, er_dir, scope),
+        target,
         &reviewers,
         focus_prompt.as_deref(),
         &diff_hash,
         &stamps,
-        super::memory(&run.hooks.ports, content).as_deref(),
+        sections.sections(),
     )
     .map_err(refused)?;
+    if !started.is_empty() {
+        sections.record_reads(pr, "scoped");
+    }
     if started.is_empty() && !skipped.is_empty() {
         return Err(refused(format!(
             "All selected reviewers already running: {}",
@@ -166,7 +185,7 @@ fn spawn_scoped_reviewers(
     focus_prompt: Option<&str>,
     diff_hash: &str,
     stamps: &std::collections::HashMap<String, er_core::scoped::ScopedRunStamp>,
-    memory: Option<&str>,
+    sections: er_agent::prompts::RepoSections<'_>,
 ) -> Result<(Vec<String>, Vec<String>), String> {
     use er_agent::prompts;
     use er_core::experts::ReviewerKind;
@@ -189,48 +208,41 @@ fn spawn_scoped_reviewers(
 
         let spawn_result = match &parsed {
             ReviewerKind::Triage => {
-                let prompt = prompts::with_memory_section(
-                    prompts::build_triage_review_prompt_prepared_diff(scope, er_dir, diff_hash),
-                    memory,
-                );
+                let prompt = sections.apply(prompts::build_triage_review_prompt_prepared_diff(
+                    scope, er_dir, diff_hash,
+                ));
                 spawn(&parsed, target.clone(), prompt, None)
             }
             ReviewerKind::General => {
                 let overlay = er_store::kinds::scoped_stamp::scoped_overlay_path("review");
-                let prompt = prompts::with_memory_section(
-                    prompts::append_file_scope_if_present(
-                        prompts::build_review_prompt_prepared_diff(
-                            scope,
-                            er_dir,
-                            &target.base_branch,
-                            &target.branch_label,
-                            diff_hash,
-                            overlay.as_deref(),
-                        ),
+                let prompt = sections.apply(prompts::append_file_scope_if_present(
+                    prompts::build_review_prompt_prepared_diff(
+                        scope,
                         er_dir,
+                        &target.base_branch,
+                        &target.branch_label,
+                        diff_hash,
                         overlay.as_deref(),
                     ),
-                    memory,
-                );
+                    er_dir,
+                    overlay.as_deref(),
+                ));
                 spawn(&parsed, target.clone(), prompt, stamp)
             }
             ReviewerKind::Expert(id) => {
                 let overlay =
                     er_store::kinds::scoped_stamp::scoped_overlay_path(&format!("expert-{id}"));
-                let prompt = prompts::with_memory_section(
-                    prompts::append_file_scope_if_present(
-                        prompts::build_expert_review_prompt_prepared_diff(
-                            scope,
-                            er_dir,
-                            id,
-                            diff_hash,
-                            overlay.as_deref(),
-                        ),
+                let prompt = sections.apply(prompts::append_file_scope_if_present(
+                    prompts::build_expert_review_prompt_prepared_diff(
+                        scope,
                         er_dir,
+                        id,
+                        diff_hash,
                         overlay.as_deref(),
                     ),
-                    memory,
-                );
+                    er_dir,
+                    overlay.as_deref(),
+                ));
                 spawn(&parsed, target.clone(), prompt, stamp)
             }
             ReviewerKind::Professor => {

@@ -14,7 +14,7 @@ import { inboxResource } from "$lib/stores/inboxResource.svelte";
 import { openPrUrlModal } from "$lib/stores/prUrlModal.svelte";
 import type { Navigator } from "$lib/nav/navigator";
 import type { ReviewPageName } from "$lib/nav/routes";
-import { openInbox, openSettings, showPage, shownReviewPage } from "$lib/nav/entryPoints";
+import { openInbox, openRepoHome, openSettings, showPage, shownReviewPage } from "$lib/nav/entryPoints";
 import { terminal } from "$lib/stores/terminal.svelte";
 import { copyToClipboard } from "$lib/clipboard";
 import { githubCallLogOn, githubUsageReport, toggleGithubCallLog } from "$lib/githubUsage";
@@ -71,6 +71,34 @@ function openExportReviewView(nav: Navigator) {
 function openLogView(nav: Navigator) {
   void showPage(nav, "log");
   if (browser.layout === "fullscreen") void browser.setLayout("hidden");
+}
+
+function showRepoHome(nav: Navigator, projectId: string) {
+  app.showEmptyState = false;
+  void openRepoHome(nav, projectId);
+  if (browser.layout === "fullscreen") void browser.setLayout("hidden");
+}
+
+function repoHomeItems(snapshot: PageView | null, r: PaletteRunners): CommandItem[] {
+  const projects = sidebarProjects(snapshot);
+  if (projects.length === 0) return [];
+  const run = (id: string) => () => r.dismissLocal(() => showRepoHome(r.nav, id));
+  const item: CommandItem = { id: "open-repo-home", label: "Repo home", group: "Navigate", run: () => {} };
+  if (projects.length === 1) return [{ ...item, description: projects[0].name, run: run(projects[0].id) }];
+  return [
+    {
+      ...item,
+      description: "choose a project",
+      submenuItems: [...projects]
+        .sort((a, b) => Number(b.is_active) - Number(a.is_active))
+        .map((project) => ({
+          id: `repo-home-${project.id}`,
+          label: project.name,
+          group: "Navigate" as const,
+          run: run(project.id),
+        })),
+    },
+  ];
 }
 
 function exportItems(r: PaletteRunners): CommandItem[] {
@@ -268,6 +296,7 @@ export function navigateMenu(snapshot: PageView | null, r: PaletteRunners): Comm
       group: "Navigate",
       run: () => r.dismissLocal(() => openLogView(r.nav)),
     },
+    ...repoHomeItems(snapshot, r),
     {
       id: "refresh",
       label: "Refresh diff",

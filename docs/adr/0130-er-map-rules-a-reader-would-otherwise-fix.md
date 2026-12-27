@@ -47,10 +47,18 @@ The er Map extractor and page scripts in `tools/er-arch-map` carried their reaso
 ## Extractor: parts and draft model
 
 - The most specific matching pattern wins (an exact path over a glob, a longer fixed prefix over a shorter one), so a part listed after a broader one still gets its files; model order breaks ties.
+- `er_core::routes` applies the same rule to knowledge and part routes, so the two cannot disagree. `[` and `]` are ordinary characters there too, because SvelteKit and Next.js name folders with them, and a route that names a folder covers the files in it.
 - The draft lists the deepest paths first, because the first part that matches a file takes it: `pkgs/a/**` must come before `pkgs/**`.
 - A SvelteKit route group keeps its parentheses apart from a same-named folder: `src/routes/(auth)` becomes `src·routes·auth-group`.
 - A unit is a part whose root folder ships on its own (its own manifest or Dockerfile), so folding it into another part is not a code move.
 - Type-only references (`import type`, `{ type X }`) are counted per edge as `typeRefs`.
+
+## Extractor: reads a commit
+
+- `--rev <commit>` lists the commit's tree and reads every file from its blob, never from the working tree. A map that names a commit then describes that commit: local edits and untracked files cannot leak into it, and a run on a repo cloned for review cannot be steered by anything in its checkout. A caller that caches maps by commit relies on this.
+- A committed symlink is skipped, as in the working tree: its blob is a path, and following it would read outside the commit.
+- Every blob the scan reads is read in one batch before the scan: the code files and the text files the rules look in. A git process per file costs more than the scan on a repo with hundreds of config, style and doc files, so a rule that starts reading a new kind of file adds it to that batch.
+- A `--rev` that starts with `-` is refused before git sees it, so it cannot be read as an option.
 
 ## er Map page
 
@@ -66,3 +74,12 @@ The er Map extractor and page scripts in `tools/er-arch-map` carried their reaso
 
 - `data.js` holds the built-in snapshots and is not committed, so the page tests serve an empty one.
 - Tests that run the extractor build a small git repo in a temp folder; a worktree has no `node_modules`, so Playwright is also looked up in the main checkout.
+
+## Findings computed by the app
+
+The app does not embed the er Map page (it breaks the desktop's content security policy), so `er_core::arch` reads an er-arch/1 file and computes the findings it shows: layering, central parts, port bypasses and unreferenced folders. It reads the whole system level only, where a group counts as one part, and production references only, as the page does by default.
+
+- The page is the reference. A test compares the findings with labels the page produced for the same file, and the fixtures pin the extractor version they were made with. `crates/er-core/src/arch/fixtures/make.mjs` remakes both after a change to the extractor or the page.
+- A port bypass is reported for git, the disk and outside services only. The page also marks a skipped port for the network and other programs.
+- Rules a person saved in the page live in that browser, so the app cannot apply them. Only the exceptions in `architecture.json` count.
+- Exception path globs are matched as the page matches them, not as `er_core::routes` matches a route: a route that names a folder covers its files, and an exception path does not.

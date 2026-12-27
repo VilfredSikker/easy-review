@@ -6,9 +6,11 @@
 //! what the owner last published and never waits on an actor's queue
 //! (ADR 0067). Every module here takes `DesktopState`.
 
+pub mod activity;
 pub mod ai_asks;
 pub mod annotation_writes;
 pub mod annotations;
+pub mod arch;
 pub mod arena;
 pub mod browser_annotation_writes;
 pub mod browser_annotations;
@@ -22,13 +24,17 @@ pub mod github_writes;
 mod host;
 pub mod hunks;
 pub mod jobs;
+pub mod knowledge;
 pub mod log;
+pub mod memory;
 pub mod notice;
 pub mod pending_reviews;
 pub mod pr;
 pub mod pr_open_freshness;
 pub mod preview;
 pub mod relay;
+pub mod repo_findings;
+pub mod repo_head;
 pub mod reviewed;
 pub mod routed;
 pub mod runs;

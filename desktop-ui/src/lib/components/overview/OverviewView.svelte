@@ -18,8 +18,8 @@
   import OverviewFindings from "./OverviewFindings.svelte";
   import OverviewTour from "./OverviewTour.svelte";
   import OverviewActivity from "./OverviewActivity.svelte";
-  import OverviewAnalytics from "./OverviewAnalytics.svelte";
-  import OverviewMemory from "./OverviewMemory.svelte";
+  import OverviewRepoLink from "./OverviewRepoLink.svelte";
+  import type { RepoLinks } from "./repoLinks";
   import EmptyBucket from "./EmptyBucket.svelte";
   import OverviewAside from "./OverviewAside.svelte";
   import OverviewSection from "./OverviewSection.svelte";
@@ -30,10 +30,11 @@
   interface Props {
     snapshot?: PageView | null;
     scroll?: Attachment<HTMLElement>;
+    repoLinks?: RepoLinks | null;
     onpillar?: (id: string) => void;
   }
 
-  const { snapshot: snapshotOverride, scroll, onpillar }: Props = $props();
+  const { snapshot: snapshotOverride, scroll, repoLinks = null, onpillar }: Props = $props();
   const snap = $derived(snapshotOverride !== undefined ? snapshotOverride : pageView.current);
 
   const header = $derived(overviewHeader(snap));
@@ -172,9 +173,12 @@
         </OverviewSection>
       {/if}
 
-      <OverviewAnalytics />
-
-      <OverviewMemory />
+      {#if repoLinks}
+        <div class="mt-8 grid justify-items-start gap-2">
+          <OverviewRepoLink name="analytics" href={repoLinks.analytics} text="Review analytics are in Repo Home" />
+          <OverviewRepoLink name="memory" href={repoLinks.memory} text="Memory is in Repo Home" />
+        </div>
+      {/if}
 
       <!-- The active tab's agent commands and log, which the old Triage tab
            carried. Outside the bucket gate: a run in flight belongs to the

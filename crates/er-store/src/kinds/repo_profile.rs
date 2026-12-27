@@ -1,7 +1,9 @@
 use er_core::repo_profile::RepoProfile;
 use er_core::slug::{repo_name, repo_storage_slug};
 
-use crate::{ArtifactKey, ArtifactStore, Loaded, Scope, Slug, Unreadable, DEFAULT_LOCK_TIMEOUT};
+use crate::{
+    ArtifactKey, ArtifactStore, Loaded, Scope, ScopeGuard, Slug, Unreadable, DEFAULT_LOCK_TIMEOUT,
+};
 
 fn profile_key(owner: &str, repo: &str) -> anyhow::Result<ArtifactKey<RepoProfile>> {
     let slug = Slug::new(&repo_storage_slug(owner, repo))?;
@@ -56,10 +58,21 @@ pub fn store_repo_profile(
     owner: &str,
     repo: &str,
     store: &ArtifactStore,
-    mut profile: RepoProfile,
+    profile: RepoProfile,
 ) -> anyhow::Result<bool> {
     let key = profile_key(owner, repo)?;
     let guard = store.lock_scope(key.scope(), DEFAULT_LOCK_TIMEOUT)?;
+    store_repo_profile_locked(store, &guard, owner, repo, profile)
+}
+
+pub(crate) fn store_repo_profile_locked(
+    store: &ArtifactStore,
+    guard: &ScopeGuard,
+    owner: &str,
+    repo: &str,
+    mut profile: RepoProfile,
+) -> anyhow::Result<bool> {
+    let key = profile_key(owner, repo)?;
     profile.repo = repo_name(owner, repo);
     if let Loaded::Found(stored) = store.read(&key)? {
         if !repo_matches(owner, repo, &stored.value.repo) {
@@ -74,8 +87,26 @@ pub fn store_repo_profile(
             return Ok(false);
         }
     }
-    store.write_durable_locked(&guard, &key, &profile)?;
+    store.write_durable_locked(guard, &key, &profile)?;
     Ok(true)
+}
+
+pub(crate) fn restore_repo_profile_locked(
+    store: &ArtifactStore,
+    guard: &ScopeGuard,
+    owner: &str,
+    repo: &str,
+    profile: Option<RepoProfile>,
+) -> anyhow::Result<()> {
+    let key = profile_key(owner, repo)?;
+    match profile {
+        Some(mut profile) => {
+            profile.repo = repo_name(owner, repo);
+            store.write_durable_locked(guard, &key, &profile)?;
+        }
+        None => store.delete_locked(guard, &key)?,
+    }
+    Ok(())
 }
 
 #[cfg(test)]

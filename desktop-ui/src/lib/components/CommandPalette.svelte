@@ -30,7 +30,16 @@
   import { resolveContextTitle } from "$lib/contextIdentity";
   import { baseName } from "$lib/shortFileName";
   import { setupRowDescription } from "$lib/repoSetup";
-  import { openRepoSetup, repoSetupResource } from "$lib/stores/repoSetupResource.svelte";
+  import { activeRepoSetup } from "$lib/stores/activeRepoSetup";
+  import { getRepoSetupPanel } from "$lib/repoSetupPanel.svelte";
+
+  const repoSetupPanel = getRepoSetupPanel();
+  const repoSetup = activeRepoSetup();
+
+  function openRepoSetup() {
+    repoSetupPanel.open = true;
+    void repoSetup.recheck();
+  }
 
   const diffLists = getDiffLists();
   const nav = getNavigator();
@@ -216,7 +225,7 @@
       {
         id: "ai-repo-setup",
         label: "Repo setup",
-        description: setupRowDescription(repoSetupResource.setup),
+        description: setupRowDescription(repoSetup.setup),
         group: "AI" as const,
         kbd: "u",
         run: () => { dismissLocal(openRepoSetup); },

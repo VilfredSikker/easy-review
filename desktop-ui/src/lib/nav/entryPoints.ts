@@ -12,7 +12,7 @@ export function showPage(nav: Navigator, to: TabPage): Promise<void> {
     const next = { to, tab: route.tab };
     return replacesEntry(route, next) ? Promise.resolve() : nav.go(next);
   }
-  if (route?.to !== "settings" && route?.to !== "inbox") return Promise.resolve();
+  if (route?.to !== "settings" && route?.to !== "inbox" && route?.to !== "repo") return Promise.resolve();
   const row = nav.activeTab();
   return row ? nav.go({ to, tab: row.key }) : Promise.resolve();
 }
@@ -33,4 +33,16 @@ export function openInbox(nav: Navigator): Promise<void> {
 
 export function toggleInbox(nav: Navigator): Promise<void> {
   return nav.current?.to === "inbox" ? nav.leave() : nav.go({ to: "inbox" });
+}
+
+export function shownRepoProject(route: AppRoute | null): string | null {
+  return route?.to === "repo" ? route.project : null;
+}
+
+export function openRepoHome(nav: Navigator, project: string): Promise<void> {
+  return shownRepoProject(nav.current) === project ? Promise.resolve() : nav.go({ to: "repo", project });
+}
+
+export function leaveRepoHome(nav: Navigator): Promise<void> {
+  return shownRepoProject(nav.current) === null ? Promise.resolve() : nav.leave();
 }

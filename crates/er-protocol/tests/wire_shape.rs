@@ -673,20 +673,45 @@ fn the_diff_resource_is_keyed_by_its_tab() -> serde_json::Result<()> {
 #[test]
 fn the_analytics_resource_is_keyed_by_its_remote() -> serde_json::Result<()> {
     use er_protocol::{
-        CategoryDismissals, FindingDecisions, FlowReviewCount, RepoAnalytics, TimeToDecide,
+        AnalyticsFlow, CategoryDismissals, DepthReviewCount, Disposition, FindingDecisions,
+        FlowReviewCount, KindStats, MemoryHelping, PartFindings, RepoAnalytics, TimeToDecide,
     };
     assert_wire(
         &ResourceKey::Analytics {
             remote: "acme/er".into(),
+            window_days: None,
         },
         r#"{"kind":"analytics","remote":"acme/er"}"#,
     )?;
     assert_wire(
+        &ResourceKey::Analytics {
+            remote: "acme/er".into(),
+            window_days: Some(30),
+        },
+        r#"{"kind":"analytics","remote":"acme/er","window_days":30}"#,
+    )?;
+    assert_wire(
         &Resource::Analytics(RepoAnalytics {
             reviews_by_flow: vec![FlowReviewCount {
-                depth: er_protocol::ReviewDepth::Standard,
-                kind: er_protocol::ReviewRoundKind::ChangesOnly,
+                flow: AnalyticsFlow::Default,
                 reviews: 2,
+                findings: 3,
+                kept: 1,
+                dismissed: 1,
+                median_ms: Some(10),
+                wall_ms: None,
+            }],
+            reviews_by_depth: vec![DepthReviewCount {
+                depth: er_protocol::ReviewDepth::Standard,
+                reviews: 2,
+            }],
+            by_kind: vec![KindStats {
+                category: "security".into(),
+                raised: 3,
+                kept: 1,
+                dismissed: 1,
+                top_reason: None,
+                top_dismissal: Some(Disposition::DoesNotMatter),
             }],
             findings: FindingDecisions {
                 kept: 1,
@@ -706,8 +731,23 @@ fn the_analytics_resource_is_keyed_by_its_remote() -> serde_json::Result<()> {
                 decided: 3,
             }],
             unreadable_buckets: 1,
+            memory_helping: MemoryHelping {
+                proposals_kept: 2,
+                proposals_rejected: 1,
+                reviews_recorded: 4,
+                reviews_with_memory: 3,
+                reviews_with_out_of_date_doc: 1,
+            },
+            by_part: vec![PartFindings {
+                part: "ledger-store".into(),
+                label: "Ledger store".into(),
+                prs: 2,
+                findings: 5,
+                kept: 3,
+                dismissed: 1,
+            }],
         }),
-        r#"{"kind":"analytics","reviews_by_flow":[{"depth":"standard","kind":"changes_only","reviews":2}],"findings":{"kept":1,"dismissed_wrong":2,"dismissed_intentional":3,"dismissed_does_not_matter":4},"time_to_decide":{"timed":5,"not_timed":6,"median_ms":1000,"p90_ms":null},"dismissed_by_category":[{"category":"security","dismissed":2,"decided":3}],"unreadable_buckets":1}"#,
+        r#"{"kind":"analytics","reviews_by_flow":[{"flow":"default","reviews":2,"findings":3,"kept":1,"dismissed":1,"median_ms":10,"wall_ms":null}],"reviews_by_depth":[{"depth":"standard","reviews":2}],"by_kind":[{"category":"security","raised":3,"kept":1,"dismissed":1,"top_reason":null,"top_dismissal":"does_not_matter"}],"findings":{"kept":1,"dismissed_wrong":2,"dismissed_intentional":3,"dismissed_does_not_matter":4},"time_to_decide":{"timed":5,"not_timed":6,"median_ms":1000,"p90_ms":null},"dismissed_by_category":[{"category":"security","dismissed":2,"decided":3}],"unreadable_buckets":1,"memory_helping":{"proposals_kept":2,"proposals_rejected":1,"reviews_recorded":4,"reviews_with_memory":3,"reviews_with_out_of_date_doc":1},"by_part":[{"part":"ledger-store","label":"Ledger store","prs":2,"findings":5,"kept":3,"dismissed":1}]}"#,
     )
 }
 
@@ -758,15 +798,37 @@ fn the_repo_setup_resource_and_commands_are_keyed_by_the_root() -> serde_json::R
         ..er_protocol::RepoSetup::default()
     };
     assert_wire(
-        &Resource::RepoSetup(Box::new(setup)),
-        r#"{"kind":"repo_setup","root":"/r","status":"never_set_up","reason":null,"detail":null,"offer":true,"plan":{"repo":"acme/er","defaultBranch":"main","commit":"0123456789ab","agentCalls":2,"instructionFiles":["CLAUDE.md"],"leftOut":[],"added":[],"changed":[],"removed":[],"unchanged":false},"taskId":null,"summary":null}"#,
+        &Resource::RepoSetup(Box::new(setup.clone())),
+        r#"{"kind":"repo_setup","root":"/r","status":"never_set_up","reason":null,"detail":null,"offer":true,"plan":{"repo":"acme/er","defaultBranch":"main","commit":"0123456789ab","agentCalls":2,"instructionFiles":["CLAUDE.md"],"leftOut":[],"added":[],"changed":[],"removed":[],"unchanged":false},"taskId":null,"summary":null,"lastRun":null,"instructions":[],"settings":null}"#,
     )?;
+    let configured = er_protocol::RepoSetup {
+        settings: Some(er_protocol::RepoSetupSettings {
+            stale_threshold_pct: 45,
+            suggest_on_instruction_files: true,
+            suggest_on_out_of_date_docs: false,
+            suggest_on_flagged_docs: true,
+        }),
+        ..setup
+    };
+    let wire = serde_json::to_value(Resource::RepoSetup(Box::new(configured)))?;
+    assert_eq!(
+        wire["settings"],
+        serde_json::json!({
+            "staleThresholdPct": 45,
+            "suggestOnInstructionFiles": true,
+            "suggestOnOutOfDateDocs": false,
+            "suggestOnFlaggedDocs": true,
+        })
+    );
     Ok(())
 }
 
 #[test]
 fn the_memory_resource_is_keyed_by_its_remote() -> serde_json::Result<()> {
-    use er_protocol::{Memory, MemoryRow, MemorySource};
+    use er_protocol::{
+        Disposition, Memory, MemoryCounts, MemoryEvidenceItem, MemoryKind, MemoryProposedBy,
+        MemoryRow, MemorySource, MemoryStatus,
+    };
     assert_wire(
         &ResourceKey::Memory {
             remote: "acme/er".into(),
@@ -785,14 +847,39 @@ fn the_memory_resource_is_keyed_by_its_remote() -> serde_json::Result<()> {
                 sent: false,
                 updated_at: "2026-12-19T10:00:00Z".into(),
                 evidence: 3,
+                status: MemoryStatus::Rejected,
+                evidence_detail: Some(vec![MemoryEvidenceItem {
+                    pr: Some(412),
+                    repeat_key: "src/ledger.rs::lock".into(),
+                    disposition: Disposition::DoesNotMatter,
+                    recorded_at: "2026-12-18T10:00:00Z".into(),
+                }]),
+                proposed_by: Some(MemoryProposedBy {
+                    flow: "deep".into(),
+                    pr: Some(421),
+                }),
+                from_contributor: Some(true),
+                used_30d: Some(9),
+                last_used: Some("2026-12-19T09:00:00Z".into()),
+                scope: Some("src/ledger/**".into()),
+                kind: Some(MemoryKind::Skip),
             }],
             not_sent: 1,
+            counts: MemoryCounts {
+                rejected: 1,
+                ..MemoryCounts::default()
+            },
+            waiting_from_pr: 0,
         }),
-        r#"{"kind":"memory","repo":"acme/er","entries":[{"id":"m-1","text":"Prefer early returns","source":"learned","enabled":false,"edited":true,"sent":false,"updatedAt":"2026-12-19T10:00:00Z","evidence":3}],"notSent":1}"#,
+        r#"{"kind":"memory","repo":"acme/er","entries":[{"id":"m-1","text":"Prefer early returns","source":"learned","enabled":false,"edited":true,"sent":false,"updatedAt":"2026-12-19T10:00:00Z","evidence":3,"status":"rejected","evidenceDetail":[{"pr":412,"repeatKey":"src/ledger.rs::lock","disposition":"does_not_matter","recordedAt":"2026-12-18T10:00:00Z"}],"proposedBy":{"flow":"deep","pr":421},"fromContributor":true,"used30d":9,"lastUsed":"2026-12-19T09:00:00Z","scope":"src/ledger/**","kind":"skip"}],"notSent":1,"counts":{"waiting":0,"kept":0,"disabled":0,"rejected":1},"waitingFromPr":0}"#,
     )?;
     let cfg = Config::new();
     assert!(Memory::decl(&cfg).contains("notSent: number"));
+    assert!(Memory::decl(&cfg).contains("waitingFromPr: number"));
+    assert!(MemoryCounts::decl(&cfg).contains("rejected: number"));
     assert!(MemoryRow::decl(&cfg).contains("evidence: number"));
+    assert!(MemoryRow::decl(&cfg).contains("used30d: number | null"));
+    assert!(MemoryRow::decl(&cfg).contains("kind: MemoryKind | null"));
     Ok(())
 }
 
@@ -842,4 +929,172 @@ fn a_browser_view_without_the_isolation_flag_reads_as_not_isolated() {
         r#"{"url":"http://localhost:5173","layout":"split","split_ratio":0.5,"annotate_mode":false,"show_tooltips":true,"nav":{"generation":0,"navigation":0,"document":0,"requested_url":null,"committed_url":null,"title":null,"loading":false,"can_go_back":false,"can_go_forward":false,"failure":null,"opened_externally":null,"popups_opened":0}}"#,
     );
     assert!(view.is_ok_and(|view| !view.annotation_input_isolated));
+}
+
+#[test]
+fn the_repo_home_keys_are_keyed_by_remote_and_root() -> serde_json::Result<()> {
+    assert_wire(
+        &ResourceKey::Knowledge {
+            remote: "northwind/ledger".into(),
+            root: "/r".into(),
+        },
+        r#"{"kind":"knowledge","remote":"northwind/ledger","root":"/r"}"#,
+    )?;
+    assert_wire(
+        &ResourceKey::Activity {
+            remote: "northwind/ledger".into(),
+        },
+        r#"{"kind":"activity","remote":"northwind/ledger"}"#,
+    )?;
+    assert_wire(
+        &ResourceKey::ArchMap {
+            remote: "northwind/ledger".into(),
+            root: "/r".into(),
+        },
+        r#"{"kind":"arch_map","remote":"northwind/ledger","root":"/r"}"#,
+    )?;
+    assert_wire(
+        &ResourceKey::ArchOverlay {
+            remote: "northwind/ledger".into(),
+            root: "/r".into(),
+            pr: 12,
+        },
+        r#"{"kind":"arch_overlay","remote":"northwind/ledger","root":"/r","pr":12}"#,
+    )?;
+    assert_wire(
+        &ResourceKey::RepoFindings {
+            remote: "northwind/ledger".into(),
+        },
+        r#"{"kind":"repo_findings","remote":"northwind/ledger"}"#,
+    )?;
+    assert_wire(
+        &ResourceKey::RepoHead { root: "/r".into() },
+        r#"{"kind":"repo_head","root":"/r"}"#,
+    )
+}
+
+#[test]
+fn the_empty_repo_home_resources_are_tagged_by_their_key() -> serde_json::Result<()> {
+    use er_protocol::{Activity, ArchMap, ArchOverlay, Knowledge, RepoFindings, RepoHead};
+    assert_wire(
+        &Resource::Knowledge(Box::<Knowledge>::default()),
+        r#"{"kind":"knowledge","repo":"","docs":[],"pending":[],"staleThresholdPct":0,"head":null,"damaged":false}"#,
+    )?;
+    assert_wire(
+        &Resource::Activity(Box::<Activity>::default()),
+        r#"{"kind":"activity","repo":"","entries":[],"byArea":[],"byTrigger":[],"damaged":false,"hasOlder":false}"#,
+    )?;
+    assert_wire(
+        &Resource::ArchMap(Box::<ArchMap>::default()),
+        r#"{"kind":"arch_map","repo":"","root":"","commit":null,"runtime":"unknown","extracting":false,"error":null,"parts":[],"edges":[],"findings":[],"prs":[],"release":null,"compare":null}"#,
+    )?;
+    assert_wire(
+        &Resource::ArchOverlay(Box::<ArchOverlay>::default()),
+        r#"{"kind":"arch_overlay","repo":"","root":"","pr":0,"available":false,"unavailableReason":null,"extracting":false,"error":null,"head":null,"mergeBase":null,"touched":[],"importing":[],"newEdges":[],"newBypasses":[]}"#,
+    )?;
+    assert_wire(
+        &Resource::RepoFindings(RepoFindings::default()),
+        r#"{"kind":"repo_findings","repo":"","findings":[]}"#,
+    )?;
+    assert_wire(
+        &Resource::RepoHead(RepoHead::default()),
+        r#"{"kind":"repo_head","root":"","branch":null,"sha":null}"#,
+    )
+}
+
+#[test]
+fn a_knowledge_row_carries_its_freshness_and_last_flag_camel_cased() -> serde_json::Result<()> {
+    use er_protocol::{
+        Freshness, KnowledgeChangedFile, KnowledgeEdit, KnowledgeFlag, KnowledgeRow,
+        KnowledgeSource,
+    };
+    assert_wire(
+        &KnowledgeRow {
+            id: "storage-layer".into(),
+            title: "Storage layer".into(),
+            body: "ledger-store owns every write.".into(),
+            routes: vec!["crates/ledger-store/**".into()],
+            part: Some("ledger-store".into()),
+            commit: Some("9c1e0d2".into()),
+            checked_at: None,
+            source: KnowledgeSource::Setup,
+            edited: false,
+            follows_part: true,
+            freshness: Freshness::OutOfDate,
+            changed_pct: 41,
+            approximate: false,
+            unknown_reason: None,
+            new_files: vec!["migrations/0004.sql".into()],
+            most_changed: vec![KnowledgeChangedFile {
+                path: "entries.rs".into(),
+                lines: 80,
+            }],
+            last_flag: Some(KnowledgeFlag {
+                pending_id: "p-1".into(),
+                reason: "The Tables section names ledger_entries_v1".into(),
+                pr: Some(419),
+                run: None,
+                created_at: "2026-12-20T10:00:00Z".into(),
+            }),
+        },
+        r#"{"id":"storage-layer","title":"Storage layer","body":"ledger-store owns every write.","routes":["crates/ledger-store/**"],"part":"ledger-store","commit":"9c1e0d2","checkedAt":null,"source":"setup","edited":false,"followsPart":true,"freshness":"out_of_date","changedPct":41,"approximate":false,"unknownReason":null,"newFiles":["migrations/0004.sql"],"mostChanged":[{"path":"entries.rs","lines":80}],"lastFlag":{"pendingId":"p-1","reason":"The Tables section names ledger_entries_v1","pr":419,"run":null,"createdAt":"2026-12-20T10:00:00Z"}}"#,
+    )?;
+    assert_wire(
+        &KnowledgeEdit::SetThreshold { pct: 45 },
+        r#"{"kind":"set_threshold","pct":45}"#,
+    )
+}
+
+#[test]
+fn the_repo_home_commands_are_tagged_and_camel_cased() -> serde_json::Result<()> {
+    use er_protocol::{KnowledgeEdit, MemoryProposalAction, RepoSetupSettingsPatch};
+    assert_wire(
+        &Command::KnowledgeEdit {
+            remote: "northwind/ledger".into(),
+            edit: KnowledgeEdit::KeepEdited {
+                pending_id: "p-1".into(),
+                body: "Ledger entries are append-only.".into(),
+            },
+        },
+        r#"{"kind":"knowledge_edit","remote":"northwind/ledger","edit":{"kind":"keep_edited","pendingId":"p-1","body":"Ledger entries are append-only."}}"#,
+    )?;
+    assert_wire(
+        &Command::ActivityPage {
+            remote: "northwind/ledger".into(),
+            before_id: "a-9".into(),
+        },
+        r#"{"kind":"activity_page","remote":"northwind/ledger","beforeId":"a-9"}"#,
+    )?;
+    assert_wire(
+        &Command::MemoryProposal {
+            remote: "northwind/ledger".into(),
+            action: MemoryProposalAction::KeepAllOwn,
+        },
+        r#"{"kind":"memory_proposal","remote":"northwind/ledger","action":{"kind":"keep_all_own"}}"#,
+    )?;
+    assert_wire(
+        &Command::CompareArch {
+            root: "/r".into(),
+            other_ref: "origin/release/v1.0.0".into(),
+        },
+        r#"{"kind":"compare_arch","root":"/r","otherRef":"origin/release/v1.0.0"}"#,
+    )?;
+    assert_wire(
+        &Command::RefreshKnowledge {
+            remote: "northwind/ledger".into(),
+            root: "/r".into(),
+            doc_ids: vec!["d-1".into()],
+        },
+        r#"{"kind":"refresh_knowledge","remote":"northwind/ledger","root":"/r","docIds":["d-1"]}"#,
+    )?;
+    assert_wire(
+        &Command::SetRepoSetupSettings {
+            remote: "northwind/ledger".into(),
+            settings: RepoSetupSettingsPatch {
+                stale_threshold_pct: Some(40),
+                ..RepoSetupSettingsPatch::default()
+            },
+        },
+        r#"{"kind":"set_repo_setup_settings","remote":"northwind/ledger","settings":{"staleThresholdPct":40,"suggestOnInstructionFiles":null,"suggestOnOutOfDateDocs":null,"suggestOnFlaggedDocs":null}}"#,
+    )
 }

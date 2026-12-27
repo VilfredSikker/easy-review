@@ -13,6 +13,7 @@
 //!
 //! See ADR 0067 for the crate graph and the actor's position in it.
 
+pub mod activity;
 mod actor;
 pub mod agent_jobs;
 mod ai_extras;
@@ -23,6 +24,7 @@ mod annotations;
 mod annotations_resource;
 pub mod app_records;
 mod app_registry;
+pub mod arch;
 pub mod arena;
 mod ask_context;
 pub mod backoff;
@@ -56,6 +58,8 @@ mod host;
 mod hunks;
 mod job_rows;
 mod jobs;
+pub mod knowledge;
+pub mod knowledge_prompt;
 mod log_resource;
 pub mod memory_page;
 mod memory_prompt;
@@ -71,6 +75,8 @@ mod pr_resource;
 mod pr_stack;
 mod protocol;
 mod recent_prs;
+mod repo_findings;
+pub mod repo_marks;
 pub mod repo_profile;
 mod review_export;
 pub mod review_flow;
@@ -123,6 +129,7 @@ pub use diff_resource::{
 };
 pub use effect::{descriptor_bucket, tab_bucket};
 pub use er_core::clock;
+pub use er_core::config::RepoSetupPatch;
 pub use er_core::freshness::{BaseBehind, Divergence, Freshness, RemoteTips};
 pub use error::{WorkspaceError, REPLY_TIMEOUT};
 pub use flow_view::{
@@ -145,6 +152,7 @@ pub use protocol::{
     FlowCommand, FlowContext, JobOutcome, OpenTarget, PrActionRequest, PrRef, Reply,
     ReviewArtifact, ReviewEvent, ReviewLineTarget, SyncSource, TabContext, WorkspaceTarget,
 };
+pub use repo_findings::RepoFindingsCache;
 pub use review_json::review_json_resource;
 pub use reviewed_resource::{
     content_view, painted_view_matches, reviewed_resource, reviewed_version,

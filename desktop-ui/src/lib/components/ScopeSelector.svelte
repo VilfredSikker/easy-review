@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { getDiffList } from "$lib/diffList/diffListState";
+  import type { CommitList } from "$lib/stores/commitList.svelte";
   import { app } from "$lib/stores/app.svelte";
   import { pageView } from "$lib/stores/pageView.svelte";
   import { railView } from "$lib/stores/railView.svelte";
@@ -15,10 +17,17 @@
     /** False once the rail mounts ScopeSegment at its top, as the design
      *  places it; until then it sits above the commits. */
     showScopeSegment?: boolean;
+    commitList?: CommitList;
   }
 
-  const { mode, total_count, reviewed_count, commits = [], showScopeSegment = true }: Props =
-    $props();
+  const {
+    mode,
+    total_count,
+    reviewed_count,
+    commits = [],
+    showScopeSegment = true,
+    commitList = getDiffList().commits,
+  }: Props = $props();
 
   const view = railView();
   const snapshot = $derived(pageView.current);
@@ -74,5 +83,7 @@
     totalCount={total_count}
     onSelectCommit={(sha) => void app.cmd("select_commit", { sha })}
     onAllChanges={returnToAllChanges}
+    open={commitList.open}
+    onToggle={() => commitList.toggle()}
   />
 </div>

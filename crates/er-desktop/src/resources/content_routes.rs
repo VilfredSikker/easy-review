@@ -114,7 +114,7 @@ pub(crate) fn open(state: &DesktopState, tab: TabDescriptor, replace: bool) -> R
             .tab_content(open.key, &open.descriptor)
             .is_none()
         {
-            load(state, open.key, &open.descriptor)?;
+            opened_load(state, open.key, &open.descriptor)?;
         }
         return Ok(());
     }
@@ -131,8 +131,15 @@ pub(crate) fn open(state: &DesktopState, tab: TabDescriptor, replace: bool) -> R
         drop_content(state, &old)?;
     }
     let key = view.active.ok_or("The new tab did not become active")?;
-    load(state, key, &tab)?;
-    Ok(())
+    opened_load(state, key, &tab)
+}
+
+fn opened_load(state: &DesktopState, key: TabKey, tab: &TabDescriptor) -> Result<(), String> {
+    match load(state, key, tab) {
+        Ok(_) => Ok(()),
+        Err(_) if listed(state, key).is_err() => Ok(()),
+        Err(error) => Err(error),
+    }
 }
 
 pub(crate) fn app_command(state: &DesktopState, command: AppCommand) -> Result<TabsView, String> {

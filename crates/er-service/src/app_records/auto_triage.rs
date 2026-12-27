@@ -214,14 +214,19 @@ fn run_auto_triage_once(ctx: &AutoTriageContext, req: &AutoTriageRequest) -> Res
         managed_local: !req.repo_root.is_empty(),
     };
 
-    let memory =
-        crate::memory_prompt::memory_section(&*ports.git, &req.repo_root, Some(&req.remote));
-    let prompt = prompts::with_memory_section(
-        prompts::build_triage_review_prompt_prepared_diff("branch", &er_dir, &diff_hash),
-        memory.as_deref(),
+    let sections = crate::knowledge_prompt::review_context(
+        &*ports.git,
+        &req.repo_root,
+        Some(&req.remote),
+        &raw_diff,
     );
+    let prompt = sections.apply(prompts::build_triage_review_prompt_prepared_diff(
+        "branch", &er_dir, &diff_hash,
+    ));
     let told = format!("Triage started for {}#{}", req.remote, req.pr_number);
-    ctx.spawn(target, prompt, told)
+    ctx.spawn(target, prompt, told)?;
+    sections.record_reads(Some(req.pr_number), "auto_triage");
+    Ok(())
 }
 
 /// Triage a local branch diff when no open PR matches `branch` (uses branch view-bucket).
@@ -319,16 +324,18 @@ fn run_branch_triage_once(
         managed_local: true,
     };
 
-    let memory = crate::memory_prompt::memory_section(&*ports.git, repo_root, Some(remote));
-    let prompt = prompts::with_memory_section(
-        prompts::build_triage_review_prompt_prepared_diff("branch", &er_dir, &diff_hash),
-        memory.as_deref(),
-    );
+    let sections =
+        crate::knowledge_prompt::review_context(&*ports.git, repo_root, Some(remote), &raw_diff);
+    let prompt = sections.apply(prompts::build_triage_review_prompt_prepared_diff(
+        "branch", &er_dir, &diff_hash,
+    ));
     ctx.spawn(
         target,
         prompt,
         format!("Triage started for branch {branch}"),
-    )
+    )?;
+    sections.record_reads(None, "auto_triage");
+    Ok(())
 }
 
 #[cfg(test)]

@@ -6,7 +6,7 @@ Status: in-progress
 and writes `<repo>.er-arch.json` (format `er-arch/1`), which `er-map.html` imports.
 No dependencies; Node 18+ or Bun. Same input gives the same output apart from `generatedAt`.
 
-    node er-arch-extract.mjs <repo> -o out.er-arch.json [--model architecture.json] [--base <ref>] [--timings]
+    node er-arch-extract.mjs <repo> -o out.er-arch.json [--model architecture.json] [--base <ref>] [--rev <commit>] [--timings]
 
 ## Who finds the patterns
 
@@ -332,6 +332,22 @@ Performance, so large repos and large changes stay linear:
   Python, and checks the size before reading.
 - Dotted file-name stems (`api.client`) are found by splitting each file once, as plain words already were.
 - A Svelte prop traced to `fetch()` looks only at the files that render that component.
+
+## Added in 2026.12.25.1
+
+- `--rev <commit>` maps that commit instead of the working tree. The file list comes from `git ls-tree -r -z`
+  and every file is read from its blob through `catBlobs`, so local edits, deletions and untracked files
+  change nothing, `repo.dirty` is false and no `change` block is written unless `--base` is given. With
+  `--base`, the change is the diff between the merge base and that commit. On a clean tree, `--rev HEAD`
+  gives the working-tree output apart from `repo.dirty` and `generatedAt`.
+- A committed symlink is skipped, as it is in the working tree, and the size caps are the same.
+- Code files and the text files the scan reads (configs, manifests, requirements, scripts, Dockerfiles, SQL, CSS,
+  ADRs, HTML) are read in one batch first, so a run spawns git for its blobs once. A file outside that set falls
+  back to a read of its own; a test counts the `cat-file` calls so a new rule cannot slip back into that path.
+- A submodule entry is no file under `--rev` or in the working tree, whatever its name ends in.
+- A `--rev` that is not a commit, or starts with `-`, stops the run before anything is scanned.
+- `repo.branch` is the branch `--rev` names, the current branch for `--rev HEAD`, and otherwise the remote
+  branch that holds the commit, as for a detached checkout. The feature list gains `read-commit`.
 
 ## Checking er Map
 

@@ -2,7 +2,7 @@ use er_core::clock::now_rfc3339;
 use er_core::setup_dismissal::SetupDismissal;
 use er_core::slug::{repo_name, repo_storage_slug};
 
-use crate::{ArtifactKey, ArtifactStore, Loaded, Scope, Slug};
+use crate::{ArtifactKey, ArtifactStore, Loaded, Scope, ScopeGuard, Slug, DEFAULT_LOCK_TIMEOUT};
 
 fn dismissal_key(owner: &str, repo: &str) -> anyhow::Result<ArtifactKey<SetupDismissal>> {
     let slug = Slug::new(&repo_storage_slug(owner, repo))?;
@@ -24,6 +24,10 @@ pub fn load_setup_dismissal(
     }
 }
 
+pub fn setup_dismissal_present(owner: &str, repo: &str, store: &ArtifactStore) -> bool {
+    dismissal_key(owner, repo).is_ok_and(|key| store.exists(&key))
+}
+
 pub fn record_setup_dismissal(
     owner: &str,
     repo: &str,
@@ -40,9 +44,24 @@ pub fn record_setup_dismissal(
 pub fn clear_setup_dismissal(owner: &str, repo: &str, store: &ArtifactStore) -> anyhow::Result<()> {
     let key = dismissal_key(owner, repo)?;
     if store.exists(&key) {
-        store.delete(&key)?;
+        let guard = store.lock_scope(key.scope(), DEFAULT_LOCK_TIMEOUT)?;
+        clear_setup_dismissal_locked(store, &guard, owner, repo)?;
     }
     Ok(())
+}
+
+pub(crate) fn clear_setup_dismissal_locked(
+    store: &ArtifactStore,
+    guard: &ScopeGuard,
+    owner: &str,
+    repo: &str,
+) -> anyhow::Result<bool> {
+    let key = dismissal_key(owner, repo)?;
+    if !store.exists(&key) {
+        return Ok(false);
+    }
+    store.delete_locked(guard, &key)?;
+    Ok(true)
 }
 
 #[cfg(test)]

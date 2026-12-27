@@ -24,8 +24,8 @@ use std::time::Duration;
 
 use crate::uninstall::{UninstallOptions, UninstallPreview, UninstallResult};
 use er_core::config::{
-    apply_config_field, risk_rules_view, ConfigFieldValue, ReviewModelGroups, RiskFilesView,
-    RiskRulesView,
+    apply_config_field, risk_rules_view, ConfigFieldValue, RepoSetupPatch, ReviewModelGroups,
+    RiskFilesView, RiskRulesView,
 };
 use er_core::config::{normalize_effort, AiSelection, ErConfig};
 use er_core::model_discovery::{overlay_discovered_models, DiscoveredModel};
@@ -49,6 +49,9 @@ pub enum SettingsCommand {
     SaveConfig,
     SetReviewFlowModels {
         groups: ReviewModelGroups,
+    },
+    SetRepoSetup {
+        patch: RepoSetupPatch,
     },
     SetDefaultAiSelection {
         provider_id: String,
@@ -563,6 +566,10 @@ fn handle_command(
                 .validate_review_models(&groups)
                 .map_err(|e| e.to_string())?;
             config.ai_hub.review_models = groups.clone();
+            Ok(Vec::new())
+        }),
+        SettingsCommand::SetRepoSetup { patch } => edit(state, &|config| {
+            config.repo_setup = config.repo_setup.patched(patch);
             Ok(Vec::new())
         }),
         SettingsCommand::SetDefaultAiSelection {

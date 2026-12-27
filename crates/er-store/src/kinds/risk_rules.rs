@@ -18,6 +18,25 @@ pub fn load_risk_rules_table(repo: &str) -> Option<RiskRuleTable> {
     load_risk_rules_artifact(repo, &crate::layout::store()).map(|artifact| artifact.table)
 }
 
+pub fn restore_risk_rules(
+    repo: &str,
+    store: &ArtifactStore,
+    artifact: Option<RiskRulesArtifact>,
+) -> anyhow::Result<()> {
+    let scope = Scope::Repo {
+        repo: Slug::new(repo)?,
+    };
+    let key = ArtifactKey::<RiskRulesArtifact>::new(scope, ())?;
+    match artifact {
+        Some(artifact) if artifact.repo != repo => {
+            anyhow::bail!("risk rules for `{}` are not `{repo}`'s", artifact.repo)
+        }
+        Some(artifact) => store.write_durable(&key, &artifact)?,
+        None => store.delete(&key)?,
+    }
+    Ok(())
+}
+
 pub trait CommitRiskRuleProposal {
     fn commit_to_store(self, repo: &str, store: &ArtifactStore) -> anyhow::Result<(usize, usize)>;
 }

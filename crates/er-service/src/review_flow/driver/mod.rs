@@ -1,5 +1,6 @@
 mod changes_only;
 mod deep;
+mod finder_proposals;
 mod host;
 mod notices;
 mod output;
@@ -10,7 +11,9 @@ mod rounds;
 mod standard;
 mod view;
 
-pub use host::{ReviewFlowHost, ReviewFlowInputs, ReviewFlowLease, StageCompletion};
+pub use host::{
+    ProposalHandling, ReviewFlowHost, ReviewFlowInputs, ReviewFlowLease, StageCompletion,
+};
 pub use record::{flow_from_record, holder_of, rerun_plan, task_from_stage};
 pub use results::{
     earlier_deep_runs, flow_run_results, run_target, EarlierDeepRun, FlowAcceptance,
@@ -67,7 +70,7 @@ pub struct ReviewFlowContext {
     raw_diff: String,
     view_diff_hash: String,
     review_md: Option<String>,
-    memory: Option<String>,
+    repo_sections: crate::knowledge_prompt::ReviewContext,
     config: ErConfig,
     model_pools: ResolvedReviewModels,
     assignments: Vec<FlowLensAssignment>,
@@ -85,6 +88,8 @@ pub struct ReviewFlowContext {
     draining: bool,
     round: Option<rounds::StartedRound>,
     changes_only: Option<changes_only::ChangesOnlyRun>,
+    proposal_handling: ProposalHandling,
+    finder_proposals: Vec<finder_proposals::FinderProposals>,
 }
 
 #[derive(Default)]
@@ -149,6 +154,7 @@ impl ReviewFlows {
             view_diff_hash,
             owned_rules,
             review_md_source,
+            proposals,
         } = host.review_flow_inputs(scope)?;
 
         let model_pools = resolve_review_models(&host.config().ai_hub)?;
@@ -188,10 +194,12 @@ impl ReviewFlows {
             &review_md_source,
             &raw_diff,
         );
-        let memory = crate::memory_prompt::memory_section(
+        let pr = target.pr_number;
+        let repo_sections = crate::knowledge_prompt::review_context(
             &*host.ports().git,
             &target.repo_root,
             target.remote_repo.as_deref(),
+            &raw_diff,
         );
         let diff_hash = match er_store::kinds::prepared_inputs::ensure_review_inputs(
             &target.er_dir,
@@ -262,7 +270,7 @@ impl ReviewFlows {
                 raw_diff,
                 view_diff_hash,
                 review_md: review_md.clone(),
-                memory: memory.clone(),
+                repo_sections: repo_sections.clone(),
                 config,
                 model_pools,
                 assignments: Vec::new(),
@@ -280,6 +288,8 @@ impl ReviewFlows {
                 draining: false,
                 round: None,
                 changes_only: None,
+                proposal_handling: proposals,
+                finder_proposals: Vec::new(),
             };
             for lens in &record_lenses {
                 if !rerun_lenses.contains(lens) {
@@ -311,6 +321,7 @@ impl ReviewFlows {
                 Self::sync_workflow_record(&key, flow);
             }
             self.bump_review_flow_revision();
+            repo_sections.record_reads(pr, "review_flow");
             return Ok(());
         }
 
@@ -343,7 +354,7 @@ impl ReviewFlows {
                 raw_diff,
                 view_diff_hash,
                 review_md: review_md.clone(),
-                memory: memory.clone(),
+                repo_sections: repo_sections.clone(),
                 config,
                 model_pools,
                 assignments: Vec::new(),
@@ -361,8 +372,14 @@ impl ReviewFlows {
                 draining: false,
                 round,
                 changes_only: None,
+                proposal_handling: proposals,
+                finder_proposals: Vec::new(),
             };
-            return self.start_changes_only(host, context, plan, &diff_hash, holder);
+            let started = self.start_changes_only(host, context, plan, &diff_hash, holder);
+            if started.is_ok() {
+                repo_sections.record_reads(pr, "review_flow");
+            }
+            return started;
         }
         if let Err(error) =
             Self::create_workflow_record(&target.er_dir, None, &diff_hash, &[], None, holder)
@@ -386,7 +403,7 @@ impl ReviewFlows {
             scope,
             &target.er_dir,
             &diff_hash,
-            memory.as_deref(),
+            repo_sections.sections(),
             reviewed_ref_note.as_deref(),
         );
         let id = match host.enqueue_with_selection(
@@ -452,7 +469,7 @@ impl ReviewFlows {
                 raw_diff,
                 view_diff_hash,
                 review_md: review_md.clone(),
-                memory: memory.clone(),
+                repo_sections: repo_sections.clone(),
                 config,
                 model_pools,
                 assignments: Vec::new(),
@@ -470,6 +487,8 @@ impl ReviewFlows {
                 draining: false,
                 round,
                 changes_only: None,
+                proposal_handling: proposals,
+                finder_proposals: Vec::new(),
             },
         );
         if let Some(flow) = self.flows.get(&key) {
@@ -477,6 +496,7 @@ impl ReviewFlows {
         }
         host.notify(&start_notice);
         self.bump_review_flow_revision();
+        repo_sections.record_reads(pr, "review_flow");
         Ok(())
     }
 
@@ -672,6 +692,16 @@ impl ReviewFlows {
                 }
                 Stage::Finder => {
                     if let Some(lens) = owned.lens {
+                        if let Some(staged) =
+                            task.proposals.filter(|_| owned.producer.offers_proposals())
+                        {
+                            context
+                                .finder_proposals
+                                .push(finder_proposals::FinderProposals {
+                                    lens: lens.clone(),
+                                    staged,
+                                });
+                        }
                         progress::set_background_result(&mut flow, &id, FlowTaskStatus::Done, None);
                         context.successful_lenses.insert(lens.clone());
                         record_successful_finder_provider(&mut context, &lens);
@@ -850,6 +880,18 @@ impl ReviewFlows {
             if let Some(outcome) = outcome {
                 Self::finish_workflow_record(key, outcome);
             }
+            let finders = std::mem::take(&mut context.finder_proposals);
+            let done = self
+                .flows
+                .get(key)
+                .is_some_and(|flow| matches!(flow.state, FlowState::Done { .. }));
+            if done && !finders.is_empty() {
+                let listed = finder_proposals::settle(host, &context, &finders);
+                if let Some(flow) = self.flows.get_mut(key).filter(|_| listed.is_some()) {
+                    flow.listed_proposals = listed;
+                    self.bump_review_flow_revision();
+                }
+            }
             if let (Some(outcome), Some(started)) = (outcome, context.round.take()) {
                 if outcome == er_store::kinds::workflow_record::WorkflowOutcome::Complete {
                     let depth = self.flows.get(key).and_then(|flow| flow.depth);
@@ -995,7 +1037,7 @@ impl ReviewFlows {
                     diff_hash: changes_only
                         .map_or(flow.diff_hash.as_str(), |run| run.inputs.diff_hash()),
                     reviewed_ref_note: context.reviewed_ref_note.as_deref(),
-                    memory: context.memory.as_deref(),
+                    context: context.repo_sections.sections(),
                     changes_only: overlay
                         .as_deref()
                         .zip(prior.as_ref())
@@ -1478,7 +1520,7 @@ mod tests {
             raw_diff: String::new(),
             view_diff_hash: String::new(),
             review_md: None,
-            memory: None,
+            repo_sections: Default::default(),
             model_pools: resolve_review_models(&config.ai_hub).unwrap(),
             config,
             assignments: Vec::new(),
@@ -1496,6 +1538,8 @@ mod tests {
             draining: false,
             round: None,
             changes_only: None,
+            proposal_handling: ProposalHandling::default(),
+            finder_proposals: Vec::new(),
         };
         (context, guard)
     }

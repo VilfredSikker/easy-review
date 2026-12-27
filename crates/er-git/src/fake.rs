@@ -3,7 +3,7 @@
 use crate::blame::{BlameRequest, LineAttribution};
 use crate::cli::Git;
 use crate::error::GitError;
-use crate::status::{CommitInfo, Worktree};
+use crate::status::{CommitInfo, NumStat, Worktree};
 use crate::tree::TreeFile;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -50,6 +50,9 @@ struct FakeState {
     paths_present_at: Option<Result<Vec<String>, GitError>>,
     blob_oids_at: Option<Result<HashMap<String, String>, GitError>>,
     regular_files_at: Option<Result<Vec<TreeFile>, GitError>>,
+    line_counts_at: Option<Result<HashMap<String, u64>, GitError>>,
+    diff_numstat: Option<Result<Vec<NumStat>, GitError>>,
+    is_ancestor: Option<Result<bool, GitError>>,
     gitignored_paths: Option<HashSet<String>>,
     blame_range: Option<Result<LineAttribution, GitError>>,
     merge_base: Option<Result<String, GitError>>,
@@ -306,6 +309,24 @@ impl FakeGit {
     #[must_use]
     pub fn with_paths_present_at(self, value: Result<Vec<String>, GitError>) -> Self {
         self.lock().paths_present_at = Some(value);
+        self
+    }
+
+    #[must_use]
+    pub fn with_line_counts_at(self, value: Result<HashMap<String, u64>, GitError>) -> Self {
+        self.lock().line_counts_at = Some(value);
+        self
+    }
+
+    #[must_use]
+    pub fn with_diff_numstat(self, value: Result<Vec<NumStat>, GitError>) -> Self {
+        self.lock().diff_numstat = Some(value);
+        self
+    }
+
+    #[must_use]
+    pub fn with_is_ancestor(self, value: Result<bool, GitError>) -> Self {
+        self.lock().is_ancestor = Some(value);
         self
     }
 
@@ -747,6 +768,42 @@ impl Git for FakeGit {
         .regular_files_at
         .clone()
         .unwrap_or_else(|| Err(unscripted("regular_files_at")))
+    }
+
+    fn line_counts_at(
+        &self,
+        root: &str,
+        rev: &str,
+        paths: &[String],
+    ) -> Result<HashMap<String, u64>, GitError> {
+        self.record(format!(
+            "line_counts_at(root={root:?}, rev={rev:?}, paths={paths:?})"
+        ))
+        .line_counts_at
+        .clone()
+        .unwrap_or_else(|| Err(unscripted("line_counts_at")))
+    }
+
+    fn diff_numstat(
+        &self,
+        root: &str,
+        from: &str,
+        to: &str,
+        pathspecs: &[String],
+    ) -> Result<Vec<NumStat>, GitError> {
+        self.record(format!(
+            "diff_numstat(root={root:?}, from={from:?}, to={to:?}, pathspecs={pathspecs:?})"
+        ))
+        .diff_numstat
+        .clone()
+        .unwrap_or_else(|| Err(unscripted("diff_numstat")))
+    }
+
+    fn is_ancestor(&self, root: &str, a: &str, b: &str) -> Result<bool, GitError> {
+        self.record(format!("is_ancestor(root={root:?}, a={a:?}, b={b:?})"))
+            .is_ancestor
+            .clone()
+            .unwrap_or_else(|| Err(unscripted("is_ancestor")))
     }
 
     fn gitignored_paths(&self, repo_root: &str, paths: &[String]) -> HashSet<String> {

@@ -90,6 +90,7 @@ pub struct ReviewFlow {
     pub verdicts_save_error: Option<String>,
     pub tasks: Vec<FlowTaskProgress>,
     pub state: FlowState,
+    pub listed_proposals: Option<crate::proposals::Proposals>,
     successful_finders: HashSet<String>,
 }
 
@@ -148,6 +149,7 @@ impl ReviewFlow {
             verdicts_save_error: None,
             tasks: Vec::new(),
             state: FlowState::Triaging,
+            listed_proposals: None,
             successful_finders: HashSet::new(),
         }
     }

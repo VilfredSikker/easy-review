@@ -28,6 +28,9 @@ export function setup(over: Partial<RepoSetup> = {}): RepoSetup {
     plan: plan(),
     taskId: null,
     summary: null,
+    lastRun: null,
+    instructions: [],
+    settings: null,
     ...over,
   };
 }

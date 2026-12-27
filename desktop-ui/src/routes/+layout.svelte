@@ -33,6 +33,7 @@
   import { TourNormaliser, setTourNormaliser } from "$lib/pages/tourNormaliser";
   import { routeShowsBrowser } from "$lib/nav/routes";
   import { createBackend, setBackend } from "$lib/backend/backend";
+  import { RepoSetupPanel, setRepoSetupPanel } from "$lib/repoSetupPanel.svelte";
   import { bootLog } from "$lib/devlog/bootLog";
   import { startPerfMonitor } from "$lib/perf/monitor";
   import { createViewSwitchProfiler } from "$lib/viewSwitchProfile";
@@ -74,6 +75,7 @@
   });
   backend.start();
   setBackend(backend);
+  setRepoSetupPanel(new RepoSetupPanel());
   const diffLists = setDiffLists(new DiffLists());
   const detachBootLog = bootLog()?.attach(backend.log);
   const shownTabs = () => heldTabs(backend.resources);
@@ -281,7 +283,7 @@
       class="h-screen flex flex-col bg-ink-900 text-ink-50 overflow-hidden"
       style="--shell-bottom-chrome: {terminal.open ? '12px' : '28px'}"
     >
-      <TabStrip onSelect={openTab} onToggleRightCollapse={rightRail.toggle} rightCollapsed={rightRail.collapsed} />
+      <TabStrip onSelect={openTab} noneActive={route?.to === "repo"} onToggleRightCollapse={rightRail.toggle} rightCollapsed={rightRail.collapsed} />
 
       <div class="flex-1 flex min-h-0 relative">
         {#if showDiff}
@@ -289,8 +291,10 @@
         {/if}
 
         <div class="flex-1 flex flex-col min-w-0 min-h-0">
-          <TopBar />
-          <ViewBar />
+          {#if route?.to !== "repo"}
+            <TopBar />
+            <ViewBar />
+          {/if}
           <ConfigLoadBanner />
           {@render slots.banners?.()}
 

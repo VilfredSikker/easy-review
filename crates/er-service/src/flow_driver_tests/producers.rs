@@ -49,6 +49,7 @@ fn hold(tasks: &TaskHost, bucket: &str, kind: &str) -> Result<Sender<anyhow::Res
         Ok(AgentPromptRun {
             run: AgentRunHandle::new(),
             result,
+            cost_usd_est: None,
         })
     })?;
     Ok(done)

@@ -1,4 +1,5 @@
 import { createContext } from "svelte";
+import { CommitList } from "$lib/stores/commitList.svelte";
 import { DiffFileCollapse } from "$lib/stores/diffFileCollapse.svelte";
 import { DiffNavStore } from "$lib/stores/diffNav.svelte";
 import { DiffScrollStore } from "$lib/stores/diffScroll.svelte";
@@ -21,6 +22,7 @@ export class DiffListState {
   readonly selection = new DiffSelection();
   readonly lineCommits = new LineCommitStore();
   readonly findings = new FindingsVisibilityStore();
+  readonly commits = new CommitList();
 }
 
 export const [getDiffList, setDiffList] = createContext<DiffListState>();

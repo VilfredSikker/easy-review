@@ -257,7 +257,7 @@ impl AppOwner {
         self.wake_relay();
     }
 
-    fn wake_relay(&self) {
+    pub fn wake_relay(&self) {
         if let Some(wake) = lock(&self.wake).as_ref() {
             let _ = wake.send(());
         }

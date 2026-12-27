@@ -2,6 +2,8 @@
 
 _Area: agents-jobs._
 
+_Amended by ADR 0157: a headless review lists its finders' proposals in its report and stores none of them._
+
 The **PR bot** reviews every push to a pull request from a GitHub Actions job,
 with no person at the keyboard, and posts what it found as comments on that
 pull request. The job runs code the pull request's author wrote and agents

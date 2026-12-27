@@ -475,3 +475,49 @@ fn open_unloaded(state: &DesktopState, tab: &TabDescriptor) -> TabKey {
         .active
         .expect("the new tab")
 }
+
+fn slow_state(dir: &ReviewFlowTestDir) -> DesktopState {
+    let git = er_git::FakeGit::default()
+        .with_current_branch(Ok("feature".to_string()))
+        .with_detect_base_branch(Ok("main".to_string()))
+        .with_diff_shortstat((0, 0, 0))
+        .with_diff_raw(Ok(diff()))
+        .with_diff_raw_hook(|| std::thread::sleep(std::time::Duration::from_millis(300)))
+        .with_is_merge_in_progress(false)
+        .with_remote_url(Ok(format!("https://github.com/{REMOTE}.git")));
+    let ports = er_github::Ports {
+        git: Arc::new(git),
+        ..ports()
+    };
+    let mut state = review_flow_test_state(dir);
+    let settings = dir.path().join("settings").join("config.toml");
+    state.service = crate::service::test_host(ports, settings, &state.app_owner);
+    state
+}
+
+#[test]
+fn an_open_whose_tab_a_later_open_replaces_while_it_loads_succeeds() {
+    with_storage(|dir| {
+        let state = Arc::new(slow_state(dir));
+        let first = {
+            let state = Arc::clone(&state);
+            let tab = content_routes::working_tab(dir_in(dir, "first"));
+            std::thread::spawn(move || content_routes::open(&state, tab, false))
+        };
+        while state.service.registry().tabs_view().tabs.is_empty() {
+            std::thread::yield_now();
+        }
+
+        let second = content_routes::open(
+            &state,
+            content_routes::working_tab(dir_in(dir, "second")),
+            true,
+        );
+
+        assert!(second.is_ok(), "{second:?}");
+        let first = first.join().expect("the first open finished");
+        assert!(first.is_ok(), "{first:?}");
+        let view = state.service.registry().tabs_view();
+        assert_eq!(view.tabs.len(), 1, "the replaced tab stayed");
+    });
+}

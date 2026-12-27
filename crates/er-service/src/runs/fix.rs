@@ -248,6 +248,7 @@ mod tests {
             error: None,
             started_at_ms: 0,
             finished_at_ms: None,
+            cost_usd_est: None,
         };
         assert!(tree_busy(&[row(FIX_FINDINGS_COMMAND, "/b", "running")], "/b").is_some());
         assert!(tree_busy(&[row(FIX_FINDINGS_COMMAND, "/b", "done")], "/b").is_none());

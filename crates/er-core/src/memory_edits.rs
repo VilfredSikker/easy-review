@@ -116,6 +116,9 @@ fn user_entry(id: String, text: String, evidence: Vec<MemoryEvidence>) -> Memory
         created_at: now.clone(),
         updated_at: now,
         edited: false,
+        scope: None,
+        kind: None,
+        proposal: None,
         extra: serde_json::Map::new(),
     }
 }
@@ -147,6 +150,19 @@ fn cut_to_bytes(text: &str, max: usize) -> String {
         .collect()
 }
 
+fn folder_scope(file: &str) -> Option<String> {
+    let file = visible_text(file);
+    let file = file.trim().trim_start_matches("./");
+    let (folder, _) = file.rsplit_once('/')?;
+    let folder = folder.trim_matches('/');
+    if folder.is_empty() || folder.contains(['*', '?', '[', ']', '{', '}', '!', '\\']) {
+        return None;
+    }
+    let scope = format!("{folder}/**");
+    crate::routes::validate(&scope).ok()?;
+    Some(scope)
+}
+
 pub fn remember_dismissal(
     entries: &mut Vec<MemoryEntry>,
     record: &FindingDisposition,
@@ -169,7 +185,8 @@ pub fn remember_dismissal(
         kind: record.kind,
         recorded_at: record.recorded_at.clone(),
     }];
-    let entry = user_entry(id.clone(), remembered_text(record, &reason), evidence);
+    let mut entry = user_entry(id.clone(), remembered_text(record, &reason), evidence);
+    entry.scope = folder_scope(&record.file);
     let mut changed = upsert(entries, entry);
     if let Some(held) = entries
         .iter_mut()

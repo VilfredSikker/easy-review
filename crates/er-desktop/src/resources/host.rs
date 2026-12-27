@@ -47,8 +47,11 @@ pub fn fetch(desktop: &DesktopState, key: ResourceKey) -> Result<Versioned<Resou
             let (version, worktrees) = sidebar(desktop).worktrees(root);
             (version, Resource::Worktrees(worktrees))
         }
-        ResourceKey::Analytics { remote } => {
-            let (version, analytics) = sidebar(desktop).analytics(remote);
+        ResourceKey::Analytics {
+            remote,
+            window_days,
+        } => {
+            let (version, analytics) = sidebar(desktop).analytics(remote, *window_days);
             (version, Resource::Analytics(analytics))
         }
         ResourceKey::Memory { remote } => {
@@ -121,6 +124,18 @@ pub fn fetch(desktop: &DesktopState, key: ResourceKey) -> Result<Versioned<Resou
             run_id,
         } => super::flows::run(desktop, *tab, er_dir, run_id)?,
         ResourceKey::RepoSetup { root } => super::setup::repo_setup(desktop, root),
+        ResourceKey::Knowledge { remote, root } => {
+            super::knowledge::knowledge(desktop, remote, root)
+        }
+        ResourceKey::Activity { remote } => super::activity::activity(desktop, remote),
+        ResourceKey::ArchMap { remote, root } => super::arch::map(desktop, remote, root),
+        ResourceKey::ArchOverlay { remote, root, pr } => {
+            super::arch::overlay(desktop, remote, root, *pr)
+        }
+        ResourceKey::RepoFindings { remote } => {
+            super::repo_findings::repo_findings(desktop, remote)
+        }
+        ResourceKey::RepoHead { root } => super::repo_head::repo_head(desktop, root),
     };
     Ok(Versioned {
         key,
@@ -164,7 +179,18 @@ pub fn version(desktop: &DesktopState, key: ResourceKey) -> Result<ResourceVersi
         | ResourceKey::TaskLog { .. } => 0,
         ResourceKey::Prs { remote } => sidebar(desktop).prs(remote).0,
         ResourceKey::RepoSetup { .. } => desktop.service.repo_setups().revision(),
-        ResourceKey::Analytics { remote } => sidebar(desktop).analytics(remote).0,
+        ResourceKey::Analytics {
+            remote,
+            window_days,
+        } => sidebar(desktop).analytics(remote, *window_days).0,
+        ResourceKey::Knowledge { remote, root } => super::knowledge::version(desktop, remote, root),
+        ResourceKey::Activity { remote } => super::activity::version(desktop, remote),
+        ResourceKey::ArchMap { remote, root } => super::arch::map_version(desktop, remote, root),
+        ResourceKey::ArchOverlay { remote, root, pr } => {
+            super::arch::overlay_version(desktop, remote, root, *pr)
+        }
+        ResourceKey::RepoFindings { remote } => super::repo_findings::version(desktop, remote),
+        ResourceKey::RepoHead { root } => super::repo_head::version(desktop, root),
         ResourceKey::Memory { remote } => sidebar(desktop).memory(remote).0,
         ResourceKey::Worktrees { root } => sidebar(desktop).worktrees(root).0,
         ResourceKey::Inbox => sidebar(desktop).inbox().0,
@@ -346,10 +372,40 @@ pub fn send(desktop: &DesktopState, command: Command) -> Result<Ack, ErError> {
             super::tab_open::prefetch_inbox_target(&id, desktop).map_err(refused)?;
         }
         Command::EditMemory { remote, edit } => {
-            desktop
+            if let Some(missed) = desktop
                 .app_owner
                 .edit_memory(&remote, edit)
-                .map_err(refused)?;
+                .map_err(refused)?
+            {
+                super::notice::tell_error(desktop, missed);
+            }
+        }
+        Command::KnowledgeEdit { remote, edit } => {
+            super::knowledge::edit(desktop, &remote, edit)?;
+        }
+        Command::RefreshKnowledge {
+            remote,
+            root,
+            doc_ids,
+        } => super::knowledge::refresh(desktop, &remote, &root, &doc_ids)?,
+        Command::ActivityPage { remote, before_id } => {
+            super::activity::page(desktop, &remote, &before_id)?;
+        }
+        Command::ResetJournal { remote } => super::activity::reset(desktop, &remote)?,
+        Command::MemoryProposal { remote, action } => {
+            super::memory::proposal(desktop, &remote, action)?;
+        }
+        Command::RunMemoryCondenseFor { remote } => super::memory::condense(desktop, &remote)?,
+        Command::ExtractArch { root } => super::arch::extract(desktop, &root)?,
+        Command::ImportArch { root, json } => super::arch::import(desktop, &root, &json)?,
+        Command::CompareArch { root, other_ref } => {
+            super::arch::compare(desktop, &root, &other_ref)?;
+        }
+        Command::UndoSetupRun { remote, run_id } => {
+            super::setup::undo_run(desktop, &remote, &run_id)?;
+        }
+        Command::SetRepoSetupSettings { remote, settings } => {
+            super::setup::set_settings(desktop, &remote, settings)?;
         }
         // Other owners apply these; `send::apply` routes them there.
         other @ (Command::ReloadSettings
@@ -482,9 +538,17 @@ pub fn send(desktop: &DesktopState, command: Command) -> Result<Ack, ErError> {
         .versions()
         .into_iter()
         .filter(|entry| !before.contains(entry))
-        .map(|(key, version)| ResourceChanged {
-            key,
-            version: ResourceVersion(version),
+        .map(|(key, version)| {
+            let version = match &key {
+                ResourceKey::ArchMap { remote, root } => {
+                    super::arch::map_version(desktop, remote, root)
+                }
+                _ => version,
+            };
+            ResourceChanged {
+                key,
+                version: ResourceVersion(version),
+            }
         })
         .collect();
     let created = opened.and_then(|tabs| {
@@ -692,6 +756,8 @@ pub fn watched(desktop: &DesktopState) -> BTreeMap<Watched, u64> {
         (Watched::Panels, super::session::panels_version(desktop)),
         (Watched::Jobs, super::jobs::version(desktop)),
     ]);
+    versions.extend(super::repo_findings::watched(desktop));
+    versions.extend(super::arch::watched(desktop));
     let setups = desktop.service.repo_setups();
     let setup_revision = setups.revision();
     versions.extend(
@@ -705,6 +771,9 @@ pub fn watched(desktop: &DesktopState) -> BTreeMap<Watched, u64> {
         let v = match &key {
             ResourceKey::PrStatus { remote, number } => {
                 super::pr::status_version(desktop, remote, *number, v)
+            }
+            ResourceKey::ArchMap { remote, root } => {
+                super::arch::map_version(desktop, remote, root)
             }
             _ => v,
         };

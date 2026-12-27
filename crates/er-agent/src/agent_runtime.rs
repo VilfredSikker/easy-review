@@ -454,6 +454,23 @@ impl ArtifactContract {
         }
     }
 
+    pub fn optional_paths(&self) -> Vec<String> {
+        match self {
+            Self::Review | Self::Expert { .. } | Self::Professor => {
+                vec![er_core::proposals::PROPOSALS_FILE.into()]
+            }
+            Self::None
+            | Self::Triage
+            | Self::Tour { .. }
+            | Self::Questions
+            | Self::Notes
+            | Self::Summary
+            | Self::ValidateReview
+            | Self::ValidateAccepted
+            | Self::ValidateComments => vec![],
+        }
+    }
+
     pub const fn requires_diff_hash(&self) -> bool {
         !matches!(self, Self::None | Self::Summary)
     }
@@ -928,6 +945,102 @@ mod tests {
         write_review_contract(&dir, &er_core::hash::compute_diff_hash(diff));
         baseline.validate(dir.to_str().unwrap()).unwrap();
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    fn every_contract() -> Vec<ArtifactContract> {
+        vec![
+            ArtifactContract::None,
+            ArtifactContract::Review,
+            ArtifactContract::Expert {
+                id: "security".into(),
+            },
+            ArtifactContract::Professor,
+            ArtifactContract::Triage,
+            ArtifactContract::Tour {
+                filename: "tour.json".into(),
+            },
+            ArtifactContract::Questions,
+            ArtifactContract::Notes,
+            ArtifactContract::Summary,
+            ArtifactContract::ValidateReview,
+            ArtifactContract::ValidateAccepted,
+            ArtifactContract::ValidateComments,
+        ]
+    }
+
+    #[test]
+    fn proposals_are_optional_for_review_expert_and_professor_and_never_required() {
+        let proposals = er_core::proposals::PROPOSALS_FILE.to_string();
+        for contract in every_contract() {
+            assert!(
+                !contract.required_paths().contains(&proposals),
+                "{contract:?} requires {proposals}"
+            );
+            let offers = matches!(
+                contract,
+                ArtifactContract::Review
+                    | ArtifactContract::Expert { .. }
+                    | ArtifactContract::Professor
+            );
+            let expected = if offers {
+                vec![proposals.clone()]
+            } else {
+                vec![]
+            };
+            assert_eq!(contract.optional_paths(), expected, "{contract:?}");
+        }
+    }
+
+    #[test]
+    fn a_review_validates_with_proposals_missing_and_with_a_broken_one() {
+        let diff = "diff --git a/src/ledger.rs b/src/ledger.rs\n--- a/src/ledger.rs\n+++ b/src/ledger.rs\n@@ -1 +1 @@\n-old\n+new\n";
+        for (name, proposals) in [
+            ("proposals-missing", None),
+            ("proposals-broken", Some("{ not json")),
+        ] {
+            let dir = temp_dir(name);
+            std::fs::write(dir.join("diff-tmp"), diff).unwrap();
+            let baseline =
+                ArtifactBaseline::capture(ArtifactContract::Review, dir.to_str().unwrap()).unwrap();
+            write_review_contract(&dir, &er_core::hash::compute_diff_hash(diff));
+            if let Some(content) = proposals {
+                std::fs::write(dir.join(er_core::proposals::PROPOSALS_FILE), content).unwrap();
+            }
+            baseline.validate(dir.to_str().unwrap()).unwrap();
+            let _ = std::fs::remove_dir_all(dir);
+        }
+    }
+
+    #[test]
+    fn an_expert_and_a_professor_validate_with_proposals_missing() {
+        let diff = "diff --git a/src/ledger.rs b/src/ledger.rs\n";
+        let hash = er_core::hash::compute_diff_hash(diff);
+        for (contract, relative, content) in [
+            (
+                ArtifactContract::Expert {
+                    id: "security".into(),
+                },
+                "experts/security.json",
+                format!(
+                    r#"{{"version":1,"expert_id":"security","diff_hash":"{hash}","files":{{}}}}"#
+                ),
+            ),
+            (
+                ArtifactContract::Professor,
+                "professor.json",
+                format!(r#"{{"version":1,"diff_hash":"{hash}","files":{{}}}}"#),
+            ),
+        ] {
+            let dir = temp_dir(&format!("proposals-missing-{relative}").replace('/', "-"));
+            std::fs::write(dir.join("diff-tmp"), diff).unwrap();
+            let baseline = ArtifactBaseline::capture(contract, dir.to_str().unwrap()).unwrap();
+            let path = dir.join(relative);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, content).unwrap();
+            assert!(!dir.join(er_core::proposals::PROPOSALS_FILE).exists());
+            baseline.validate(dir.to_str().unwrap()).unwrap();
+            let _ = std::fs::remove_dir_all(dir);
+        }
     }
 
     #[test]

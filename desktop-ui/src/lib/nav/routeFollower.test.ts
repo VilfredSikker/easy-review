@@ -35,6 +35,8 @@ const project = (id: string, over: Partial<Project> = {}): Project => ({
   ...over,
 });
 
+const ledger = project("ledger", { remote: "northwind/ledger" });
+
 const push = (tabs: TabRow[], active: number | null, version = 10): Versioned<Resource> => ({
   key: { kind: "tabs" },
   version,
@@ -150,7 +152,7 @@ describe("RouteFollower", () => {
   });
 
   it("checks repo setup on entering a project, not on page switches or remote-only projects", async () => {
-    const { sent, show } = start({ projects: [project("ledger"), project("remote", { remoteOnly: true })] });
+    const { sent, show } = start({ projects: [ledger, project("remote", { remoteOnly: true })] });
     await show({ to: "repo", project: "ledger", page: "overview" });
     await show({ to: "repo", project: "ledger", page: "setup" });
     await show({ to: "repo", project: "remote", page: "setup" });
@@ -163,10 +165,41 @@ describe("RouteFollower", () => {
   });
 
   it("replaces a bare project URL with its last repo page", async () => {
-    const { h, show } = start({ projects: [project("ledger")] });
+    const { h, show } = start({ projects: [ledger] });
     await show({ to: "repo", project: "ledger", page: "activity" });
     await show({ to: "repo", project: "ledger" });
     expect(h.gone.at(-1)).toEqual({ url: "/repo/ledger/activity", replace: true });
+  });
+
+  it("lands a reopened project on the page it was left on", async () => {
+    const { h, show } = start({ projects: [ledger] });
+    await show({ to: "repo", project: "ledger", page: "overview" });
+    await show({ to: "repo", project: "ledger", page: "memory" });
+    await show({ to: "inbox" });
+    await show({ to: "repo", project: "ledger" });
+    expect(h.gone.at(-1)).toEqual({ url: "/repo/ledger/memory", replace: true });
+  });
+
+  it("opens a project the first time on its Overview", async () => {
+    const { h, show } = start({ projects: [ledger] });
+    await show({ to: "repo", project: "ledger" });
+    expect(h.gone).toEqual([{ url: "/repo/ledger/overview", replace: true }]);
+  });
+
+  it("replaces a page a project without a remote does not offer with its first page", async () => {
+    const { h, show } = start({ projects: [project("scratch")] });
+    await show({ to: "repo", project: "scratch" });
+    expect(h.gone).toEqual([{ url: "/repo/scratch/architecture", replace: true }]);
+    await show({ to: "repo", project: "scratch", page: "memory" });
+    expect(h.gone.at(-1)).toEqual({ url: "/repo/scratch/architecture", replace: true });
+  });
+
+  it("checks repo setup once per entry, across page switches and redirects", async () => {
+    const { sent, show } = start({ projects: [ledger] });
+    await show({ to: "repo", project: "ledger" });
+    await show({ to: "repo", project: "ledger", page: "overview" });
+    await show({ to: "repo", project: "ledger", page: "architecture" });
+    expect(sent.filter((command) => command.kind === "check_repo_setup")).toHaveLength(1);
   });
 
   it("drops a validation that a later navigation overtook", async () => {

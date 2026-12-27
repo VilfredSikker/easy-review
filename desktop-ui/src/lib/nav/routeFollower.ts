@@ -6,6 +6,7 @@ import type { ResourceKey } from "$lib/protocol/generated/ResourceKey";
 import type { TabKey } from "$lib/protocol/generated/TabKey";
 import type { Tabs } from "$lib/protocol/generated/Tabs";
 import type { Versioned } from "$lib/protocol/generated/Versioned";
+import { shownPage } from "$lib/repoHomeModel";
 import type { Navigator } from "./navigator";
 import { tabIdentity } from "./tabIdentity";
 import { isTabRoute, type AppRoute, type RepoRoute, type TabRoute } from "./routes";
@@ -152,16 +153,16 @@ export class RouteFollower {
   private async onRepo(route: RepoRoute, turn: number): Promise<void> {
     const projects = await this.projects();
     if (turn !== this.turn) return;
-    if (projects) {
-      const project = projects.find((p) => p.id === route.project);
-      if (!project) {
-        await this.gone("That project was removed");
-        return;
-      }
-      this.enter(project);
+    const project = projects?.find((p) => p.id === route.project);
+    if (projects && !project) {
+      await this.gone("That project was removed");
+      return;
     }
-    this.deps.nav.record(route);
-    if (!route.page) await this.redirect({ ...route, page: this.deps.nav.lastRepoPage(route.project) });
+    if (project) this.enter(project);
+    const wanted = route.page ?? this.deps.nav.lastRepoPage(route.project);
+    const page = project ? shownPage(wanted, project) : wanted;
+    if (page === route.page) this.deps.nav.record(route);
+    else await this.redirect({ ...route, page });
   }
 
   private enter(project: Project): void {

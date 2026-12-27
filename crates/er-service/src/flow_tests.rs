@@ -129,6 +129,7 @@ fn view_of(repo: &str, bucket: &str) -> ReviewFlowInputs {
             repo_root: repo.into(),
             base_ref: "main".into(),
         },
+        proposals: Default::default(),
     }
 }
 
@@ -760,6 +761,7 @@ fn a_release_held_back_by_a_host_task_goes_through_when_it_ends() {
                 Ok(crate::agent_jobs::agent_prompt::AgentPromptRun {
                     run: er_agent::jobs::AgentRunHandle::new(),
                     result,
+                    cost_usd_est: None,
                 })
             },
         )

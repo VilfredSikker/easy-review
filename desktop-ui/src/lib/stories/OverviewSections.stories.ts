@@ -3,6 +3,7 @@ import OverviewFindings from "$lib/components/overview/OverviewFindings.svelte";
 import OverviewTour from "$lib/components/overview/OverviewTour.svelte";
 import OverviewActivity from "$lib/components/overview/OverviewActivity.svelte";
 import EmptyBucket from "$lib/components/overview/EmptyBucket.svelte";
+import OverviewRepoLink from "$lib/components/overview/OverviewRepoLink.svelte";
 import type { Ai, TourView } from "$lib/pageTypes";
 import {
   aiEmpty,
@@ -102,4 +103,14 @@ export const EmptyBucketSharedTour: StoryObj<typeof EmptyBucket> = {
       tour,
     },
   },
+};
+
+export const RepoAnalyticsLink: StoryObj<typeof OverviewRepoLink> = {
+  render: (args) => ({ Component: OverviewRepoLink, props: args }),
+  args: { name: "analytics", href: "/repo/ledger/analytics", text: "Review analytics are in Repo Home" },
+};
+
+export const RepoMemoryLink: StoryObj<typeof OverviewRepoLink> = {
+  render: (args) => ({ Component: OverviewRepoLink, props: args }),
+  args: { name: "memory", href: "/repo/ledger/memory", text: "Memory is in Repo Home" },
 };

@@ -51,11 +51,16 @@ fn review(args: &ReviewArgs) -> Result<u8> {
     let ports = Ports::cli();
     let repo = args.repo.clone().or_else(|| env("GITHUB_REPOSITORY"));
     let target = pr_bot::resolve_target(&ports, ".", repo.as_deref(), args.pr)?;
-    if !args.post {
-        start_review(&ports, args, &target)?;
-    }
+    let listed = if args.post {
+        None
+    } else {
+        Some(start_review(&ports, args, &target)?)
+    };
     let stored = pr_bot::read_review(&target, args.post)?;
     let mut report = pr_bot::report(&target, &stored);
+    if let Some(listed) = listed {
+        report = report.with_proposals(listed);
+    }
     if args.post {
         let bot_login = args
             .bot_login
@@ -83,7 +88,7 @@ fn review(args: &ReviewArgs) -> Result<u8> {
     Ok(report.exit_code())
 }
 
-fn start_review(ports: &Ports, args: &ReviewArgs, target: &PrTarget) -> Result<()> {
+fn start_review(ports: &Ports, args: &ReviewArgs, target: &PrTarget) -> Result<pr_bot::Proposals> {
     let base = match args.base.clone() {
         Some(base) => base,
         None => match env("GITHUB_BASE_REF") {

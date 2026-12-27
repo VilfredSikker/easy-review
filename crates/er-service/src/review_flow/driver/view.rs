@@ -106,6 +106,7 @@ pub fn review_flow_inputs(
         view_diff_hash: er_core::hash::compute_diff_hash(&raw),
         owned_rules: tab.owned_rules(),
         review_md_source: tab.review_md_source(),
+        proposals: super::ProposalHandling::Commit,
     })
 }
 

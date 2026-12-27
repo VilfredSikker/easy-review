@@ -87,6 +87,19 @@ pub fn capture_baseline(
 pub struct CommitReport {
     pub written: Vec<String>,
     pub dropped: Vec<String>,
+    pub evidence: std::collections::BTreeSet<String>,
+}
+
+fn finding_evidence<'a>(
+    files: impl Iterator<Item = (&'a String, &'a Vec<er_core::review::Finding>)>,
+) -> std::collections::BTreeSet<String> {
+    files
+        .flat_map(|(path, findings)| {
+            findings
+                .iter()
+                .map(move |finding| er_core::identity::no_repeat_key(path, &finding.title))
+        })
+        .collect()
 }
 
 pub fn commit_staged(
@@ -131,6 +144,7 @@ pub fn commit_contract(
         .map_err(|error| anyhow::anyhow!("{error}"))?;
     let mut written = Vec::new();
     let mut dropped = Vec::new();
+    let mut evidence = std::collections::BTreeSet::new();
     match contract {
         ArtifactContract::None => {}
         ArtifactContract::Review => {
@@ -162,6 +176,7 @@ pub fn commit_contract(
                 review.files.iter_mut().map(|(p, f)| (p, &mut f.findings)),
                 diff,
             );
+            evidence = finding_evidence(review.files.iter().map(|(p, f)| (p, &f.findings)));
             written.push(write_artifact(store, &guard, scope.clone(), (), &review)?);
             written.push(write_artifact(store, &guard, scope.clone(), (), &order)?);
             written.push(write_artifact(
@@ -185,6 +200,7 @@ pub fn commit_contract(
                 expert.files.iter_mut().map(|(p, f)| (p, &mut f.findings)),
                 staged_diff.as_deref().unwrap_or_default(),
             );
+            evidence = finding_evidence(expert.files.iter().map(|(p, f)| (p, &f.findings)));
             let slot = er_store::ExpertId::new(&id).map_err(|error| anyhow::anyhow!("{error}"))?;
             written.push(write_artifact(store, &guard, scope.clone(), slot, &expert)?);
         }
@@ -203,6 +219,7 @@ pub fn commit_contract(
                     .map(|(p, f)| (p, &mut f.findings)),
                 staged_diff.as_deref().unwrap_or_default(),
             );
+            evidence = finding_evidence(professor.files.iter().map(|(p, f)| (p, &f.findings)));
             written.push(write_artifact(
                 store,
                 &guard,
@@ -311,7 +328,11 @@ pub fn commit_contract(
             }
         }
     }
-    Ok(CommitReport { written, dropped })
+    Ok(CommitReport {
+        written,
+        dropped,
+        evidence,
+    })
 }
 
 // ADR 0142
@@ -575,6 +596,51 @@ fn scope_for(er_dir: &str) -> Result<Scope> {
 
 fn staged_diff(staging: &str) -> Result<String> {
     staged_diff_at(staging, "diff-tmp")
+}
+
+pub fn scoped_evidence(command_name: &str, staging: &str) -> std::collections::BTreeSet<String> {
+    let Some(overlay) = er_store::kinds::scoped_stamp::scoped_overlay_path(command_name) else {
+        return std::collections::BTreeSet::new();
+    };
+    let value = read_text(staging, &overlay)
+        .ok()
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok());
+    let Some(files) = value
+        .as_ref()
+        .and_then(|value| value.get("files"))
+        .and_then(serde_json::Value::as_object)
+    else {
+        return std::collections::BTreeSet::new();
+    };
+    files
+        .iter()
+        .flat_map(|(path, file)| {
+            file.get("findings")
+                .and_then(serde_json::Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(|finding| finding.get("title").and_then(serde_json::Value::as_str))
+                .map(move |title| er_core::identity::no_repeat_key(path, title))
+        })
+        .collect()
+}
+
+pub fn staged_proposals(staging: &str) -> Option<Result<String, String>> {
+    use std::io::Read;
+    let file = er_core::proposals::PROPOSALS_FILE;
+    let path = std::path::Path::new(staging).join(file);
+    let meta = std::fs::symlink_metadata(&path).ok()?;
+    if !meta.is_file() {
+        return Some(Err(format!("{file} is not a plain file")));
+    }
+    let limit = u64::try_from(er_core::proposals::MAX_FILE_BYTES).unwrap_or(u64::MAX) + 1;
+    let mut raw = String::new();
+    Some(
+        std::fs::File::open(&path)
+            .and_then(|opened| opened.take(limit).read_to_string(&mut raw))
+            .map(|_| raw)
+            .map_err(|error| format!("{file} could not be read: {error}")),
+    )
 }
 
 fn staged_diff_at(staging: &str, name: &str) -> Result<String> {

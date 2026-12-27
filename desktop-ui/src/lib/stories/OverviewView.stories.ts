@@ -56,7 +56,9 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-export const PullRequest: Story = { args: { snapshot: onPr } };
+export const PullRequest: Story = {
+  args: { snapshot: onPr, repoLinks: { analytics: "/repo/ledger/analytics", memory: "/repo/ledger/memory" } },
+};
 
 export const LocalBranch: Story = { args: { snapshot: { ...richSnapshot, pr: null, github: null } } };
 

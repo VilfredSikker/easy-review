@@ -33,6 +33,9 @@ fn learned(id: &str, text: &str) -> MemoryEntry {
         created_at: "2026-12-01T00:00:00Z".to_string(),
         updated_at: "2026-12-01T00:00:00Z".to_string(),
         edited: false,
+        scope: None,
+        kind: None,
+        proposal: None,
         extra: serde_json::Map::new(),
     }
 }
@@ -71,7 +74,8 @@ fn a_proposal_is_a_disabled_user_entry_and_leaves_held_entries_alone() {
                 "Keep SQL in one module.",
             ]),
         )
-        .unwrap();
+        .unwrap()
+        .value;
         assert_eq!(proposed.len(), 2);
         assert_eq!(proposed[0].text, "Prefer `Result` over panics.");
         assert_ne!(proposed[0].id, proposed[1].id);
@@ -194,5 +198,44 @@ fn proposals_stop_at_the_pending_limit_and_a_refusal_writes_nothing() {
             "{error:#}"
         );
         assert_eq!(std::fs::read(&path).unwrap(), before);
+    });
+}
+
+#[test]
+fn an_mcp_proposal_is_journaled_as_waiting_and_a_refused_one_is_not() {
+    use er_core::activity::{ActivityArea, ActivityResult, ActivityTrigger};
+    with_store(|| {
+        let store = managed_store();
+        let proposed =
+            propose_memory_entries(&store, OWNER, REPO, &texts(&["one", "two"])).unwrap();
+        assert_eq!(proposed.missed, None);
+        let proposed = proposed.value;
+        assert!(propose_memory_entries(&store, OWNER, REPO, &texts(&["one"])).is_err());
+        let entry = crate::activity::tests::only_entry(&store, OWNER, REPO);
+        assert_eq!(entry.area, ActivityArea::Memory);
+        assert_eq!(entry.change.kind, "memory_added");
+        let mut ids: Vec<String> = proposed.into_iter().map(|entry| entry.id).collect();
+        ids.sort();
+        assert_eq!(entry.change.subjects, ids);
+        assert_eq!(
+            entry.trigger,
+            ActivityTrigger::Mcp {
+                tool: "memory_add".into()
+            }
+        );
+        assert_eq!(entry.result, ActivityResult::Waiting);
+    });
+}
+
+#[test]
+fn an_mcp_proposal_over_a_damaged_journal_reports_the_miss() {
+    with_store(|| {
+        let store = managed_store();
+        let path = store.path(&er_store::kinds::activity::journal_key(OWNER, REPO).unwrap());
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, b"{ not json").unwrap();
+        let proposed = propose_memory_entries(&store, OWNER, REPO, &texts(&["one"])).unwrap();
+        assert_eq!(proposed.value.len(), 1);
+        assert!(proposed.missed.unwrap().contains("journal did not record"));
     });
 }

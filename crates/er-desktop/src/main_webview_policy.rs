@@ -1,6 +1,6 @@
 //! Navigation policy for the main app webview — block external URLs in-app.
 
-use tauri::webview::NewWindowResponse;
+use tauri::webview::{DownloadEvent, NewWindowResponse};
 use tauri::Url;
 
 fn is_local_app_host(host: &str) -> bool {
@@ -39,6 +39,20 @@ pub fn handle_main_webview_navigation(url: &Url) -> bool {
         log_policy_event("main_webview_navigation_deny", url);
     }
     false
+}
+
+pub fn is_allowed_main_webview_download(url: &Url) -> bool {
+    url.scheme() == "blob"
+}
+
+pub fn handle_main_webview_download<R: tauri::Runtime>(
+    _webview: tauri::Webview<R>,
+    event: DownloadEvent<'_>,
+) -> bool {
+    match event {
+        DownloadEvent::Requested { url, .. } => is_allowed_main_webview_download(&url),
+        _ => true,
+    }
 }
 
 /// `on_new_window` handler: never spawn a second app window for external links.
@@ -103,6 +117,16 @@ mod tests {
     fn denies_github() {
         assert!(!is_allowed_main_webview_url(&parse(
             "https://github.com/owner/repo/pull/1"
+        )));
+    }
+
+    #[test]
+    fn only_a_page_made_file_may_be_downloaded() {
+        assert!(is_allowed_main_webview_download(&parse(
+            "blob:tauri://localhost/5f0e"
+        )));
+        assert!(!is_allowed_main_webview_download(&parse(
+            "https://northwind.test/ledger.zip"
         )));
     }
 }

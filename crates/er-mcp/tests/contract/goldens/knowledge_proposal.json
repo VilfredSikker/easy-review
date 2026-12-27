@@ -1,0 +1,169 @@
+[
+  {
+    "arguments": {
+      "repo": "northwind/ledger"
+    },
+    "reply": {
+      "content": [
+        {
+          "json": {
+            "docs": [],
+            "pending": 0,
+            "project": null,
+            "repo": "northwind/ledger",
+            "stale_threshold_pct": 30
+          },
+          "type": "text"
+        }
+      ],
+      "isError": false,
+      "resultType": "complete"
+    },
+    "tool": "knowledge_get"
+  },
+  {
+    "arguments": {
+      "changes": [
+        {
+          "body": "Ledger exports‮ run nightly.\r\n",
+          "reason": "No doc covers exports",
+          "section": "Exports"
+        }
+      ],
+      "repo": "northwind/ledger"
+    },
+    "reply": {
+      "content": [
+        {
+          "json": {
+            "pending": [
+              {
+                "doc_id": null,
+                "id": "<pending-id-1>",
+                "kind": "new_doc"
+              }
+            ],
+            "project": null,
+            "repo": "northwind/ledger"
+          },
+          "type": "text"
+        }
+      ],
+      "isError": false,
+      "resultType": "complete"
+    },
+    "tool": "knowledge_propose"
+  },
+  {
+    "arguments": {
+      "changes": [],
+      "repo": "northwind/ledger"
+    },
+    "reply": {
+      "error": {
+        "code": -32602,
+        "message": "propose at least one knowledge change"
+      }
+    },
+    "tool": "knowledge_propose"
+  },
+  {
+    "arguments": {
+      "changes": [
+        {
+          "doc_id": "doc-missing",
+          "verify": true
+        }
+      ],
+      "repo": "northwind/ledger"
+    },
+    "reply": {
+      "error": {
+        "code": -32602,
+        "message": "nothing was proposed: knowledge[0]: doc 'doc-missing' does not exist"
+      }
+    },
+    "tool": "knowledge_propose"
+  },
+  {
+    "arguments": {
+      "changes": [
+        {
+          "body": "x",
+          "evidence": [
+            "src/a.rs::leak"
+          ],
+          "reason": "y"
+        }
+      ],
+      "repo": "northwind/ledger"
+    },
+    "reply": {
+      "error": {
+        "code": -32602,
+        "message": "nothing was proposed: knowledge[0]: evidence 'src/a.rs::leak' is not from this run"
+      }
+    },
+    "tool": "knowledge_propose"
+  },
+  {
+    "arguments": {
+      "changes": [
+        {
+          "body": "x",
+          "reason": "y",
+          "tone": "urgent"
+        }
+      ],
+      "repo": "northwind/ledger"
+    },
+    "reply": {
+      "error": {
+        "code": -32602,
+        "message": "nothing was proposed: knowledge[0]: unknown key 'tone'"
+      }
+    },
+    "tool": "knowledge_propose"
+  },
+  {
+    "arguments": {
+      "changes": [
+        {
+          "body": "Ledger exports run nightly.",
+          "reason": "No doc covers exports",
+          "section": "Exports"
+        }
+      ],
+      "repo": "northwind/ledger"
+    },
+    "reply": {
+      "error": {
+        "code": -32602,
+        "message": "The same new doc is already waiting for review"
+      }
+    },
+    "tool": "knowledge_propose"
+  },
+  {
+    "arguments": {
+      "repo": "northwind/ledger"
+    },
+    "reply": {
+      "content": [
+        {
+          "json": {
+            "docs": [],
+            "pending": 1,
+            "project": null,
+            "repo": "northwind/ledger",
+            "stale_threshold_pct": 30
+          },
+          "type": "text"
+        }
+      ],
+      "isError": false,
+      "resultType": "complete"
+    },
+    "tool": "knowledge_get"
+  }
+]

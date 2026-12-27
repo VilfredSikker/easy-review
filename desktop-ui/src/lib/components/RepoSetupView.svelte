@@ -7,8 +7,8 @@
     setup: RepoSetup | null;
     progress: string[];
     onstart: () => void;
-    onlater: () => void;
-    onaccept: () => void;
+    onlater?: () => void;
+    onaccept?: () => void;
     oneditrules: () => void;
   }
 
@@ -138,17 +138,23 @@
         Run again · {agentCalls(plan)}
       </button>
     {/if}
-    <button type="button" data-rs-focus={focus === "accept" || undefined} onclick={onaccept} class="px-3 py-1.5 rounded-md bg-accent text-on-accent text-[12px] font-medium hover:bg-accent-hover">
-      Accept
-    </button>
+    {#if onaccept}
+      <button type="button" data-rs-focus={focus === "accept" || undefined} onclick={onaccept} class="px-3 py-1.5 rounded-md bg-accent text-on-accent text-[12px] font-medium hover:bg-accent-hover">
+        Accept
+      </button>
+    {/if}
   {:else if pane === "progress"}
+    {#if onlater}
     <button type="button" data-rs-focus={focus === "hide" || undefined} onclick={onlater} class="px-3 py-1.5 rounded-md border border-border text-[12px] text-fg-2 hover:bg-hover">
       Hide <span class="font-mono text-[10.5px] text-muted">esc</span>
     </button>
+    {/if}
   {:else}
+    {#if onlater}
     <button type="button" data-rs-focus={focus === "later" || undefined} onclick={onlater} class="px-3 py-1.5 rounded-md text-[12px] text-fg-3 hover:bg-hover hover:text-fg">
       {pane === "offer" ? "Not now" : "Close"} <span class="font-mono text-[10.5px] text-muted">esc</span>
     </button>
+    {/if}
     {#if canStart(setup) && plan}
       <button type="button" data-rs-start onclick={onstart} class="px-3 py-1.5 rounded-md bg-accent text-on-accent text-[12px] font-medium hover:bg-accent-hover">
         {pane === "failed" ? "Run again" : "Run setup"} · {agentCalls(plan)}

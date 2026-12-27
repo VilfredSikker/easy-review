@@ -11,6 +11,7 @@ use er_core::pr_bot::{
     review_outcome, stored_credentials, PrBotReport, ReviewOutcome,
 };
 use er_core::pr_bot_post::PrBotFindingInput;
+pub use er_core::proposals::Proposals;
 use er_core::review_flow::FlowState;
 use er_core::review_md::ReviewMdSource;
 use er_core::task_target::BackgroundTaskTarget;
@@ -19,7 +20,7 @@ use er_github::ports::Ports;
 use crate::deps::WorkspaceDeps;
 use crate::protocol::{Command, FlowCommand, FlowContext};
 use crate::review_flow::arena::ArenaScope;
-use crate::review_flow::driver::{filtered_review_diff, ReviewFlowInputs};
+use crate::review_flow::driver::{filtered_review_diff, ProposalHandling, ReviewFlowInputs};
 use crate::{spawn, WorkspaceHandle, WorkspaceView};
 
 pub use er_core::pr_bot::{
@@ -188,7 +189,12 @@ pub fn preflight_agents(config: &ErConfig, env: &EnvVars) -> Result<()> {
     Ok(())
 }
 
-pub fn run_review(ports: &Ports, config: &ErConfig, target: &PrTarget, base: &str) -> Result<()> {
+pub fn run_review(
+    ports: &Ports,
+    config: &ErConfig,
+    target: &PrTarget,
+    base: &str,
+) -> Result<Proposals> {
     let er_dir = target.bucket();
     if er_dir.is_empty() {
         bail!("cannot resolve storage for {}#{}", target.slug(), target.pr);
@@ -229,7 +235,12 @@ pub fn run_review(ports: &Ports, config: &ErConfig, target: &PrTarget, base: &st
                     bail!("the review flow still waits for a Deep confirmation after it was run as Standard; the review is incomplete");
                 }
             }
-            Phase::Over => return Ok(()),
+            Phase::Over => {
+                return Ok(view
+                    .review_flow(&er_dir)
+                    .and_then(|live| live.flow.listed_proposals.clone())
+                    .unwrap_or_default())
+            }
             Phase::Missing => bail!("the review flow disappeared before it finished"),
         }
         let _ = events.recv_timeout(POLL);
@@ -323,6 +334,7 @@ fn review_inputs(
             repo_root: target.repo_root.clone(),
             base_ref: base.to_string(),
         },
+        proposals: ProposalHandling::ListOnly,
     })
 }
 

@@ -2,11 +2,12 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::{
-    Annotations, ArenaEstimate, ArenaPlan, ArenaRun, ArenaRuns, AvailableBranches, AvailablePrs,
-    Branches, BrowserAnnotationList, BrowserAsset, DiffPaths, FileHunks, FilePreview, ImagePreview,
-    Inbox, Jobs, Log, Memory, Panels, PendingReview, PrStatus, Projects, Prs, RepoAnalytics,
-    RepoSetup, ReviewJson, ReviewRevisions, Risk, Session, Settings, TabDiff, TabPr, TabReviewed,
-    TabRow, TabView, TaskLog, Worktrees,
+    Activity, Annotations, ArchMap, ArchOverlay, ArenaEstimate, ArenaPlan, ArenaRun, ArenaRuns,
+    AvailableBranches, AvailablePrs, Branches, BrowserAnnotationList, BrowserAsset, DiffPaths,
+    FileHunks, FilePreview, ImagePreview, Inbox, Jobs, Knowledge, Log, Memory, Panels,
+    PendingReview, PrStatus, Projects, Prs, RepoAnalytics, RepoFindings, RepoHead, RepoSetup,
+    ReviewJson, ReviewRevisions, Risk, Session, Settings, TabDiff, TabPr, TabReviewed, TabRow,
+    TabView, TaskLog, Worktrees,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, TS)]
@@ -123,12 +124,38 @@ pub enum ResourceKey {
     },
     Analytics {
         remote: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        window_days: Option<u32>,
     },
     RepoSetup {
         root: String,
     },
     Memory {
         remote: String,
+    },
+    Knowledge {
+        remote: String,
+        root: String,
+    },
+    Activity {
+        remote: String,
+    },
+    ArchMap {
+        remote: String,
+        root: String,
+    },
+    ArchOverlay {
+        remote: String,
+        root: String,
+        #[ts(type = "number")]
+        pr: u64,
+    },
+    RepoFindings {
+        remote: String,
+    },
+    RepoHead {
+        root: String,
     },
 }
 
@@ -172,6 +199,12 @@ pub enum Resource {
     Analytics(RepoAnalytics),
     RepoSetup(Box<RepoSetup>),
     Memory(Memory),
+    Knowledge(Box<Knowledge>),
+    Activity(Box<Activity>),
+    ArchMap(Box<ArchMap>),
+    ArchOverlay(Box<ArchOverlay>),
+    RepoFindings(RepoFindings),
+    RepoHead(RepoHead),
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]

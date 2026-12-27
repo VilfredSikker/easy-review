@@ -39,6 +39,7 @@ fn task(id: &str, status: &str) -> TaskJob {
         error: None,
         started_at_ms: 0,
         finished_at_ms: Some(1),
+        cost_usd_est: None,
     }
 }
 

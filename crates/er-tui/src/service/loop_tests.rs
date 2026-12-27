@@ -9,7 +9,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use er_git::{BlameRequest, CliGit, CommitInfo, Git, GitError, LineAttribution, Worktree};
+use er_git::{BlameRequest, CliGit, CommitInfo, Git, GitError, LineAttribution, NumStat, Worktree};
 use er_github::ports::Ports;
 use er_service::front_end::TabKey;
 use er_service::{Command, TabContent};
@@ -311,6 +311,9 @@ impl Git for GatedGit {
         detect_base_branch(repo_root: &str) -> Result<String, GitError>;
         diff_raw_file(mode: &str, base: &str, repo_root: &str, path: &str, context_lines: Option<usize>, head_ref: Option<&str>) -> Result<String, GitError>;
         diff_raw_range(from: &str, to: &str, repo_root: &str) -> Result<String, GitError>;
+        line_counts_at(root: &str, rev: &str, paths: &[String]) -> Result<HashMap<String, u64>, GitError>;
+        diff_numstat(root: &str, from: &str, to: &str, pathspecs: &[String]) -> Result<Vec<NumStat>, GitError>;
+        is_ancestor(root: &str, a: &str, b: &str) -> Result<bool, GitError>;
         diff_checkout_against_base(root: &str, base: &str) -> Result<String, GitError>;
         diff_against_branch(root: &str, base: &str, branch: &str) -> Result<String, GitError>;
         diff_commit(hash: &str, repo_root: &str) -> Result<String, GitError>;

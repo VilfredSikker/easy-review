@@ -7,6 +7,7 @@ use er_core::risk_rules::{IMPORTANCE_JSON_BEGIN, IMPORTANCE_JSON_END};
 use er_core::setup_digest::{setup_entry_id, SETUP_DIGEST_JSON_BEGIN, SETUP_DIGEST_JSON_END};
 use er_git::CliGit;
 use er_store::kinds::memory::load_memory;
+use er_store::kinds::memory::update_memory;
 use er_store::kinds::repo_profile::load_repo_profile;
 use std::collections::BTreeMap;
 use std::os::unix::process::ExitStatusExt;
@@ -19,8 +20,8 @@ pub(super) const OWNER: &str = "acme";
 pub(super) const REPO: &str = "widgets";
 
 pub(super) struct Agent {
-    digest: Mutex<serde_json::Value>,
-    importance: Mutex<Option<serde_json::Value>>,
+    pub(super) digest: Mutex<serde_json::Value>,
+    pub(super) importance: Mutex<Option<serde_json::Value>>,
     kinds: Mutex<Vec<String>>,
     staged: Mutex<BTreeMap<String, String>>,
 }
@@ -168,16 +169,31 @@ fn setup(fixture: &Fixture, agent: &Agent) -> anyhow::Result<SetupOutcome> {
     setup_with(fixture, agent, &claude_config())
 }
 
-fn setup_with(fixture: &Fixture, agent: &Agent, config: &ErConfig) -> anyhow::Result<SetupOutcome> {
+pub(super) fn setup_with(
+    fixture: &Fixture,
+    agent: &Agent,
+    config: &ErConfig,
+) -> anyhow::Result<SetupOutcome> {
+    setup_on(fixture, agent, config, &no_map())
+}
+
+pub(super) fn setup_on(
+    fixture: &Fixture,
+    agent: &Agent,
+    config: &ErConfig,
+    arch: &crate::arch::ArchRunner,
+) -> anyhow::Result<SetupOutcome> {
     er_store::root::with_test_storage_root(&fixture.storage, || {
         let git: Arc<dyn Git> = Arc::new(CliGit);
         let github = er_github::ports::Ports::for_test().github;
         let (log, _lines) = std::sync::mpsc::channel();
         run_setup(&SetupRun {
+            priced: &|_| {},
             request: &fixture.request,
             git: &git,
             github: &github,
             store: &er_store::layout::store(),
+            arch,
             config,
             selection: &AiSelection::default(),
             sink: agent,
@@ -185,6 +201,10 @@ fn setup_with(fixture: &Fixture, agent: &Agent, config: &ErConfig) -> anyhow::Re
             log: &log,
         })
     })
+}
+
+pub(super) fn no_map() -> crate::arch::ArchRunner {
+    crate::arch::ArchRunner::on_path(std::env::temp_dir(), std::ffi::OsString::new())
 }
 
 pub(super) fn memory(fixture: &Fixture) -> Vec<MemoryEntry> {
@@ -228,14 +248,17 @@ fn setup_on_a_fresh_repo_writes_a_profile_risk_rules_and_seed_memory() -> anyhow
 
     let outcome = setup(&fixture, &agent)?;
 
+    let SetupOutcome::Written(writes) = outcome else {
+        panic!("setup wrote nothing: {outcome:?}");
+    };
     assert_eq!(
-        outcome,
-        SetupOutcome::Written(SetupWrites {
-            entries: 2,
-            dropped: 1,
-            memory: true,
-            profile: true,
-        })
+        (
+            writes.entries,
+            writes.dropped,
+            writes.memory,
+            writes.profile
+        ),
+        (2, 1, true, true)
     );
     assert_eq!(
         agent.kinds(),
@@ -319,6 +342,9 @@ fn user_edited_and_user_owned_entries_survive_a_rerun() -> anyhow::Result<()> {
         created_at: "2026-12-01T00:00:00Z".into(),
         updated_at: "2026-12-01T00:00:00Z".into(),
         edited: false,
+        scope: None,
+        kind: None,
+        proposal: None,
         extra: serde_json::Map::new(),
     };
     update_memory(OWNER, REPO, &store, |entries| {
@@ -588,8 +614,15 @@ fn a_started_setup_is_one_task_row_that_finishes_done() -> anyhow::Result<()> {
         };
         let agent = Arc::new(Agent::new(two_rules("")));
 
-        let id = start_with(&host, &hooks, fixture.request.clone(), None, agent.clone())
-            .map_err(|error| anyhow::anyhow!(error.message))?;
+        let id = start_with(
+            &host,
+            &hooks,
+            fixture.request.clone(),
+            None,
+            agent.clone(),
+            no_map(),
+        )
+        .map_err(|error| anyhow::anyhow!(error.message))?;
 
         let row = finished.recv_timeout(Duration::from_secs(20))?;
         assert_eq!(row.id, id);
@@ -619,9 +652,16 @@ fn headless(fixture: &Fixture, agent: &Agent) -> anyhow::Result<(SetupOutcome, V
     er_store::root::with_test_storage_root(&fixture.storage, || {
         let lines = Mutex::new(Vec::new());
         let plan = plan(&ports(), fixture.repo.to_str().unwrap())?;
-        let outcome = run_headless_with(&ports(), &plan, &claude_config(), agent, &|line| {
-            lines.lock().unwrap().push(line.to_string());
-        })?;
+        let outcome = run_headless_with(
+            &ports(),
+            &plan,
+            &claude_config(),
+            agent,
+            &no_map(),
+            &|line| {
+                lines.lock().unwrap().push(line.to_string());
+            },
+        )?;
         Ok((outcome, lines.into_inner().unwrap()))
     })
 }
@@ -774,7 +814,14 @@ fn a_run_reads_the_planned_commit_even_after_the_branch_moves() -> anyhow::Resul
     git(&fixture.repo, &["commit", "-q", "-m", "moved"]);
 
     er_store::root::with_test_storage_root(&fixture.storage, || {
-        run_headless_with(&ports(), &planned, &claude_config(), &agent, &|_| {})
+        run_headless_with(
+            &ports(),
+            &planned,
+            &claude_config(),
+            &agent,
+            &no_map(),
+            &|_| {},
+        )
     })?;
 
     let store = ArtifactStore::new(&fixture.storage);
@@ -783,5 +830,129 @@ fn a_run_reads_the_planned_commit_even_after_the_branch_moves() -> anyhow::Resul
         .instruction_files
         .iter()
         .any(|file| file.path == "AGENTS.md"));
+    Ok(())
+}
+
+#[test]
+fn a_setup_run_is_one_journal_entry_and_an_unchanged_rerun_adds_none() -> anyhow::Result<()> {
+    use er_core::activity::{ActivityArea, ActivityResult, ActivityTrigger};
+    let fixture = fixture();
+    let agent = Agent::new(two_rules(""));
+    setup(&fixture, &agent)?;
+    let store = ArtifactStore::new(&fixture.storage);
+    let entry = crate::activity::tests::only_entry(&store, OWNER, REPO);
+    assert_eq!(entry.area, ActivityArea::Setup);
+    assert_eq!(entry.change.kind, "setup_written");
+    assert_eq!(
+        entry.change.subjects,
+        [MEMORY_SUBJECT, PROFILE_SUBJECT, RISK_RULES_SUBJECT]
+    );
+    assert!(
+        matches!(&entry.trigger, ActivityTrigger::SetupRun { run } if run.starts_with("setup-"))
+    );
+    assert_eq!(entry.result, ActivityResult::Applied);
+    assert_eq!(setup(&fixture, &agent)?, SetupOutcome::Unchanged);
+    assert_eq!(
+        crate::activity::tests::entries(&store, OWNER, REPO).len(),
+        1
+    );
+    Ok(())
+}
+
+#[test]
+fn clearing_an_earlier_not_now_is_journaled_with_the_run() -> anyhow::Result<()> {
+    use er_core::activity::ActivityTrigger;
+    let fixture = fixture();
+    let agent = Agent::new(two_rules(""));
+    setup(&fixture, &agent)?;
+    let store = ArtifactStore::new(&fixture.storage);
+    er_store::kinds::setup_dismissal::record_setup_dismissal(OWNER, REPO, &store)?;
+    assert_eq!(setup(&fixture, &agent)?, SetupOutcome::Unchanged);
+    assert!(er_store::kinds::setup_dismissal::load_setup_dismissal(OWNER, REPO, &store).is_none());
+    let held = crate::activity::tests::entries(&store, OWNER, REPO);
+    assert_eq!(held.len(), 2, "{held:#?}");
+    assert_eq!(held[1].change.subjects, [DISMISSAL_SUBJECT]);
+    assert!(matches!(&held[1].trigger, ActivityTrigger::SetupRun { .. }));
+    Ok(())
+}
+
+#[test]
+fn a_cli_run_is_one_journal_entry_with_a_row_per_step() -> anyhow::Result<()> {
+    use er_core::activity::StepResult;
+    let fixture = fixture();
+    let agent = Agent::new(two_rules(""));
+    headless(&fixture, &agent)?;
+    let store = ArtifactStore::new(&fixture.storage);
+    let entry = crate::activity::tests::only_entry(&store, OWNER, REPO);
+    let steps: Vec<(&str, Option<&str>, &StepResult)> = entry
+        .steps
+        .iter()
+        .map(|step| (step.step.as_str(), step.agent.as_deref(), &step.result))
+        .collect();
+    assert_eq!(
+        steps,
+        [
+            (STEP_READ, None, &StepResult::Done),
+            (STEP_MAP, None, &StepResult::Skipped),
+            (STEP_DIGEST, Some("claude"), &StepResult::Done),
+            (STEP_RANK, Some("claude"), &StepResult::Done),
+            (STEP_WRITE, None, &StepResult::Done),
+        ]
+    );
+    assert_eq!(entry.steps[4].wrote, [MEMORY_SUBJECT, PROFILE_SUBJECT]);
+    let shown = er_store::root::with_test_storage_root(&fixture.storage, || {
+        offer::last_run(&er_store::layout::store(), OWNER, REPO)
+    })
+    .expect("the run is shown as the last run");
+    assert_eq!(shown.entry_id, entry.id);
+    assert_eq!(shown.steps.len(), 5);
+    Ok(())
+}
+
+#[test]
+fn a_repo_with_no_instruction_files_skips_the_digest_step() -> anyhow::Result<()> {
+    use er_core::activity::StepResult;
+    let fixture = fixture();
+    git(
+        &fixture.repo,
+        &["rm", "-q", "-f", "CLAUDE.md", "docs/adr/0001-why.md"],
+    );
+    git(&fixture.repo, &["commit", "-q", "-m", "no rules"]);
+    setup(&fixture, &Agent::new(serde_json::json!({"entries": []})))?;
+    let store = ArtifactStore::new(&fixture.storage);
+    let entry = crate::activity::tests::only_entry(&store, OWNER, REPO);
+    let digest = entry
+        .steps
+        .iter()
+        .find(|step| step.step == STEP_DIGEST)
+        .expect("a digest step row");
+    assert_eq!(digest.result, StepResult::Skipped);
+    assert_eq!(digest.agent, None);
+    Ok(())
+}
+
+#[test]
+fn clearing_a_not_now_on_an_unchanged_run_records_the_read_and_the_clear() -> anyhow::Result<()> {
+    use er_core::activity::StepResult;
+    let fixture = fixture();
+    let agent = Agent::new(two_rules(""));
+    setup(&fixture, &agent)?;
+    let store = ArtifactStore::new(&fixture.storage);
+    er_store::kinds::setup_dismissal::record_setup_dismissal(OWNER, REPO, &store)?;
+    setup(&fixture, &agent)?;
+    let held = crate::activity::tests::entries(&store, OWNER, REPO);
+    let steps: Vec<(&str, &StepResult)> = held[1]
+        .steps
+        .iter()
+        .map(|step| (step.step.as_str(), &step.result))
+        .collect();
+    assert_eq!(
+        steps,
+        [
+            (STEP_READ, &StepResult::Unchanged),
+            (STEP_CLEAR, &StepResult::Done)
+        ]
+    );
+    assert_eq!(held[1].steps[1].wrote, [DISMISSAL_SUBJECT]);
     Ok(())
 }

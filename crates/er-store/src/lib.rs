@@ -36,7 +36,7 @@ pub use lock::{
 };
 pub use recovery::{ArtifactSnapshot, BackupSnapshot};
 pub use registry::{Pattern, Registry};
-pub use store::{ArtifactStore, MAX_ARTIFACT_BYTES};
+pub use store::{ArtifactStore, JsonMark, MAX_ARTIFACT_BYTES};
 pub use time::format_rfc3339_utc;
 
 pub fn ignore_patterns() -> Vec<crate::registry::Pattern> {

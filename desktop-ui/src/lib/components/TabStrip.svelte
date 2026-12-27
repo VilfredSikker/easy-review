@@ -23,6 +23,7 @@
     rightCollapsed?: boolean;
     /** Tab idxs with AI work in flight; derived from the live snapshot when omitted (Storybook). */
     runningTabs?: ReadonlySet<number>;
+    noneActive?: boolean;
   }
 
   let {
@@ -35,6 +36,7 @@
     onToggleRightCollapse,
     rightCollapsed = false,
     runningTabs: runningProp,
+    noneActive = false,
   }: Props = $props();
 
   // Default to the live tabs; props win when supplied (Storybook).
@@ -182,7 +184,9 @@
     <!-- svelte-ignore a11y_click_events_have_key_events -->
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div
-      class="wtab group {tab.is_active ? 'on' : ''} {dragFrom === i ? 'opacity-50' : ''}"
+      class="wtab group {tab.is_active && !noneActive ? 'on' : ''} {dragFrom === i ? 'opacity-50' : ''}"
+      aria-current={tab.is_active && !noneActive ? "page" : undefined}
+      data-testid="tab-strip-tab"
       onclick={() => select(tab.idx)}
       onauxclick={(e) => handleAuxClick(e, tab.idx)}
       title={`${tab.repo_root} — Click to switch · Middle-click to close`}

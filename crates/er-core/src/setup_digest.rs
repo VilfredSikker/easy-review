@@ -10,6 +10,10 @@ pub const MAX_SETUP_TEXT_CHARS: usize = 300;
 pub const MAX_RULE_KEY_CHARS: usize = 64;
 pub const MAX_DIGEST_REPLY_BYTES: usize = 512 * 1024;
 pub const MAX_DIGEST_INPUT_BYTES: usize = 2 * 1024 * 1024;
+pub const MAX_SETUP_DOC_BYTES: usize = 6 * 1024;
+pub const MAX_SETUP_PART_DOCS: usize = 24;
+pub const SETUP_DOC_TOPICS: [&str; 3] = ["architecture", "testing", "conventions"];
+pub const SETUP_PART_TOPIC: &str = "part";
 
 fn hidden(c: char) -> bool {
     c.is_control() || is_invisible(c)
@@ -56,18 +60,7 @@ pub fn parse_setup_digest(
     files: &[InstructionFile],
     now: &str,
 ) -> Result<SetupDigest, DigestError> {
-    if reply.len() > MAX_DIGEST_REPLY_BYTES {
-        return Err(DigestError::TooLarge);
-    }
-    let (_, rest) = reply
-        .rsplit_once(SETUP_DIGEST_JSON_BEGIN)
-        .ok_or(DigestError::NoBlock)?;
-    let (body, _) = rest
-        .split_once(SETUP_DIGEST_JSON_END)
-        .ok_or(DigestError::NoBlock)?;
-    let value: serde_json::Value =
-        serde_json::from_str(body.trim()).map_err(|_| DigestError::NotJson)?;
-    let object = value.as_object().ok_or(DigestError::NotJson)?;
+    let object = digest_object(reply)?;
     let offered = object
         .get("entries")
         .and_then(serde_json::Value::as_array)
@@ -95,6 +88,24 @@ pub fn parse_setup_digest(
         dropped: offered.len() - entries.len(),
         entries,
     })
+}
+
+pub fn digest_object(
+    reply: &str,
+) -> Result<serde_json::Map<String, serde_json::Value>, DigestError> {
+    if reply.len() > MAX_DIGEST_REPLY_BYTES {
+        return Err(DigestError::TooLarge);
+    }
+    let (_, rest) = reply
+        .rsplit_once(SETUP_DIGEST_JSON_BEGIN)
+        .ok_or(DigestError::NoBlock)?;
+    let (body, _) = rest
+        .split_once(SETUP_DIGEST_JSON_END)
+        .ok_or(DigestError::NoBlock)?;
+    match serde_json::from_str(body.trim()) {
+        Ok(serde_json::Value::Object(object)) => Ok(object),
+        _ => Err(DigestError::NotJson),
+    }
 }
 
 fn accepted(raw: &serde_json::Value, files: &[InstructionFile], now: &str) -> Option<MemoryEntry> {
@@ -132,6 +143,9 @@ fn accepted(raw: &serde_json::Value, files: &[InstructionFile], now: &str) -> Op
         created_at: now.to_string(),
         updated_at: now.to_string(),
         edited: false,
+        scope: None,
+        kind: None,
+        proposal: None,
         extra: serde_json::Map::new(),
     })
 }

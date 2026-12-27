@@ -22,6 +22,10 @@ pub(super) enum FlowProducer {
 }
 
 impl FlowProducer {
+    pub(super) const fn offers_proposals(&self) -> bool {
+        !matches!(self, Self::Triage)
+    }
+
     fn relative_output(&self) -> Result<PathBuf> {
         match self {
             Self::Triage => Ok(PathBuf::from("triage.json")),

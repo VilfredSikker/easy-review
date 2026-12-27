@@ -1,18 +1,19 @@
 use anyhow::{Context, Result};
+use er_core::activity::ActivityResult;
 use er_core::memory_condense::{
     apply_rule, cap_groups, proposals_from_reply, reword, rule_groups, validate_proposals,
     CondenseGroup, CondenseProposal,
 };
 use er_core::memory_feedback::FeedbackEvent;
 use er_git::Git;
-use er_store::kinds::memory::update_memory;
 use er_store::kinds::memory_feedback::collect_feedback;
 use er_store::ArtifactStore;
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CondenseCommit {
     pub written: usize,
     pub dropped: usize,
+    pub missed: Option<String>,
 }
 
 pub fn condense_repo(
@@ -63,16 +64,29 @@ pub fn commit_proposals(
         return Ok(CondenseCommit {
             written: 0,
             dropped,
+            missed: None,
         });
     }
     let stamp = er_core::clock::now_rfc3339();
     let mut written = 0;
-    update_memory(owner, repo, store, |entries| {
-        let groups = rule_input(&collect_feedback(store, owner, repo));
-        apply_rule(entries, &groups, &stamp);
-        written = reword(entries, &outcome.rewordings);
-    })?;
-    Ok(CondenseCommit { written, dropped })
+    let journaled = crate::activity::update_memory_journaled(
+        store,
+        owner,
+        repo,
+        crate::activity::user("condense_memory"),
+        ActivityResult::Applied,
+        |entries| {
+            let groups = rule_input(&collect_feedback(store, owner, repo));
+            apply_rule(entries, &groups, &stamp);
+            written = reword(entries, &outcome.rewordings);
+            Ok(())
+        },
+    )?;
+    Ok(CondenseCommit {
+        written,
+        dropped,
+        missed: journaled.missed,
+    })
 }
 
 #[cfg(test)]

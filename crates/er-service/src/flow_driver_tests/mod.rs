@@ -17,6 +17,7 @@ use crate::protocol::FlowContext;
 
 mod driver;
 mod producers;
+mod proposals;
 mod record;
 mod results;
 mod views;

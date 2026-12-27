@@ -19,7 +19,7 @@ import type { DiffListState } from "$lib/diffList/diffListState";
 import { rightRail } from "$lib/stores/rightRail.svelte";
 import type { Navigator } from "$lib/nav/navigator";
 import type { ReviewPageName } from "$lib/nav/routes";
-import { showPage, shownReviewPage } from "$lib/nav/entryPoints";
+import { leaveRepoHome, showPage, shownRepoProject, shownReviewPage } from "$lib/nav/entryPoints";
 import { copyReviewExport } from "./quickExport";
 import { arena } from "./arena.svelte";
 import { isAppShortcutAction, isMenuOwnedKey, type AppShortcutAction } from "$lib/menuOwnedKeys";
@@ -350,6 +350,13 @@ function handleBareKey(e: KeyboardEvent, nav: Navigator, diff: () => DiffListSta
   if (page && nav.pageAvailable(page)) {
     e.preventDefault();
     void showPage(nav, page);
+    return;
+  }
+  if (shownRepoProject(nav.current) !== null) {
+    if (e.key === "Escape" && !app.showEmptyState) {
+      e.preventDefault();
+      void leaveRepoHome(nav);
+    }
     return;
   }
   // The Inbox page binds its own j/k/u/Enter; diff keys would act on a hidden diff.

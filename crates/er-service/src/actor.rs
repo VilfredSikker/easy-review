@@ -194,6 +194,12 @@ fn spawn_fetch(
     });
 }
 
+fn tell_missed(tx: &Sender<ActorMsg>, missed: Option<String>) {
+    if let Some(missed) = missed {
+        let _ = tx.send(ActorMsg::Notice(missed));
+    }
+}
+
 pub(crate) fn spawn_effect<R: Into<Effected>>(
     tx: &Sender<ActorMsg>,
     reply: ReplySender,
@@ -709,10 +715,11 @@ fn handle_command(
             remember,
         } => {
             let deps_off = deps.clone();
+            let notices = tx.clone();
             let learn =
                 crate::memory_rule::learns_from(disposition).then(|| (deps.clone(), tx.clone()));
             spawn_ai_write(deps, state, tx, reply, context, move |context| {
-                crate::memory_page::dismiss_for_tab(
+                let missed = crate::memory_page::dismiss_for_tab(
                     deps_off.ports(),
                     context,
                     &finding_id,
@@ -720,6 +727,7 @@ fn handle_command(
                     reason.as_deref(),
                     remember,
                 )?;
+                tell_missed(&notices, missed);
                 if let Some((deps, tx)) = learn {
                     crate::memory_rule::after_dismissal(&deps, context, tx);
                 }
@@ -737,8 +745,11 @@ fn handle_command(
         }
         Command::EditMemory { context, edit } => {
             let deps = deps.clone();
+            let notices = tx.clone();
             spawn_effect(tx, reply, move || {
-                crate::memory_page::edit_for_tab(deps.ports(), &context, edit).map(Reply::Memory)
+                let edited = crate::memory_page::edit_for_tab(deps.ports(), &context, edit)?;
+                tell_missed(&notices, edited.missed);
+                Ok(Reply::Memory(edited.value))
             });
         }
         Command::ApplyFindingFix {

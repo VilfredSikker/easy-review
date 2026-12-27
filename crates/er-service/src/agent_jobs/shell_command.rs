@@ -128,6 +128,7 @@ pub fn launch_shell_command(request: ShellCommandRequest<'_>) -> Result<AgentPro
     Ok(AgentPromptRun {
         run: run_for_caller,
         result: rx,
+        cost_usd_est: None,
     })
 }
 

@@ -56,6 +56,7 @@ pub(super) fn view(dirs: &Dirs) -> ReviewFlowInputs {
         view_diff_hash: er_core::hash::compute_diff_hash(RAW),
         owned_rules: Default::default(),
         review_md_source: ReviewMdSource::None,
+        proposals: Default::default(),
     }
 }
 
