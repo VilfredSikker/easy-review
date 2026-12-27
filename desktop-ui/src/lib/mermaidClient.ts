@@ -91,19 +91,21 @@ async function ensureInitialized(theme: AppTheme): Promise<Mermaid> {
   return mermaid;
 }
 
-/**
- * Render mermaid source to an SVG string, themed to the given app theme.
- * Throws on parse errors — callers show their own error state.
- */
-export async function renderMermaid(source: string, theme: AppTheme): Promise<string> {
+let renderChain: Promise<unknown> = Promise.resolve();
+
+export function renderMermaid(source: string, theme: AppTheme): Promise<string> {
   const cacheKey = `${theme.name}::${source}`;
   const cached = svgCache.get(cacheKey);
-  if (cached) return cached;
+  if (cached) return Promise.resolve(cached);
 
-  const mermaid = await ensureInitialized(theme);
-  // mermaid.render needs a unique id per call; it appends temp nodes to the
-  // document and removes them itself.
-  const { svg } = await mermaid.render(`er-mmd-${renderSeq++}`, source);
-  cacheSet(cacheKey, svg);
-  return svg;
+  const run = renderChain.then(async () => {
+    const rendered = svgCache.get(cacheKey);
+    if (rendered) return rendered;
+    const mermaid = await ensureInitialized(theme);
+    const { svg } = await mermaid.render(`er-mmd-${renderSeq++}`, source);
+    cacheSet(cacheKey, svg);
+    return svg;
+  });
+  renderChain = run.catch(() => undefined);
+  return run;
 }
