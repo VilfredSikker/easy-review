@@ -1,24 +1,4 @@
 {
-  "crates/er-core/src/diff/context.rs": {
-    "comment": {
-      "count": 13
-    }
-  },
-  "crates/er-core/src/diff/file_kind.rs": {
-    "comment": {
-      "count": 4
-    }
-  },
-  "crates/er-core/src/diff/parse.rs": {
-    "comment": {
-      "count": 45
-    }
-  },
-  "crates/er-core/src/diff/stats.rs": {
-    "comment": {
-      "count": 4
-    }
-  },
   "crates/er-desktop/src/app_owner/startup.rs": {
     "comment": {
       "count": 25

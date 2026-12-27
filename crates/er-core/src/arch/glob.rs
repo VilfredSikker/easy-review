@@ -56,7 +56,7 @@ fn close(tokens: &[Token], states: &mut [bool]) {
 }
 
 // ADR 0130
-pub(super) fn matches(glob: &str, path: &str) -> bool {
+pub(crate) fn matches(glob: &str, path: &str) -> bool {
     if glob.chars().count() > MAX_LEN {
         return false;
     }
