@@ -25,7 +25,7 @@
   $effect(() => {
     const id = runningId;
     if (!id) return;
-    return tasksAdapter.follow(id, true, (lines) => (log = lines));
+    return untrack(() => tasksAdapter.follow(id, true, (lines) => (log = lines)));
   });
 
   const progress = $derived(progressLines(log));

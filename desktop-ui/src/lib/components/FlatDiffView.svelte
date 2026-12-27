@@ -1372,11 +1372,10 @@
   });
   const usageLines = $derived(usageResult.lines);
 
-  const usageLinesAll = $derived.by((): UsageLine[] => {
+  const usageResultAll = $derived.by((): MatchResult => {
     const ident = refHighlight.identifier;
-    if (!ident) return [];
-    return collectMatches(usageSourcesAll, ident, refHighlight.matchOptions, SEARCH_MATCH_CAP)
-      .lines;
+    if (!ident) return { lines: [], total: 0, capped: false };
+    return collectMatches(usageSourcesAll, ident, refHighlight.matchOptions, SEARCH_MATCH_CAP);
   });
 
   const POPOVER_CONTEXT_LINES = 8;
@@ -2281,7 +2280,8 @@
   {#if active && refHighlight.popoverOpen && refHighlight.identifier !== null}
     <ReferenceUsagesPopover
       identifier={refHighlight.identifier}
-      usages={usageLinesAll}
+      usages={usageResultAll.lines}
+      capped={usageResultAll.capped}
       status={searchStatus}
       anchor={refHighlight.popoverAnchor}
       onJump={jumpToUsageLine}

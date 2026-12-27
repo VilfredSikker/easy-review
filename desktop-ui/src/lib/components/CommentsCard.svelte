@@ -1,8 +1,3 @@
-<script module lang="ts">
-  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- module-level once-per-PR cache, never read reactively; autoPulledFor carries the state
-  const autoPulledKeys = new Set<string>();
-</script>
-
 <script lang="ts">
   import { getNavigator } from "$lib/nav/navigator";
   import { showPage } from "$lib/nav/entryPoints";
@@ -18,59 +13,29 @@
   import Card from "$lib/components/ui/Card.svelte";
   import SectionLabel from "$lib/components/ui/SectionLabel.svelte";
   import InlineThread from "$lib/components/InlineThread.svelte";
-  import { commentAutoPullKey } from "$lib/prUrl";
+  import { commentPullStatus, pullCommentsNow } from "$lib/components/rpanel/commentAutoPull.svelte";
 
   const nav = getNavigator();
 
   interface Props {
     ai: Ai;
-    active?: boolean;
   }
 
-  const { ai, active = true }: Props = $props();
+  const { ai }: Props = $props();
 
   let manualRefreshing = $state(false);
-  let autoPulledFor = $state<string | null>(null);
 
   const files = $derived(pageView.current?.files);
   const commentThreads = $derived(commentThreadsFromDiff(ai.threads, files));
   const vis = $derived(app.commentVisibility);
   const visibleCommentThreads = $derived(filterVisibleComments(ai.threads, vis, files));
   const annotationCount = $derived(pageView.current?.browser_annotations?.rows.length ?? 0);
-  const refreshing = $derived(manualRefreshing);
-
-  function currentAutoPullKey(): string | null {
-    return commentAutoPullKey(pageView.current);
-  }
-
-  function rememberAutoPull(key: string) {
-    autoPulledKeys.add(key);
-    if (autoPulledKeys.size > 128) {
-      const oldest = autoPulledKeys.values().next().value;
-      if (oldest) autoPulledKeys.delete(oldest);
-    }
-  }
-
-  $effect(() => {
-    if (!active) return;
-    const key = currentAutoPullKey();
-    if (!key) return;
-    if (autoPulledFor === key || autoPulledKeys.has(key)) return;
-    autoPulledFor = key;
-    void (async () => {
-      await app.cmd("pull_github_comments");
-      if (currentAutoPullKey() !== key) {
-        if (autoPulledFor === key) autoPulledFor = null;
-        return;
-      }
-      rememberAutoPull(key);
-    })();
-  });
+  const refreshing = $derived(manualRefreshing || commentPullStatus() === "pulling");
 
   async function onRefresh() {
     manualRefreshing = true;
     try {
-      await app.cmd("pull_github_comments", { force: true });
+      await pullCommentsNow();
     } finally {
       manualRefreshing = false;
     }
@@ -80,7 +45,6 @@
     const el = document.getElementById("browser-annotations-card");
     el?.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }
-
 </script>
 
 <Card>

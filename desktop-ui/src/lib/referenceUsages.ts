@@ -89,6 +89,14 @@ export function groupUsagesByFile(usages: UsageLine[], cap = 100): GroupedUsages
   return { groups, total: usages.length, shown };
 }
 
+export function usageCountLabel(total: number, capped: boolean): string {
+  return `${total}${capped ? "+" : ""} ${total === 1 && !capped ? "usage" : "usages"}`;
+}
+
+export function usageOverflowLabel(overflow: number, capped: boolean): string {
+  return capped ? `${overflow}+ more` : `+${overflow} more`;
+}
+
 export interface UsagePreview {
   prefix: string;
   match: string;

@@ -20,7 +20,6 @@ export const Empty: Story = {
       comments: 0,
       threads: [],
     },
-    active: true,
   },
 };
 

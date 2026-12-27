@@ -5,7 +5,7 @@ import type { Resource } from "$lib/protocol/generated/Resource";
 import type { ResourceKey } from "$lib/protocol/generated/ResourceKey";
 import type { PageView } from "$lib/pageTypes";
 import { JOBS } from "./annotationsAdapter";
-import { runCommand, TasksAdapter, type Every } from "./tasksAdapter";
+import { runCommand, TasksAdapter } from "./tasksAdapter";
 
 const TAB = 4;
 const TASK = {
@@ -31,6 +31,7 @@ function adapter(
   logs = new Map<string, { command_name: string; source: string; text: string }[]>(),
   held: Resource = HELD,
   activeKey: number | null = TAB,
+  fetchedLines = [{ command_name: "review", source: "stdout", text: "host" }],
 ) {
   const sent: Command[] = [];
   const toasts: string[] = [];
@@ -54,7 +55,7 @@ function adapter(
     client: {
       fetch: async (keys: ResourceKey[]) => {
         fetched.push(...keys);
-        const value: Resource = { kind: "task_log", lines: [{ command_name: "review", source: "stdout", text: "host" }] };
+        const value: Resource = { kind: "task_log", lines: fetchedLines };
         return keys.map((key) => ({ key, version: 0, value }));
       },
     },
@@ -177,27 +178,49 @@ describe("TasksAdapter", () => {
     expect(toasts).toEqual([]);
   });
 
-  it("reads a task's log once on open, and every second while it runs", async () => {
-    const ticks: (() => void)[] = [];
-    const tick: Every = (fn) => {
-      ticks.push(fn);
-      return () => {};
-    };
-    const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  it("reads a task's log once on open, and on each refresh while it runs", async () => {
     const live = adapter();
-    live.tasks.follow("review:1", true, () => {}, tick);
+    const stop = live.tasks.follow("review:1", true, () => {});
     await settle();
     expect(live.fetched).toHaveLength(1);
-    ticks[0]();
-    await settle();
+    await live.tasks.refreshLogs(null);
+    expect(live.fetched).toHaveLength(2);
+    stop();
+    await live.tasks.refreshLogs(null);
     expect(live.fetched).toHaveLength(2);
 
     const hostTask = adapter();
     const shown: string[] = [];
-    hostTask.tasks.follow("review:1", false, (lines) => shown.push(...lines.map((l) => l.text)), tick);
+    hostTask.tasks.follow("review:1", false, (lines) => shown.push(...lines.map((l) => l.text)));
     await settle();
+    await hostTask.tasks.refreshLogs(null);
     expect(hostTask.fetched).toEqual([{ kind: "task_log", id: "review:1" }]);
     expect(shown).toEqual(["host"]);
-    expect(ticks).toHaveLength(1);
+  });
+
+  it("keeps the held lines when a task that is not live comes back empty", async () => {
+    const held = [{ command_name: "review", source: "stdout", text: "kept" }];
+    const { tasks, logs } = adapter(new Map([["review:1", held]]), HELD, TAB, []);
+    const shown: string[][] = [];
+    tasks.follow("review:1", false, (lines) => shown.push(lines.map((l) => l.text)));
+    await settle();
+    expect(shown).toEqual([["kept"]]);
+    expect(logs.get("review:1")).toEqual(held);
+  });
+
+  it("reads a followed, painted task once per refresh and shows what the cache holds at once", async () => {
+    const { tasks, fetched } = adapter();
+    const active = { is_active: true, repo_root: "/repo", branch: null, pr_number: null, remote: null };
+    const view = { review_bucket_er_dir: "/unstaged", branch: "feature", tabs: [active] } as unknown as PageView;
+    await tasks.refreshLogs(view);
+    const shown: string[] = [];
+    tasks.follow("review:1", true, (lines) => shown.push(...lines.map((l) => l.text)));
+    expect(shown).toEqual(["host"]);
+    await settle();
+    const before = fetched.length;
+    await tasks.refreshLogs(view);
+    expect(fetched).toHaveLength(before + 1);
   });
 });
