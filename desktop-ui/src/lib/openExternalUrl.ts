@@ -1,13 +1,23 @@
-import { invoke } from "@tauri-apps/api/core";
+import { invoke, isTauri } from "@tauri-apps/api/core";
+import { asErError } from "$lib/protocol/client";
 
 /** Open an http(s) URL in the system browser (Tauri) or a new tab (web/Storybook). */
-export async function openExternalUrl(url: string): Promise<void> {
+async function toastOpenFailure(message: string): Promise<void> {
+  const { app } = await import("$lib/stores/app.svelte");
+  app.showToast("error", message);
+}
+
+export async function openExternalUrl(url: string, reportFailure = toastOpenFailure): Promise<void> {
   const trimmed = url.trim();
   if (!trimmed) return;
+  if (!isTauri()) {
+    window.open(trimmed, "_blank", "noopener,noreferrer");
+    return;
+  }
   try {
     await invoke<void>("open_url_in_browser", { url: trimmed });
-  } catch {
-    window.open(trimmed, "_blank", "noopener,noreferrer");
+  } catch (e) {
+    await reportFailure(`Could not open the link: ${asErError(e).message}`);
   }
 }
 
