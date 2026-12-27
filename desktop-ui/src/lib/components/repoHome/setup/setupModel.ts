@@ -5,11 +5,14 @@ import type { SetupRunStep } from "$lib/protocol/generated/SetupRunStep";
 import type { SetupRunSummary } from "$lib/protocol/generated/SetupRunSummary";
 import type { SetupStepResult } from "$lib/protocol/generated/SetupStepResult";
 
+export const READ_AGAIN = "read_again";
+
 const STEPS: Record<string, string> = {
   read_repo: "Scan the repo",
   extract_map: "Extract the architecture map",
   digest_instructions: "Read instruction files",
   rank_risk_rules: "Write risk rules",
+  read_github_feedback: "GitHub feedback",
   write_results: "Save the results",
   clear_not_now: "Clear “Not now”",
 };

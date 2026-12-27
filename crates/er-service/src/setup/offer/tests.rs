@@ -580,6 +580,7 @@ fn settings(pct: u32, out_of_date_docs: bool) -> Option<wire::RepoSetupSettings>
         suggest_on_instruction_files: true,
         suggest_on_out_of_date_docs: out_of_date_docs,
         suggest_on_flagged_docs: true,
+        github_feedback_agent_pass: false,
     })
 }
 

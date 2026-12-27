@@ -39,7 +39,7 @@ function row(over: Partial<MemoryRow> = {}): MemoryRow {
     evidence: 0,
     status: "waiting",
     evidenceDetail: null,
-    proposedBy: { flow: "review", pr: 12 },
+    proposedBy: { flow: "review", pr: 12, prs: [] },
     fromContributor: false,
     used30d: null,
     lastUsed: null,
@@ -82,7 +82,7 @@ describe("Memory page", () => {
   it("offers the bulk keep only where provenance names a review of your own", () => {
     expect(html([row()])).toContain(BULK);
     expect(html([row({ proposedBy: null, fromContributor: null })])).not.toContain(BULK);
-    expect(html([row({ proposedBy: { flow: "review", pr: null } })])).not.toContain(BULK);
+    expect(html([row({ proposedBy: { flow: "review", pr: null, prs: [] } })])).not.toContain(BULK);
     expect(html([row({ status: "kept", enabled: true })])).not.toContain(BULK);
   });
 
@@ -122,5 +122,14 @@ describe("memoryPageModel", () => {
     const now = Date.parse("2026-12-21T10:00:00Z");
     expect([usedLabel(row()), lastUsedLabel(row(), now)]).toEqual(["—", "—"]);
     expect([usedLabel(row({ used30d: 0 })), lastUsedLabel(row({ lastUsed: "2026-12-19T10:00:00Z" }), now)]).toEqual(["0", "2d ago"]);
+  });
+
+  it("names the GitHub votes behind an entry setup proposed", () => {
+    const votes = { flow: "setup_github_feedback", pr: null, votesUp: 1, votesDown: 3, prs: [12, 19] };
+    expect(provenanceLine(row({ proposedBy: votes }))).toBe("From GitHub votes at setup · voted down 3 of 4 times on PRs #12, #19");
+    expect(html([row({ proposedBy: votes })])).toContain("voted down 3 of 4 times on PRs #12, #19");
+    expect(provenanceLine(row({ proposedBy: { flow: "setup_github_feedback", pr: null, prs: [] } }))).toBe(
+      "From GitHub votes at setup",
+    );
   });
 });

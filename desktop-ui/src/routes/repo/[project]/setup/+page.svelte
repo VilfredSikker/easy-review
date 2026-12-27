@@ -49,4 +49,5 @@
   onaccept={() => void setups.accept()}
   oneditrules={() => void nav.go({ to: "settings", section: "risk-rules" })}
   onsave={(patch) => setups.setSettings(remote, patch)}
+  onreadagain={() => void setups.readFeedback()}
 />

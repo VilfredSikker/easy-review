@@ -274,6 +274,14 @@
   const rangeLabel = $derived(lineRangeLabel(thread.line, thread.line_end));
 </script>
 
+{#snippet votes(message: ThreadMessage)}
+  {@const up = message.votes_up ?? 0}
+  {@const down = message.votes_down ?? 0}
+  {#if variant === "panel" && up + down > 0}
+    <span class="text-[11px] text-fg-3" data-testid="comment-votes" aria-label="{up} thumbs up, {down} thumbs down">👍 {up} · 👎 {down}</span>
+  {/if}
+{/snippet}
+
 {#snippet avatar(kind: "you" | "human" | "ai", author: string)}
   <span class="w-[18px] h-[18px] rounded-full inline-grid place-items-center shrink-0 text-[9px] font-semibold {avatarClass(kind)}">
     {#if kind === "ai"}
@@ -300,6 +308,7 @@
       <span class="text-[11px] font-mono text-muted">{rangeLabel}</span>
     {/if}
     <span class="text-muted">{formatTimestamp(thread.root.timestamp)}</span>
+    {@render votes(thread.root)}
     {#if thread.detached}
       <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-hover text-fg-3">could not reattach</span>
     {/if}
@@ -340,6 +349,7 @@
           <b class="font-semibold text-fg-2">{authorLabel(reply.kind, reply.author)}</b>
           {#if reply.kind === "ai"}<span class="inline-flex items-center h-4 px-1.5 rounded-full bg-hover text-[10px] text-fg-3">AI</span>{/if}
           {#if reply.timestamp}<span class="text-muted">{formatTimestamp(reply.timestamp)}</span>{/if}
+          {@render votes(reply)}
         </div>
         {#if reply.kind === "ai" && reply.body_markdown === "…thinking"}
           <div class="text-sm text-fg-3 italic animate-pulse">Thinking…</div>

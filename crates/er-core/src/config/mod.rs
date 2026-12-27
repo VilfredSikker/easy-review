@@ -143,6 +143,9 @@ impl RepoSetupConfig {
             suggest_on_flagged_docs: patch
                 .suggest_on_flagged_docs
                 .unwrap_or(self.suggest_on_flagged_docs),
+            github_feedback_agent_pass: patch
+                .github_feedback_agent_pass
+                .unwrap_or(self.github_feedback_agent_pass),
             ..self
         }
     }
@@ -153,6 +156,7 @@ pub struct RepoSetupPatch {
     pub suggest_on_instruction_files: Option<bool>,
     pub suggest_on_out_of_date_docs: Option<bool>,
     pub suggest_on_flagged_docs: Option<bool>,
+    pub github_feedback_agent_pass: Option<bool>,
 }
 
 impl RepoSetupPatch {
@@ -160,6 +164,7 @@ impl RepoSetupPatch {
         self.suggest_on_instruction_files.is_none()
             && self.suggest_on_out_of_date_docs.is_none()
             && self.suggest_on_flagged_docs.is_none()
+            && self.github_feedback_agent_pass.is_none()
     }
 }
 

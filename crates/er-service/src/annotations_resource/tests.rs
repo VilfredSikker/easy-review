@@ -237,13 +237,19 @@ fn configured_rules_change_the_people_needed_label() {
 }
 
 #[test]
-fn a_comment_and_its_reply_carry_their_vote_counts() {
+fn only_ers_own_comments_carry_their_vote_counts() {
+    let ours = "root\n\n<!-- er-finding:v2:0123456789abcdef0123456789abcdef01234567:review:bug -->";
     let comments = json!({"version": 1, "diff_hash": "", "comments": [
-        {"id": "gh-1", "file": "src/ledger.rs", "comment": "root", "source": "github",
-         "votes_up": 2, "votes_down": 1},
-        {"id": "gh-2", "file": "src/ledger.rs", "comment": "reply", "source": "github",
-         "in_reply_to": "gh-1", "votes_up": 0, "votes_down": 3},
-        {"id": "gh-3", "file": "src/ledger.rs", "comment": "old", "source": "github"},
+        {"id": "gh-1", "file": "src/ledger.rs", "comment": ours, "source": "github",
+         "author": "You", "votes_up": 2, "votes_down": 1},
+        {"id": "gh-2", "file": "src/ledger.rs", "comment": ours, "source": "github",
+         "author": "github-actions[bot]", "in_reply_to": "gh-1", "votes_up": 0, "votes_down": 3},
+        {"id": "gh-3", "file": "src/ledger.rs", "comment": ours, "source": "github",
+         "author": "You"},
+        {"id": "gh-4", "file": "src/ledger.rs", "comment": ours, "source": "github",
+         "author": "ada-test", "votes_up": 4, "votes_down": 4},
+        {"id": "gh-5", "file": "src/ledger.rs", "comment": "plain", "source": "github",
+         "author": "You", "votes_up": 4, "votes_down": 4},
     ]});
     let mut loaded = crate::content_tests::loaded_tab("/repo");
     loaded.ai.github_comments = Some(serde_json::from_value(comments).unwrap());
@@ -257,4 +263,6 @@ fn a_comment_and_its_reply_carry_their_vote_counts() {
     assert_eq!(votes(&thread("gh-1").root), (Some(2), Some(1)));
     assert_eq!(votes(&thread("gh-1").replies[0]), (Some(0), Some(3)));
     assert_eq!(votes(&thread("gh-3").root), (None, None));
+    assert_eq!(votes(&thread("gh-4").root), (None, None));
+    assert_eq!(votes(&thread("gh-5").root), (None, None));
 }

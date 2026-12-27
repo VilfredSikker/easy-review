@@ -35,6 +35,9 @@
   {#if !view}
     <p class="m-0 text-[12.5px] text-fg-3">Loading memory…</p>
   {:else}
+    {#if view.fromVotes}
+      <p class="m-0 text-[12px] text-fg-3" data-testid="overview-github-votes">{view.fromVotes}</p>
+    {/if}
     {#each view.waiting as entry (entry.id)}
       <article class="flex flex-col gap-2 rounded-lg border border-line bg-card px-3.5 py-3" data-testid="overview-proposal">
         {#if editing === entry.id}

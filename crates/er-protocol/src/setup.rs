@@ -38,6 +38,7 @@ pub struct RepoSetupSettings {
     pub suggest_on_instruction_files: bool,
     pub suggest_on_out_of_date_docs: bool,
     pub suggest_on_flagged_docs: bool,
+    pub github_feedback_agent_pass: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -143,4 +144,5 @@ pub struct RepoSetupSettingsPatch {
     pub suggest_on_instruction_files: Option<bool>,
     pub suggest_on_out_of_date_docs: Option<bool>,
     pub suggest_on_flagged_docs: Option<bool>,
+    pub github_feedback_agent_pass: Option<bool>,
 }

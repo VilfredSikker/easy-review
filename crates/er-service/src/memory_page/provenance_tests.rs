@@ -91,6 +91,9 @@ fn a_proposed_entry_shows_who_proposed_it_its_scope_and_its_kind() {
             Some(wire::MemoryProposedBy {
                 flow: "deep".into(),
                 pr: Some(421),
+                votes_up: None,
+                votes_down: None,
+                prs: Vec::new(),
             })
         );
         assert_eq!(proposed.from_contributor, Some(true));
@@ -166,4 +169,36 @@ fn a_read_falls_out_of_the_window_after_30_days() {
     assert!(usage.last_used.is_some());
     assert_eq!(usage_at(&reads, "user-9", now).used_30d, 0);
     assert_eq!(usage_at(&reads, "user-1", now + 31 * DAY).used_30d, 0);
+}
+
+#[test]
+fn a_vote_entry_shows_its_counts_and_pull_requests() {
+    in_storage(|| {
+        let mut voted = entry("learned-1");
+        voted.source = MemorySource::Learned;
+        voted.enabled = false;
+        voted.proposal = Some(MemoryProposal {
+            run: "setup-1".into(),
+            pr: None,
+            flow: er_core::github_feedback::FEEDBACK_FLOW.into(),
+            from_contributor: false,
+            finding_keys: vec!["src/ledger.rs::total".into()],
+            votes_up: Some(1),
+            votes_down: Some(3),
+            prs: vec![12, 19],
+            extra: serde_json::Map::new(),
+        });
+        hold(vec![voted]);
+
+        assert_eq!(
+            row("learned-1").proposed_by,
+            Some(wire::MemoryProposedBy {
+                flow: "setup_github_feedback".into(),
+                pr: None,
+                votes_up: Some(1),
+                votes_down: Some(3),
+                prs: vec![12, 19],
+            })
+        );
+    });
 }
