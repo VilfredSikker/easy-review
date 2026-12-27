@@ -81,8 +81,14 @@ describe("imageRoute", () => {
     }
   });
 
-  it("loads other https images directly and refuses the rest", () => {
-    expect(imageRoute("https://img.shields.io/badge/a-b-green")).toBe("direct");
+  it("loads GitHub's public image hosts directly", () => {
+    expect(imageRoute("https://avatars.githubusercontent.com/u/1?v=4")).toBe("direct");
+    expect(imageRoute("https://camo.githubusercontent.com/abc/def")).toBe("direct");
+  });
+
+  it("holds back images from any other host and refuses the rest", () => {
+    expect(imageRoute("https://img.shields.io/badge/a-b-green")).toBe("remote");
+    expect(imageRoute("https://tracker.test/p.gif?pr=42")).toBe("remote");
     expect(imageRoute("http://example.com/a.png")).toBe("blocked");
     expect(imageRoute("data:image/png;base64,AAAA")).toBe("blocked");
     expect(imageRoute("javascript:alert(1)")).toBe("blocked");

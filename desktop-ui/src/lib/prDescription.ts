@@ -3,6 +3,7 @@ import { Marked, type Tokens } from "marked";
 import { langForPath } from "./extToLang";
 import { leadingTableCells, TableBudget, untilBlankLine } from "./tableLimit";
 import { githubRefUrl, parseGithubRef, type GithubRef } from "./prLinks";
+import { blockedImageLink, isGithubImageHost } from "./remoteImages";
 
 /** The repo a bare `#12` in the body belongs to. */
 export interface DescriptionContext {
@@ -39,7 +40,7 @@ function escapeHtml(text: string): string {
  * useful. Other https images load directly. Keep in step with `route` in
  * crates/er-desktop/src/github_image.rs.
  */
-export function imageRoute(src: string): "github" | "direct" | "blocked" {
+export function imageRoute(src: string): "github" | "direct" | "remote" | "blocked" {
   let url: URL;
   try {
     url = new URL(src);
@@ -60,7 +61,7 @@ export function imageRoute(src: string): "github" | "direct" | "blocked" {
   ) {
     return "github";
   }
-  return "direct";
+  return isGithubImageHost(host) ? "direct" : "remote";
 }
 
 // The workers' Shiki bundle; a fence tagged with anything else stays plain.
@@ -345,6 +346,10 @@ export function renderPrDescription(body: string, ctx: DescriptionContext = {}):
     const route = imageRoute(src);
     if (route === "blocked") {
       image.replaceWith(document.createTextNode(image.getAttribute("alt") || "Image"));
+      continue;
+    }
+    if (route === "remote") {
+      image.replaceWith(blockedImageLink(src, new URL(src).hostname, image.getAttribute("alt"), "md-img-failed"));
       continue;
     }
     image.classList.add("md-img");

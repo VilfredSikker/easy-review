@@ -1,5 +1,6 @@
 import DOMPurify from "dompurify";
 import { Marked, type Token, type Tokens } from "marked";
+import { blockedImageLink, isGithubImageHost } from "./remoteImages";
 
 export type DocumentPreviewState =
   | { status: "loading" }
@@ -175,6 +176,8 @@ function sanitizeDocumentHtml(markup: string): string {
     const src = image.getAttribute("src");
     if (!src || !externalUrl(src, true)) {
       image.replaceWith(document.createTextNode(`${image.getAttribute("alt") || "Image"}${src ? ` (${src})` : ""}`));
+    } else if (!isGithubImageHost(new URL(src).hostname)) {
+      image.replaceWith(blockedImageLink(src, new URL(src).hostname, image.getAttribute("alt"), "document-image-blocked"));
     } else {
       image.setAttribute("referrerpolicy", "no-referrer");
     }
