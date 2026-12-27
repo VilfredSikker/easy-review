@@ -2,7 +2,7 @@ use crate::actions::{PrAction, RepoMergeSettings};
 use crate::error::GhError;
 use crate::pending_review::PendingReview;
 use crate::review::ReviewBatchEntry;
-use crate::types::{QueuePr, ThreadAddressingSummary};
+use crate::types::{PrFileChange, QueuePr, ThreadAddressingSummary};
 use crate::GitHub;
 use crate::{
     BranchPrProbe, CheckRun, CreatedComment, FailedCheck, GhNotification, GitHubComment,
@@ -81,6 +81,7 @@ struct FakeState {
     fetch_pr_base_ref: Option<Result<String, GhError>>,
     pr_head_branch_name: Option<Result<String, GhError>>,
     pr_size_check_remote: Option<Result<(), GhError>>,
+    pr_file_changes_remote: Option<Result<Vec<PrFileChange>, GhError>>,
     pr_diff_remote: Option<Result<String, GhError>>,
     pr_diff: Option<Result<String, GhError>>,
     commit_shas_remote: Option<Result<(String, String), GhError>>,
@@ -509,6 +510,12 @@ impl FakeGitHub {
     #[must_use]
     pub fn with_pr_size_check_remote(self, value: Result<(), GhError>) -> Self {
         self.lock().pr_size_check_remote = Some(value);
+        self
+    }
+
+    #[must_use]
+    pub fn with_pr_file_changes_remote(self, value: Result<Vec<PrFileChange>, GhError>) -> Self {
+        self.lock().pr_file_changes_remote = Some(value);
         self
     }
 
@@ -1435,6 +1442,20 @@ impl GitHub for FakeGitHub {
         .pr_size_check_remote
         .clone()
         .unwrap_or_else(|| Err(unscripted("pr_size_check_remote")))
+    }
+
+    fn pr_file_changes_remote(
+        &self,
+        owner: &str,
+        repo: &str,
+        number: u64,
+    ) -> Result<Vec<PrFileChange>, GhError> {
+        self.record(format!(
+            "pr_file_changes_remote(owner={owner:?}, repo={repo:?}, number={number:?})"
+        ))
+        .pr_file_changes_remote
+        .clone()
+        .unwrap_or_else(|| Err(unscripted("pr_file_changes_remote")))
     }
 
     fn pr_diff_remote(

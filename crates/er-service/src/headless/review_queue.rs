@@ -1,7 +1,8 @@
 use serde::{Deserialize, Serialize};
 
-use er_github::parse_github_updated_at;
+use er_core::diff::{classify_path, FileKind};
 pub use er_github::QueuePr;
+use er_github::{parse_github_updated_at, PrFileChange};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RankedPr {
@@ -95,6 +96,20 @@ fn classify_status(pr: &QueuePr) -> ReviewStatus {
         return ReviewStatus::ReadyToReview;
     }
     ReviewStatus::Unknown
+}
+
+pub fn production_lines_from_files(pr: &QueuePr, files: &[PrFileChange]) -> Option<u64> {
+    let listed = u64::try_from(files.len()).unwrap_or(u64::MAX);
+    if listed < pr.changed_files {
+        return None;
+    }
+    Some(
+        files
+            .iter()
+            .filter(|file| classify_path(&file.path) == FileKind::Production)
+            .map(|file| file.additions.saturating_add(file.deletions))
+            .fold(0, u64::saturating_add),
+    )
 }
 
 fn size_lines(pr: &QueuePr) -> u64 {
@@ -440,6 +455,34 @@ mod tests {
         let ranked = score_pr(&p);
         assert_eq!(ranked.total_lines, 12);
         assert_eq!(ranked.size_bucket, SizeBucket::Xsmall);
+    }
+
+    fn file(path: &str, additions: u64, deletions: u64) -> PrFileChange {
+        PrFileChange {
+            path: path.into(),
+            additions,
+            deletions,
+        }
+    }
+
+    #[test]
+    fn production_lines_count_only_production_files_of_the_summary() {
+        let p = pr(1, 140, 10);
+        let files = [
+            file("src/ledger.rs", 20, 5),
+            file("src/ledger_test.rs", 100, 0),
+            file("docs/ledger.md", 20, 5),
+        ];
+        assert_eq!(production_lines_from_files(&p, &files), Some(25));
+    }
+
+    #[test]
+    fn a_truncated_file_list_leaves_the_pr_ranked_on_its_totals() {
+        let mut p = pr(1, 300, 20);
+        p.changed_files = 101;
+        let files = [file("src/ledger.rs", 1, 0)];
+        assert_eq!(production_lines_from_files(&p, &files), None);
+        assert_eq!(score_pr(&p).total_lines, 320);
     }
 
     #[test]
