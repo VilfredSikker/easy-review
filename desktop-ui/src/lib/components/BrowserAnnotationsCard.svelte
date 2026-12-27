@@ -61,17 +61,17 @@
       });
   }
 
-  function dropThumbsOutside(live: Set<string>) {
+  function dropThumbsOutside(live: readonly string[]) {
     for (const assetId of Object.keys(thumbs)) {
-      if (!live.has(assetId)) delete thumbs[assetId];
+      if (!live.includes(assetId)) delete thumbs[assetId];
     }
   }
 
   $effect(() => {
-    const live = new Set<string>();
+    const live: string[] = [];
     for (const a of annotations) {
       const assetId = assetOf(a.image);
-      if (assetId) live.add(assetId);
+      if (assetId) live.push(assetId);
       ensureThumb(assetId);
     }
     untrack(() => dropThumbsOutside(live));
