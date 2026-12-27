@@ -109,7 +109,6 @@ describe("ownAgentCommands", () => {
     status: "running",
     started_at_ms: 0,
   };
-  // What the snapshot puts in agent_commands for a task on the active tab.
   const mirrored = { name: "review", status: "running", error: null };
   const jobsFor = (commands: { name: string; status: string; error: null }[]) =>
     aggregateJobs({

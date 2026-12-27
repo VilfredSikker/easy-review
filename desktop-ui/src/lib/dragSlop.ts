@@ -1,4 +1,3 @@
-/** Shared drag slop math for diff line selection (unit-testable). */
 export const DRAG_SLOP_PX = 4;
 
 export function exceededDragSlop(

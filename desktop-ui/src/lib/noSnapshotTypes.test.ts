@@ -2,17 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-// CONTEXT.md lists "snapshot" under Avoid for a resource. The page's types
-// are views of resources, so no declared type may end in `Snapshot`.
-// Variables and functions such as `tourSnapshot` are not declarations of a
-// type and pass. No generated binding is exempt: er-core's
-// `ArenaRunSnapshot` has none, and a binding named that way would fail here.
 const SRC = join(import.meta.dir, "..");
-// A declaration starts a line or follows `;`, a brace or a tag's `>`, which
-// is where a one-line `<script>` puts it.
 const DECLARATION =
   /(?:^|[;{}>])[ \t]*(?:export[ \t]+)?(?:default[ \t]+)?(?:declare[ \t]+)?(?:abstract[ \t]+)?(?:interface|type|class|(?:const[ \t]+)?enum)[ \t]+(\w*Snapshot)\b/gm;
-// A re-export can name a type too: `export { X as FooSnapshot }`.
 const REEXPORT = /\bexport[ \t]+(?:type[ \t]+)?\{([^}]*)\}/g;
 const ALIAS = /\bas[ \t]+(\w*Snapshot)\b/g;
 

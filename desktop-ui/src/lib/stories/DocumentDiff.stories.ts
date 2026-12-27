@@ -25,7 +25,7 @@ This is the complete document. **Strong text**, *emphasis*, and ~~removed text~~
 
 [External link](https://example.com) and [repository link](./README.md).
 
-![Remote image](https://images.unsplash.com/photo-1441974231531-c6227db76b6e?w=800)
+![Screenshot](https://raw.githubusercontent.com/northwind/ledger/main/docs/screenshot.png)
 
 \`\`\`mermaid
 sequenceDiagram

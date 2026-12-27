@@ -24,7 +24,7 @@ const noop = () => {
 
 export const Declared: Story = {
   args: {
-    repo: "discovery",
+    repo: "ledger",
     rules,
     defaultTier: "ai",
     files: [

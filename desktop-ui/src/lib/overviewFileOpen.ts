@@ -8,8 +8,6 @@ import { showPage } from "$lib/nav/entryPoints";
 import { openSource as openFile } from "$lib/tabCommands";
 import type { FileView } from "$lib/pageTypes";
 
-/** ⌘-click (Ctrl-click off macOS) asks for the source rather than the diff,
- *  as the branch bar's links did before the top bar replaced it. */
 export function wantsSource(e: MouseEvent | KeyboardEvent | undefined): boolean {
   return !!e && (e.metaKey || e.ctrlKey);
 }
@@ -24,11 +22,6 @@ async function openSource(file: FileView): Promise<void> {
   }
 }
 
-/**
- * A file named on the Overview, where no diff is mounted: a plain click shows
- * the diff at that file, ⌘-click opens the file itself (the local checkout in
- * the editor, else the file on GitHub) and leaves the Overview where it is.
- */
 export async function openOverviewFile(
   nav: Navigator,
   lists: Pick<DiffLists, "activeDiff">,

@@ -41,7 +41,7 @@ const add = (new_num: number, text: string, color = ""): Line => ({
 export const commentThread: ThreadView = {
   id: "thread-comment-1",
   kind: "comment",
-  file: "packages/discovery-platform/src/lib/components/combobox/media/MediaCombobox.svelte",
+  file: "packages/ledger/src/lib/components/combobox/media/MediaCombobox.svelte",
   line: 38,
   source: "local",
   stale: false,
@@ -80,7 +80,7 @@ export const commentThread: ThreadView = {
 export const questionThread: ThreadView = {
   id: "thread-question-1",
   kind: "question",
-  file: "packages/discovery-platform/src/lib/components/combobox/media/MediaCombobox.svelte",
+  file: "packages/ledger/src/lib/components/combobox/media/MediaCombobox.svelte",
   line: 144,
   source: "local",
   stale: false,
@@ -173,7 +173,7 @@ const fileBase: Omit<FileView, "path" | "additions" | "deletions"> = {
 
 export const fileMediaCombobox: FileView = {
   ...fileBase,
-  path: "packages/discovery-platform/src/lib/components/combobox/media/MediaCombobox.svelte",
+  path: "packages/ledger/src/lib/components/combobox/media/MediaCombobox.svelte",
   additions: 39,
   deletions: 0,
   risk: "med",
@@ -185,7 +185,7 @@ export const fileMediaCombobox: FileView = {
 
 export const fileVariantWarningCopy: FileView = {
   ...fileBase,
-  path: "packages/discovery-platform/src/lib/variant-warning-copy.ts",
+  path: "packages/ledger/src/lib/variant-warning-copy.ts",
   additions: 8,
   deletions: 6,
   risk: "high",
@@ -196,7 +196,7 @@ export const fileVariantWarningCopy: FileView = {
 
 export const fileVariantWarningTest: FileView = {
   ...fileBase,
-  path: "packages/discovery-platform/src/lib/variant-warning-copy.test.ts",
+  path: "packages/ledger/src/lib/variant-warning-copy.test.ts",
   kind: "test",
   additions: 2,
   deletions: 2,
@@ -204,7 +204,7 @@ export const fileVariantWarningTest: FileView = {
 
 export const fileExperimentTemplate: FileView = {
   ...fileBase,
-  path: "packages/discovery-platform/src/lib/experiment-template-resolution.ts",
+  path: "packages/ledger/src/lib/experiment-template-resolution.ts",
   additions: 4,
   deletions: 0,
   risk: "low",
@@ -213,7 +213,7 @@ export const fileExperimentTemplate: FileView = {
 
 export const filePageTest: FileView = {
   ...fileBase,
-  path: "packages/discovery-platform/src/routes/page.test.ts",
+  path: "packages/ledger/src/routes/page.test.ts",
   kind: "test",
   risk_tier: "low",
   risk_rule: { key: "*.test.ts", label: null, source: "user" },
@@ -224,9 +224,9 @@ export const filePageTest: FileView = {
 
 export const fileRenamedPure: FileView = {
   ...fileBase,
-  path: "packages/discovery-platform/src/lib/components/qc/ReplicateDeviationSection.svelte",
+  path: "packages/ledger/src/lib/components/qc/ReplicateDeviationSection.svelte",
   status: "renamed",
-  old_path: "packages/discovery-platform/src/routes/quality-control/component/ReplicateDeviationSection.svelte",
+  old_path: "packages/ledger/src/routes/quality-control/component/ReplicateDeviationSection.svelte",
   similarity: 100,
   additions: 0,
   deletions: 0,
@@ -259,7 +259,7 @@ export const checklistFixture: ChecklistView = {
       category: "schema",
       checked: true,
       related_findings: [],
-      related_files: ["packages/discovery-platform/src/lib/variant-warning-copy.ts"],
+      related_files: ["packages/ledger/src/lib/variant-warning-copy.ts"],
     },
     {
       id: "c-2",
@@ -275,7 +275,7 @@ export const checklistFixture: ChecklistView = {
       category: "api",
       checked: false,
       related_findings: ["finding-2"],
-      related_files: ["packages/discovery-platform/src/lib/experiment-template-resolution.ts"],
+      related_files: ["packages/ledger/src/lib/experiment-template-resolution.ts"],
     },
     {
       id: "c-4",
@@ -466,7 +466,7 @@ export const aiWithFindings: Ai = {
   findings: [
     {
       id: "finding-1",
-      file: "packages/discovery-platform/src/lib/variant-warning-copy.ts",
+      file: "packages/ledger/src/lib/variant-warning-copy.ts",
       line: 42,
       hunk_index: 0,
       place: "original",
@@ -490,7 +490,7 @@ export const aiWithFindings: Ai = {
     },
     {
       id: "finding-2",
-      file: "packages/discovery-platform/src/lib/variant-warning-copy.ts",
+      file: "packages/ledger/src/lib/variant-warning-copy.ts",
       line: 67,
       hunk_index: 0,
       place: "original",
@@ -514,7 +514,7 @@ export const aiWithFindings: Ai = {
     },
     {
       id: "finding-medium-1",
-      file: "packages/discovery-platform/src/lib/components/combobox/media/MediaCombobox.svelte",
+      file: "packages/ledger/src/lib/components/combobox/media/MediaCombobox.svelte",
       line: 40,
       hunk_index: 0,
       place: "original",
@@ -538,7 +538,7 @@ export const aiWithFindings: Ai = {
     },
     {
       id: "finding-4",
-      file: "packages/discovery-platform/src/lib/experiment-template-resolution.ts",
+      file: "packages/ledger/src/lib/experiment-template-resolution.ts",
       line: 18,
       hunk_index: 0,
       place: "original",
@@ -645,28 +645,28 @@ export const aiFileRisksOnly: Ai = {
     "No correctness, security, or reliability findings were identified on changed lines. The checklist records the key manual verification points.",
   file_risks: [
     {
-      path: "packages/discovery-platform/src/lib/components/editor/embeddable/buildEmbedRef.ts",
+      path: "packages/ledger/src/lib/components/editor/embeddable/buildEmbedRef.ts",
       risk: "high",
       risk_reason:
         "Defines the persisted embed wire format and validates hrefs before they reach rendered links.",
       summary: "Adds safe relative source metadata to embed serialization and parsing.",
     },
     {
-      path: "packages/discovery-platform/src/lib/components/editor/extensions/ReportEmbed.svelte.ts",
+      path: "packages/ledger/src/lib/components/editor/extensions/ReportEmbed.svelte.ts",
       risk: "high",
       risk_reason:
         "Replaces the report node view and adds editor transactions for persisted title changes.",
       summary: "Uses the report card node view, persists titles, and handles input/link events.",
     },
     {
-      path: "packages/discovery-platform/src/lib/components/editor/ReportEmbedCard.svelte",
+      path: "packages/ledger/src/lib/components/editor/ReportEmbedCard.svelte",
       risk: "med",
       risk_reason:
         "Introduces persisted title editing and source-link rendering in the report node UI.",
       summary: "Renders report embeds in a card with fallback titles and a source link.",
     },
     {
-      path: "packages/discovery-platform/src/lib/components/editor/ReportEmbedCard.test.ts",
+      path: "packages/ledger/src/lib/components/editor/ReportEmbedCard.test.ts",
       risk: "low",
       risk_reason: "Adds focused component coverage for the new card interactions.",
       summary: "Tests source visibility, title editing, and renderer errors.",
@@ -794,27 +794,27 @@ export const aiMultiAgent: Ai = {
 
 export const prDraft: Pr = {
   number: 1090,
-  title: "DEV-5008 Show experiment params in selection dropdowns",
+  title: "LED-123 Show experiment params in selection dropdowns",
   state: "draft",
   base: "main",
   head: "show-experiment-params",
-  url: "https://github.com/reshape/easy-review/pull/1090",
-  author: "vilfred",
+  url: "https://github.com/northwind/ledger/pull/1090",
+  author: "dev",
 };
 
 export const worktreesMulti: WorktreeRecord[] = [
-  { path: "/Users/vilfred/Projects/discovery-platform", branch: "show-experiment-params", is_current: true, is_pr: false, pr_number: null, is_merged: false, remote: "Vilfred/discovery-platform" },
-  { path: "/Users/vilfred/Projects/discovery-platform/.worktrees/fix-forward-button", branch: "fix-forward-button", is_current: false, is_pr: true, pr_number: 142, is_merged: false, remote: "Vilfred/discovery-platform" },
-  { path: "/Users/vilfred/Projects/.codex/worktrees/c175", branch: "c175", is_current: false, is_pr: false, pr_number: null, is_merged: true, remote: "Vilfred/discovery-platform" },
+  { path: "/Users/dev/Projects/ledger", branch: "show-experiment-params", is_current: true, is_pr: false, pr_number: null, is_merged: false, remote: "northwind/ledger" },
+  { path: "/Users/dev/Projects/ledger/.worktrees/fix-forward-button", branch: "fix-forward-button", is_current: false, is_pr: true, pr_number: 142, is_merged: false, remote: "northwind/ledger" },
+  { path: "/Users/dev/Projects/.worktrees/c175", branch: "c175", is_current: false, is_pr: false, pr_number: null, is_merged: true, remote: "northwind/ledger" },
 ];
 
 const isoAgo = (ms: number) => new Date(Date.now() - ms).toISOString();
 
 export const commitsRich: CommitSummary[] = [
-  { sha: "2afab9e0", title: "Fix lint errors in variant warning copy typings", author: "Vilfred", committed_at: isoAgo(45 * 60_000), additions: 6, deletions: 4, unpushed: true },
+  { sha: "2afab9e0", title: "Fix lint errors in variant warning copy typings", author: "dev", committed_at: isoAgo(45 * 60_000), additions: 6, deletions: 4, unpushed: true },
   { sha: "d1a60769", title: "Add experiment-option resolver to combobox", author: "Claude", committed_at: isoAgo(24 * 60 * 60_000), additions: 41, deletions: 2, unpushed: false },
-  { sha: "54a9a3d2", title: "Wire warning metadata through dropdowns", author: "Vilfred", committed_at: isoAgo(2 * 60 * 60_000), additions: 12, deletions: 6, unpushed: false },
-  { sha: "2356d55a", title: "Merge branch 'main' into show-experiment-params", author: "Vilfred", committed_at: isoAgo(60 * 60_000), additions: 0, deletions: 0, unpushed: false },
+  { sha: "54a9a3d2", title: "Wire warning metadata through dropdowns", author: "dev", committed_at: isoAgo(2 * 60 * 60_000), additions: 12, deletions: 6, unpushed: false },
+  { sha: "2356d55a", title: "Merge branch 'main' into show-experiment-params", author: "dev", committed_at: isoAgo(60 * 60_000), additions: 0, deletions: 0, unpushed: false },
 ];
 
 export const tabsWorkingActive: TabSummary[] = [
@@ -824,8 +824,8 @@ export const tabsWorkingActive: TabSummary[] = [
     kind: "working",
     branch: "show-experiment-params",
     pr_number: 142,
-    remote: "Vilfred/discovery-platform",
-    repo_root: "/Users/vilfred/Projects/discovery-platform",
+    remote: "northwind/ledger",
+    repo_root: "/Users/dev/Projects/ledger",
     is_active: true,
     change_token: "",
     stale: false,
@@ -1114,7 +1114,7 @@ export const multiFolderSnapshot: PageView = {
 export const classicTreeFiles: FileView[] = [
   {
     ...fileBase,
-    path: "packages/discovery-platform/src/lib/components/combobox/media/MediaCombobox.svelte",
+    path: "packages/ledger/src/lib/components/combobox/media/MediaCombobox.svelte",
     status: "modified",
     additions: 39,
     deletions: 0,
@@ -1126,7 +1126,7 @@ export const classicTreeFiles: FileView[] = [
   },
   {
     ...fileBase,
-    path: "packages/discovery-platform/src/lib/variant-warning-copy.ts",
+    path: "packages/ledger/src/lib/variant-warning-copy.ts",
     status: "added",
     additions: 8,
     deletions: 0,
@@ -1146,7 +1146,7 @@ export const classicTreeFiles: FileView[] = [
   },
   {
     ...fileBase,
-    path: "packages/discovery-platform/src/routes/page.test.ts",
+    path: "packages/ledger/src/routes/page.test.ts",
     status: "deleted",
     kind: "test",
     additions: 0,
