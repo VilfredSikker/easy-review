@@ -122,20 +122,6 @@ fn finding_block(index: usize, path: &str, f: &Finding) -> String {
     block
 }
 
-fn defang(text: &str) -> String {
-    text.lines()
-        .map(|line| {
-            let head = line.trim_start();
-            if head.starts_with("BEGIN FINDINGS") || head.starts_with("END FINDINGS") {
-                format!("(quoted) {line}")
-            } else {
-                line.to_string()
-            }
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
 fn build_fix_prompt(p: &FixPromptParams<'_>) -> String {
     let findings = p
         .findings
@@ -144,15 +130,8 @@ fn build_fix_prompt(p: &FixPromptParams<'_>) -> String {
         .map(|(i, (path, f))| finding_block(i, path, f))
         .collect::<Vec<_>>()
         .join("\n");
-    let findings = defang(&findings);
-    let nonce: String = er_core::hash::compute_diff_hash(&findings)
-        .chars()
-        .take(16)
-        .collect();
-    let (begin, end) = (
-        format!("BEGIN FINDINGS {nonce}"),
-        format!("END FINDINGS {nonce}"),
-    );
+    let fence = super::data_fence::DataFence::new("FINDINGS", &findings);
+    let (begin, end, findings) = (&fence.begin, &fence.end, &fence.text);
     let left = if p.left > 0 {
         format!(
             "\n{} more open must-fix findings are not in this list; they go to a later run, so leave them alone.\n",

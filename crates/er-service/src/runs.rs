@@ -2,6 +2,7 @@
 //! view, prepares the bucket and queues the agent on the task host. Planning
 //! runs git, so a front end calls these off its loop (ADR 0074).
 
+pub(crate) mod data_fence;
 pub mod diagram;
 pub mod fix;
 pub mod scoped;

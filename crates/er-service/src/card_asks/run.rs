@@ -176,20 +176,6 @@ enum Answer {
     },
 }
 
-impl Answer {
-    /// The key its reply is pending under in `jobs`, as the page joins it.
-    fn pending(&self) -> (String, Option<&'static str>) {
-        match self {
-            Self::Thread {
-                reply_to,
-                ai_action,
-                ..
-            } => (reply_to.clone(), *ai_action),
-            Self::Finding { finding_id } => (format!("finding:{finding_id}"), None),
-        }
-    }
-}
-
 struct Asked {
     key: TabKey,
     workspace: String,
@@ -200,6 +186,8 @@ struct Asked {
     prompt: String,
 }
 
+type Built = (TabContext, AskContext, Answer);
+
 pub fn ask_thread(
     hooks: &AskHooks,
     replies: &AiReplyJobs,
@@ -208,22 +196,18 @@ pub fn ask_thread(
     prompt: String,
     ai_action: Option<&'static str>,
 ) -> Result<(), String> {
-    let (ask, target) =
-        context::thread_ask(content_ask_tab(&hooks.ports, &tab.content), &thread_id)?;
-    let answer = Answer::Thread {
-        target,
-        reply_to: thread_id,
-        ai_action,
-    };
-    start(
-        hooks,
-        replies,
-        tab,
-        &tab.content.context,
-        ask,
-        answer,
-        prompt,
-    );
+    context::thread_exists(&tab.content.ai.state, &thread_id)?;
+    let pending = (thread_id.clone(), ai_action);
+    start(hooks, replies, tab, pending, prompt, move |hooks, tab| {
+        let content = content_ask_tab(&hooks.ports, &tab.content);
+        let (ask, target) = context::thread_ask(content, &thread_id)?;
+        let answer = Answer::Thread {
+            target,
+            reply_to: thread_id,
+            ai_action,
+        };
+        Ok((tab.content.context.clone(), ask, answer))
+    });
     Ok(())
 }
 
@@ -234,10 +218,13 @@ fn ask_finding(
     finding_id: String,
     prompt: String,
 ) -> Result<(), String> {
-    let content = parsed_for_finding(hooks, tab, &finding_id);
-    let ask = context::finding_ask(content_ask_tab(&hooks.ports, &content), &finding_id)?;
-    let answer = Answer::Finding { finding_id };
-    start(hooks, replies, tab, &content.context, ask, answer, prompt);
+    context::lookup_finding_fields(&tab.content.ai.state, &finding_id)?;
+    let pending = (format!("finding:{finding_id}"), None);
+    start(hooks, replies, tab, pending, prompt, move |hooks, tab| {
+        let content = parsed_for_finding(hooks, tab, &finding_id);
+        let ask = context::finding_ask(content_ask_tab(&hooks.ports, &content), &finding_id)?;
+        Ok((content.context.clone(), ask, Answer::Finding { finding_id }))
+    });
     Ok(())
 }
 
@@ -245,22 +232,11 @@ fn start(
     hooks: &AskHooks,
     replies: &AiReplyJobs,
     tab: &AskedTab,
-    context: &TabContext,
-    ask: AskContext,
-    answer: Answer,
+    pending: (String, Option<&'static str>),
     prompt: String,
+    build: impl FnOnce(&AskHooks, &AskedTab) -> Result<Built, String> + Send + 'static,
 ) {
-    let config = &hooks.config;
-    let (provider, model, effort) = selection(config);
-    let invocation = plan_card_ai_invocation(
-        config,
-        provider.as_deref(),
-        model.as_deref(),
-        effort.as_deref(),
-        ask.work_dir.clone(),
-    );
-    let model = card_model(model, config.agent.model.clone());
-    let (pending, ai_action) = answer.pending();
+    let (pending, ai_action) = pending;
     replies.insert(
         pending.clone(),
         PendingAiReply {
@@ -268,30 +244,47 @@ fn start(
             ai_action,
         },
     );
-    let asked = Asked {
-        key: tab.key,
-        workspace: tab.workspace.clone(),
-        context: context.clone(),
-        system: ask.system_prompt(),
-        ask,
-        answer,
-        prompt: if prompt.trim().is_empty() {
-            DEFAULT_ASK_AI_PROMPT.to_string()
-        } else {
-            prompt
-        },
+    let prompt = if prompt.trim().is_empty() {
+        DEFAULT_ASK_AI_PROMPT.to_string()
+    } else {
+        prompt
     };
     let hooks = hooks.clone();
+    let tab = tab.clone();
     let pending = Pending {
         replies: replies.clone(),
         key: pending,
     };
     std::thread::spawn(move || {
         let pending = pending;
-        let mut asked = asked;
-        if asked.ask.fetch_missing_head(&*hooks.ports.git) {
-            asked.system = asked.ask.system_prompt();
-        }
+        let (context, mut ask, answer) = match build(&hooks, &tab) {
+            Ok(built) => built,
+            Err(error) => {
+                drop(pending);
+                (hooks.notify)(format!("AI ask not started: {error}"));
+                return;
+            }
+        };
+        ask.fetch_missing_head(&*hooks.ports.git);
+        let config = &hooks.config;
+        let (provider, model, effort) = selection(config);
+        let invocation = plan_card_ai_invocation(
+            config,
+            provider.as_deref(),
+            model.as_deref(),
+            effort.as_deref(),
+            ask.work_dir.clone(),
+        );
+        let model = card_model(model, config.agent.model.clone());
+        let asked = Asked {
+            key: tab.key,
+            workspace: tab.workspace.clone(),
+            context,
+            system: ask.system_prompt(),
+            ask,
+            answer,
+            prompt,
+        };
         let body = answer_of(&invocation, &asked, model.as_deref());
         land(&hooks, &asked, body);
         drop(pending);
@@ -314,7 +307,7 @@ fn answer_of(invocation: &CardAiInvocation, asked: &Asked, model: Option<&str>) 
     run_card_ai_subprocess(
         invocation,
         &asked.system,
-        &asked.prompt,
+        &asked.ask.user_prompt(&asked.prompt),
         model,
         Some(card_progress()),
     )
@@ -360,13 +353,13 @@ fn land(hooks: &AskHooks, asked: &Asked, body: String) {
 }
 
 fn fake_claude() -> Option<String> {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     {
         er_store::root::var("ER_FAKE_CLAUDE")
     }
-    #[cfg(not(test))]
+    #[cfg(not(any(test, feature = "test-support")))]
     {
-        std::env::var("ER_FAKE_CLAUDE").ok()
+        None
     }
 }
 
