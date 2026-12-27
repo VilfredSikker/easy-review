@@ -402,6 +402,23 @@ fn the_queue_re_extracts_only_a_mapped_repo_at_the_moved_head() {
     assert_eq!(cache.runs.len(), 2);
 }
 
+#[test]
+fn the_queue_notices_a_map_that_is_removed_after_it_was_read() {
+    let world = World::new();
+    let queue = ArchQueue::new(
+        world.runner(&world.path("bin"), TIMEOUT),
+        world.store.clone(),
+    );
+    let text = std::fs::read_to_string(world.map_of(COMMIT)).unwrap();
+    import_arch(&world.store, REMOTE, &text).unwrap();
+    assert!(queue.has_runs("northwind", "ledger"));
+
+    let key = er_store::kinds::arch_map::arch_map_key("northwind", "ledger").unwrap();
+    world.store.delete(&key).unwrap();
+    assert!(!queue.has_runs("northwind", "ledger"));
+    assert!(!queue.queue(&HeadMovedFixture::to(&"b".repeat(40))));
+}
+
 struct HeadMovedFixture;
 
 impl HeadMovedFixture {
