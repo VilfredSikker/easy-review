@@ -219,6 +219,19 @@ else
   echo "skip: no python3 for the terminal tests"
 fi
 
+if command -v node >/dev/null 2>&1; then
+  npm_version="$(node -p "require('$root/npm/er-mcp/package.json').version")"
+  check "the npm versions check passes on the packages' own version" \
+    "$root/scripts/npm-versions-check.sh" "$npm_version"
+  if "$root/scripts/npm-versions-check.sh" "0.0.0-mismatch" >/dev/null; then
+    flunk "the npm versions check passed a tag the packages do not carry"
+  else
+    pass "the npm versions check fails a tag the packages do not carry"
+  fi
+else
+  echo "skip: no node for the npm versions test"
+fi
+
 if [ -x /usr/libexec/PlistBuddy ]; then
   APP_PATH="$work/Easy Review.app"
   plist="$APP_PATH/Contents/Info.plist"
@@ -268,6 +281,16 @@ end
   faults << "#{job} lacks #{scope}: write" unless given[scope] == "write"
   faults << "#{job} cannot check out" unless %w[read write].include?(given["contents"])
 end
+checker, _ = workflow["jobs"].find do |_, job|
+  job.fetch("steps", []).any? { |step| step["run"].to_s.include?("scripts/npm-versions-check.sh") }
+end
+if checker.nil? || checker == "npm"
+  faults << "no job before the build checks the npm versions"
+else
+  %w[build build-desktop].each do |name|
+    faults << "#{name} does not wait for #{checker}" unless Array(workflow["jobs"][name]["needs"]).include?(checker)
+  end
+end
 puts faults
 exit faults.empty? ? 0 : 1
 RB
@@ -278,7 +301,7 @@ RB
 require "yaml"
 jobs = YAML.load_file(ARGV[0])["jobs"]
 faults = []
-inputs = %w[install.sh scripts/release-tests.sh scripts/tauri-sign-release.sh .github/workflows/release.yml]
+inputs = %w[install.sh scripts/release-tests.sh scripts/npm-versions-check.sh scripts/tauri-sign-release.sh .github/workflows/release.yml]
 steps = jobs["changes"]["steps"]
 filters = YAML.safe_load(steps.find { |step| step["id"] == "filter" }["with"]["filters"], aliases: true)
 name, job = jobs.find do |_, each|
@@ -301,6 +324,25 @@ exit faults.empty? ? 0 : 1
 RB
   check "CI runs these tests when a file they read changes" \
     ruby "$work/ci.rb" "$root/.github/workflows/ci.yml"
+
+  cat >"$work/ci-pins.rb" <<'RB'
+require "yaml"
+workflow = YAML.load_file(ARGV[0])
+composite = YAML.load_file(ARGV[1])
+faults = []
+faults << "ci.yml does not default every job to contents: read" unless workflow["permissions"] == { "contents" => "read" }
+pushed = workflow.dig(true, "push", "branches") || workflow.dig("on", "push", "branches") || []
+faults << "a push to staging does not run the full CI" unless pushed.include?("staging")
+steps = workflow["jobs"].flat_map { |_, job| job.fetch("steps", []) } + composite.dig("runs", "steps")
+steps.map { |step| step["uses"] }.compact.each do |action|
+  pinned = action.start_with?("./") || action.match?(/@\h{40}\z/)
+  faults << "#{action} is not pinned to a commit" unless pinned
+end
+puts faults
+exit faults.empty? ? 0 : 1
+RB
+  check "CI pins its actions, reads only, and runs in full on a push to staging" \
+    ruby "$work/ci-pins.rb" "$root/.github/workflows/ci.yml" "$root/.github/actions/tauri-linux-deps/action.yml"
 else
   echo "skip: no ruby for the workflow test"
 fi

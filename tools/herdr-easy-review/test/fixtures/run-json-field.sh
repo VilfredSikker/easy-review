@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Test fixture: source json-field.sh and print extracted fields.
 set -euo pipefail
 # shellcheck source=../../lib/json-field.sh
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/lib/json-field.sh"

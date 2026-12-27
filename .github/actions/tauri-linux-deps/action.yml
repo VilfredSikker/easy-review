@@ -1,19 +1,11 @@
 name: Tauri Linux dependencies
-description: >
-  Install the system libraries er-desktop links against, restored from the
-  Actions cache. A plain apt-get install pulled 62 MB per job and stalled for
-  up to 17 minutes on a slow Ubuntu mirror. build-essential, curl, wget and
-  file ship with the runner image, so they are not listed.
+description: Install the system libraries er-desktop links against, restored from the Actions cache.
 runs:
   using: composite
   steps:
-    # The cache action skips `apt update` on GitHub runners, trusting the
-    # image's package lists. Once Ubuntu replaces a package those lists name a
-    # file the mirror no longer has, the install 404s, and the action still
-    # succeeds and caches nothing.
     - shell: bash
       run: sudo apt-get update -qq
-    - uses: awalsh128/cache-apt-pkgs-action@v1
+    - uses: awalsh128/cache-apt-pkgs-action@553a35bb8ebd9fcabcb1c9451aa4c98e1b4ca8a9 # v1
       with:
         packages: >-
           libwebkit2gtk-4.1-dev
@@ -24,10 +16,7 @@ runs:
           libxdo-dev
           libssl-dev
           pkg-config
-        # Bump to force a fresh download.
         version: 2
-    # Fail here, not at link time, when the install or the restored cache came
-    # back empty. An empty cache keeps failing until `version` is bumped.
     - shell: bash
       run: |
         if ! pkg-config --exists webkit2gtk-4.1 gtk+-3.0; then

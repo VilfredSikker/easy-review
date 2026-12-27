@@ -151,6 +151,19 @@ describe("open-branch.sh", () => {
     assert.match(log, /tab rename tab-review-1 Review/);
   });
 
+  it("opens the review tab when no workspace is known", () => {
+    const out = runBash("open-branch.sh", {
+      PATH: `${binDir}:/usr/bin:/bin`,
+      HERDR_BIN_PATH: path.join(binDir, "herdr"),
+      HERDR_WORKSPACE_ID: "",
+      HERDR_PLUGIN_EVENT: "",
+    });
+    assert.equal(out.status, 0, out.stderr);
+    const log = readLog(herdrLog);
+    assert.match(log, /plugin pane open --plugin easy-review --entrypoint review --placement tab --focus\n/);
+    assert.doesNotMatch(log, /--workspace/);
+  });
+
   it("uses event workspace and --no-focus for worktree.created hooks", () => {
     const out = runBash("open-branch.sh", {
       PATH: `${binDir}:/usr/bin:/bin`,
