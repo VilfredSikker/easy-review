@@ -1,16 +1,3 @@
-//! The background agent tasks: review lenses, tours, diagrams, importance
-//! ranking, sidebar triage and the tab commands, queued and run here. A front
-//! end lists each task's row, and reads its output lines per
-//! task or per bucket, so a line moves no row clock.
-//!
-//! The host is app-wide: sidebar triage runs on a PR no tab shows, so no
-//! workspace actor holds it, and the cap and the queue are app-wide. A task
-//! launches through `StageJob` on the one slot pool every agent shares, as
-//! the actors' flows do. Its outputs reach the
-//! tabs' content through `ReloadSidecars`, since the agent's writes move the
-//! sidecars' stamps. What only one front end does when a task moves (its
-//! notices, its inbox) comes in through [`TaskHooks`] (ADR 0074).
-
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::Sender;
@@ -29,22 +16,16 @@ use er_core::task_target::BackgroundTaskTarget;
 use er_github::ports::Ports;
 use er_protocol::{ErError, ErErrorKind, TaskJob, TaskLogLine};
 
-/// How long a finished task stays listed, so its pill can show the outcome.
 const FINISHED_WINDOW_MS: u64 = 8_000;
 const LOG_LINES: usize = 500;
-/// Output lines one bucket keeps across its tasks, as a TUI tab's log does.
 pub const BUCKET_LOG_LINES: usize = 5_000;
 const PROGRESS_CAPACITY: usize = 256;
-/// A tour's task kind. A tour reads its own prepared diff and writes only
-/// `tour.json`, which no review-flow stage reads or writes, so it is the one
-/// task that runs beside a flow.
 pub const TOUR_TASK_KIND: &str = "tour";
 
 #[derive(Clone, Default)]
 pub struct TaskHost {
     tasks: Arc<Mutex<Vec<Task>>>,
     logs: Arc<Mutex<HashMap<String, VecDeque<AgentLogEntry>>>>,
-    /// Moves on every row change and never for an output line.
     pub clock: TaskClock,
 }
 
@@ -52,7 +33,6 @@ pub struct TaskHost {
 pub struct TaskClock {
     revision: Arc<AtomicU64>,
     wake: Option<Arc<dyn Fn(u64) + Send + Sync>>,
-    /// Called on every row change; one that answers `false` is dropped.
     watchers: Arc<Mutex<Vec<Watcher>>>,
 }
 
@@ -72,22 +52,18 @@ impl TaskClock {
     }
 }
 
-/// What a front end does when a task needs its settings or moves. The host
-/// takes them per call, so it holds no front end's state.
+// ADR 0074
 #[derive(Clone)]
 pub struct TaskHooks {
     pub ports: Ports,
     pub config: Arc<dyn Fn() -> Arc<ErConfig> + Send + Sync>,
-    /// Tells the person; `true` for a message that should stay up longer.
     pub notify: Arc<dyn Fn(String, bool) + Send + Sync>,
-    /// Runs after a task's outcome is recorded and told.
     pub finished: Arc<dyn Fn(Finished<'_>) + Send + Sync>,
 }
 
 pub struct Finished<'a> {
     pub row: &'a TaskJob,
     pub target: &'a BackgroundTaskTarget,
-    /// A tab command the agent launcher ran, which tells its own outcome.
     pub agent: bool,
 }
 
@@ -98,8 +74,6 @@ struct Task {
     run: Option<Arc<AgentRunHandle>>,
     queued: Option<Queued>,
     target: BackgroundTaskTarget,
-    /// A tab command the agent launcher started (validate, a note sent to
-    /// the agent), which tells its own outcome and stays out of the inbox.
     agent: bool,
 }
 
@@ -108,8 +82,6 @@ struct Queued {
     staging: Option<Arc<JobStaging>>,
 }
 
-/// What one task runs, captured when it is asked for, so a later change of
-/// pick or config cannot retarget it.
 pub struct Launch {
     pub kind: String,
     pub command_name: String,
@@ -121,9 +93,6 @@ pub struct Launch {
     pub scoped_inputs: Option<Arc<er_core::prepared_diff::ScopedInputs>>,
     pub config: Arc<ErConfig>,
     pub selection: AiSelection,
-    /// The caller tells the person once for a run of several tasks, so the
-    /// host sends no started or queued notice of its own while it accepts
-    /// this one; a start later, from the queue, is told as any other.
     pub quiet: bool,
 }
 
@@ -143,16 +112,10 @@ impl TaskHost {
         self.tasks.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Calls `watch` with the new revision on every row change until it
-    /// answers `false`. Every
-    /// caller bumps the clock after it lets the tasks go, so a watcher never
-    /// runs under the tasks lock.
     pub fn watch(&self, watch: impl Fn(u64) -> bool + Send + Sync + 'static) {
         lock(&self.clock.watchers).push(Box::new(watch));
     }
 
-    /// Whether a task that writes into `er_dir` is queued or running there.
-    /// A review flow counts these as its bucket's producers.
     pub fn writes_into(&self, er_dir: &str) -> bool {
         self.lock().iter().any(|task| {
             task.target.er_dir == er_dir
@@ -204,8 +167,6 @@ impl TaskHost {
         removed
     }
 
-    /// Stops a running task. The worker records the outcome once the kill
-    /// ends the run. Answers whether one ran.
     pub fn stop(&self, id: &str) -> bool {
         let run = self
             .lock()
@@ -219,8 +180,6 @@ impl TaskHost {
         self.lock().iter().filter(|task| task.run.is_some()).count()
     }
 
-    /// The last [`BUCKET_LOG_LINES`] output lines of every task that ran on
-    /// `er_dir`, oldest first, whether or not its row is still listed.
     pub fn bucket_log(&self, er_dir: &str) -> Vec<AgentLogEntry> {
         lock(&self.logs)
             .get(er_dir)
@@ -248,9 +207,6 @@ fn cap(hooks: &TaskHooks) -> usize {
     (hooks.config)().ai_hub.effective_max_concurrent_reviews()
 }
 
-/// Accepts `launch` and starts it when the cap allows; otherwise it waits in
-/// the queue. Answers the task's id. The same kind on the same target is
-/// refused while one is queued or running.
 pub(crate) fn enqueue(
     host: &TaskHost,
     hooks: &TaskHooks,
@@ -285,9 +241,6 @@ pub(crate) fn enqueue(
     let command_name = launch.command_name.clone();
     let quiet = launch.quiet;
     {
-        // One lock over the busy check, the admission and the push, so two
-        // clicks at once queue one task, and a flow that takes the bucket
-        // either sees this task or refuses it here.
         let mut tasks = host.lock();
         admit(&launch.kind, &target.er_dir)?;
         let busy = tasks.iter().any(|task| {
@@ -314,8 +267,6 @@ pub(crate) fn enqueue(
     }
     host.clock.bump();
     dispatch(host, hooks);
-    // Under one lock with the position, so no dispatch can start a quiet
-    // task between our reading that it waits and our letting it tell its start.
     let position = {
         let mut tasks = host.lock();
         let position = tasks
@@ -340,11 +291,6 @@ pub(crate) fn enqueue(
     Ok(id)
 }
 
-/// Lists a tab command that `launch` starts through the agent launcher
-/// (`crate::agent_jobs::agent_prompt`), and records its lines and its outcome. It
-/// takes no queue slot: the runner waits for an agent slot itself. The same
-/// command on the same bucket is refused
-/// while one runs. Answers the task's id.
 pub(crate) fn hold_agent(
     host: &TaskHost,
     hooks: &TaskHooks,
@@ -356,8 +302,6 @@ pub(crate) fn hold_agent(
     hold(host, hooks, target, name, conflicts, true, launch)
 }
 
-/// [`hold_agent`] past the bucket's admission, so a test can put a host
-/// task in a bucket a flow already holds.
 #[cfg(test)]
 pub(crate) fn hold_agent_unadmitted(
     host: &TaskHost,
@@ -379,9 +323,6 @@ fn hold(
     admitted: bool,
     launch: impl FnOnce(Sender<AgentLogEntry>) -> anyhow::Result<AgentPromptRun>,
 ) -> Result<String, String> {
-    // One lock over the busy check, the launch and the push, so two sends at
-    // once start one agent. The launch only spawns: the runner waits for its
-    // slot on its own thread.
     let mut tasks = host.lock();
     if admitted {
         admit(name, &target.er_dir)?;
@@ -436,8 +377,6 @@ fn hold(
     drop(tasks);
     host.clock.bump();
     let (host, hooks, task) = (host.clone(), hooks.clone(), id.clone());
-    // Unnamed, like every thread that reaches the storage root. The lines
-    // end when the launcher's worker drops its sender, after it answered.
     std::thread::Builder::new()
         .spawn(move || {
             for entry in lines {
@@ -453,10 +392,6 @@ fn hold(
     Ok(id)
 }
 
-/// Refuses a task that writes into a bucket a review flow holds. Called
-/// under the tasks lock: a flow takes its lease before it reads the tasks,
-/// so either it sees this task or this probe sees its lease. The probe never
-/// waits, so holding the tasks lock across it cannot deadlock with a flow.
 fn admit(kind: &str, er_dir: &str) -> Result<(), String> {
     if kind == TOUR_TASK_KIND {
         return Ok(());
@@ -513,8 +448,6 @@ pub fn dispatch(host: &TaskHost, hooks: &TaskHooks) {
     }
 }
 
-/// Prepares the job's argv here, so a refused launch fails at once, then
-/// runs it on a worker that records the outcome.
 fn launch(
     host: &TaskHost,
     hooks: &TaskHooks,
@@ -554,8 +487,6 @@ fn launch(
     let is_stream_json = job.is_stream_json();
     let (progress, lines) = std::sync::mpsc::sync_channel::<JobProgress>(PROGRESS_CAPACITY);
     let (log_host, log_id, log_name) = (host.clone(), id.to_string(), name.clone());
-    // The drain is its own thread, so a slow reader cannot hold the
-    // runner's pipe readers.
     let drain = std::thread::spawn(move || {
         for event in lines {
             if let Some(line) = log_line(&log_name, event, is_stream_json) {
@@ -563,12 +494,10 @@ fn launch(
             }
         }
     });
-    // Told before the job runs, so a quick failure is told after it.
     if !launch.quiet {
         (hooks.notify)(started, false);
     }
     let (worker_host, worker_hooks, id) = (host.clone(), hooks.clone(), id.to_string());
-    // Unnamed, like every thread that reaches the storage root.
     std::thread::Builder::new()
         .spawn(move || {
             let result = job.run(&er_agent::jobs::LocalJobSink, limits, run, Some(progress));
@@ -640,8 +569,6 @@ pub fn poll(host: &TaskHost, hooks: &TaskHooks) {
     dispatch(host, hooks);
 }
 
-/// Drops the tasks that finished before `cutoff`. Their lines stay in their
-/// bucket's log.
 pub(crate) fn retire(host: &TaskHost, cutoff: u64) {
     let retired = {
         let mut tasks = host.lock();
@@ -667,7 +594,6 @@ fn append(host: &TaskHost, id: &str, line: TaskLogLine) {
 }
 
 impl TaskHost {
-    /// Adds `line` to `er_dir`'s log, which outlives the task's row.
     fn keep_line(&self, er_dir: &str, line: TaskLogLine) {
         let source = match line.source.as_str() {
             "stdout" => AgentLogSource::Stdout,
@@ -704,8 +630,6 @@ fn status_line(name: &str, text: String) -> TaskLogLine {
     }
 }
 
-/// One runner line as the log shows it: a stream-json event parsed, other
-/// stdout trimmed, stderr as it came; none when nothing is left.
 fn log_line(name: &str, event: JobProgress, is_stream_json: bool) -> Option<TaskLogLine> {
     let (source, text) = match event {
         JobProgress::StdoutLine(line) => (

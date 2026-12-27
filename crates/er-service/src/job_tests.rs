@@ -1,7 +1,3 @@
-//! Jobs on the actor: where they run, that they draw a slot, that a cancel
-//! reaches the runner, that a stage launch is a submission and that a load
-//! submits nothing. Every test owns its deadline.
-
 use std::os::unix::process::ExitStatusExt;
 use std::path::Path;
 use std::process::ExitStatus;
@@ -256,8 +252,6 @@ fn fake_ref() -> ReviewerRef {
     }
 }
 
-/// Polls the run until its record is terminal, so the supervisor is done with
-/// the bucket before the test's temp root goes away.
 fn wait_terminal(bucket: &str, run_id: &str) {
     let paths = ArenaPaths::for_run(Path::new(bucket), run_id);
     let deadline = Instant::now() + DEADLINE;
@@ -499,8 +493,6 @@ fn an_estimate_answers_with_its_preview() {
     assert_eq!(preview.diff_bytes, RAW.len(), "priced over the tab's diff");
 }
 
-/// The default tab `er` opens has no branch view and no remote. Its diff comes
-/// from `diff_raw`.
 #[test]
 fn an_estimate_on_a_plain_tab_reads_the_working_diff() {
     let dir = tempfile::tempdir().unwrap();
@@ -574,7 +566,6 @@ fn a_live_run_is_published_in_the_view() {
         let run_id = &run_ids[0];
         wait_terminal(&bucket, run_id);
 
-        // The run's last progress publishes after its record is written.
         let deadline = Instant::now() + DEADLINE;
         let live = loop {
             let view = handle.view();

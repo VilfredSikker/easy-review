@@ -1,7 +1,3 @@
-//! What `annotations(tab)` reads beside the AI state: the finding promotions, whether
-//! the review file exists, and what the other view's bucket holds. The load and reload
-//! effects read them under the AI section's stamp, so its revision covers them too.
-
 use std::collections::HashMap;
 
 use crate::tab_identity::branch_bucket_er_dir;
@@ -10,7 +6,6 @@ use er_core::tab_identity::{DiffMode, ResolvedTab};
 
 #[derive(Clone, Debug, Default)]
 pub struct AiExtras {
-    /// Finding id to the GitHub comment it was promoted to.
     pub promotions: HashMap<String, String>,
     pub has_review_json: bool,
     pub other_bucket: Option<OtherBucketFacts>,
@@ -18,18 +13,20 @@ pub struct AiExtras {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct OtherBucketFacts {
-    /// `pr` or `branch`.
     pub view: &'static str,
     pub triage_hash: Option<String>,
     pub review_hash: Option<String>,
-    /// Its open findings, counted as its own list counts them.
     pub finding_count: usize,
-    /// The diff hash, creation time and pillar count of its tour.
-    pub tour: Option<(String, String, usize)>,
+    pub tour: Option<OtherTourFacts>,
 }
 
-/// Reads the extras of a tab showing `er_dir`, whose GitHub comments live in
-/// `comments_dir`. Runs on an effect thread.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct OtherTourFacts {
+    pub diff_hash: String,
+    pub created_at: String,
+    pub pillar_count: usize,
+}
+
 pub(crate) fn read_extras(
     tab: &ResolvedTab,
     git: &dyn er_git::Git,
@@ -44,9 +41,6 @@ pub(crate) fn read_extras(
     }
 }
 
-/// The other view's bucket of a local PR tab in its branch, tour or PR view.
-/// The working-tree views have buckets of their own that describe another
-/// diff, and a remote tab has only the PR bucket.
 fn other_bucket_dir(
     tab: &ResolvedTab,
     git: &dyn er_git::Git,
@@ -70,8 +64,6 @@ fn other_bucket_dir(
 }
 
 fn other_bucket_facts(view: &'static str, dir: &str) -> OtherBucketFacts {
-    // Loaded as of the bucket's own generation, so the loader merges the
-    // expert and professor sidecars its own view would.
     let overlay = er_store::kinds::arbiter::arbiter_overlay_stamp(dir);
     let state = er_store::kinds::loader::load_ai_state_with_arbiter(
         dir,
@@ -85,12 +77,14 @@ fn other_bucket_facts(view: &'static str, dir: &str) -> OtherBucketFacts {
         triage_hash: state.triage.as_ref().map(|t| t.diff_hash.clone()),
         review_hash: state.review.as_ref().map(|r| r.diff_hash.clone()),
         finding_count: active_finding_count(&state, None),
-        tour: tour.map(|t| (t.diff_hash, t.created_at, t.pillars.len())),
+        tour: tour.map(|t| OtherTourFacts {
+            pillar_count: t.pillars.len(),
+            diff_hash: t.diff_hash,
+            created_at: t.created_at,
+        }),
     }
 }
 
-/// The diff hash a bucket's sidecars were generated against: `review.json`'s,
-/// else the newest expert, professor or triage sidecar's.
 fn generation_hash(dir: &str) -> String {
     let review = er_store::kinds::review::load_review(dir).map(|review| review.diff_hash);
     if let Some(hash) = review.filter(|hash| !hash.is_empty()) {
