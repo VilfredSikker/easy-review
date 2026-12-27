@@ -22,6 +22,7 @@
   import { pageView } from "$lib/stores/pageView.svelte";
   import { sourceOfView } from "$lib/diffSource";
   import { readDiffPaths } from "$lib/stores/diffResource.svelte";
+  import { asErError } from "$lib/protocol/client";
   import ModalShell from "$lib/components/ui/ModalShell.svelte";
   import Button from "$lib/components/ui/Button.svelte";
   import FileTree from "$lib/components/FileTree.svelte";
@@ -136,7 +137,7 @@
         fileTreeCollapse.expandAncestorsOf(f.path);
       }
     } catch (e) {
-      loadError = String(e);
+      loadError = asErError(e).message;
       pickerFiles = [];
       selected = new Set();
     } finally {

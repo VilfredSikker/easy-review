@@ -16,7 +16,6 @@
   interface Props {
     snapshot: ArenaRunView;
     findingId: string | null;
-    /** Flow and verification results are read only: no override, no exclusion. */
     readOnly?: boolean;
     excluded?: boolean;
     onToggleExcluded?: (id: string) => void;

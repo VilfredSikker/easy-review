@@ -37,7 +37,6 @@
 
   interface Props {
     snapshot: ArenaRunView;
-    /** Opened from the review flow's own origin, which is what lets Deep results be accepted. */
     flowAcceptance?: boolean;
     onClose: () => void;
   }
@@ -107,7 +106,6 @@
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "j" && e.key !== "k") return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
-      // The launcher opens over this page; its fields own the keyboard.
       if (arena.launcherOpen) return;
       const t = e.target as HTMLElement | null;
       if (t?.closest("input, textarea, select, [contenteditable='true']")) return;
@@ -123,16 +121,13 @@
   async function acceptAll() {
     if (toAccept.length === 0) return;
     accepting = true;
-    try {
-      await arena.acceptFindings(
+    await arena
+      .acceptFindings(
         run.id,
         toAccept.map((f) => f.id),
-      );
-    } catch {
-      // acceptFindings already told the user what failed.
-    } finally {
-      accepting = false;
-    }
+      )
+      .catch(() => {});
+    accepting = false;
   }
 
   function setFilter(key: VerificationFilter) {
@@ -140,7 +135,6 @@
   }
 </script>
 
-<!-- Tauri window-drag region (platform chrome, mouse-only by design); the dialog is aria-labelled -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <header
   class="vf-head titlebar-drag"

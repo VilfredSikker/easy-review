@@ -6,9 +6,7 @@
     row: Extract<CrossFileFlatRow, { type: "pillar-header" }>;
     reviewed: number;
     total: number;
-    /** Tour-level freshness (ADR 0025): a stale tour stays readable, flagged. */
     fresh: boolean;
-    /** Drawn diff paths; narrative references resolve only against these. */
     paths: readonly string[];
     onjump: (path: string) => void;
     onreviewpillar: (pillarId: string, allReviewed: boolean) => void;
@@ -55,8 +53,6 @@
     </button>
   </div>
   {#if html}
-    <!-- The links are anchors, so they keep native keyboard activation; the
-         click handler only routes them to the file instead of navigating. -->
     <!-- svelte-ignore a11y_click_events_have_key_events -->
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div class="prose" class:dim={!fresh} onclick={onProseClick}>
@@ -74,7 +70,6 @@
     background: var(--color-bg);
     font-family: var(--font-sans);
   }
-  /* The sticky file-header band already sits above the first row. */
   .pillar-row.first {
     padding-top: 12px;
     border-top: 0;
