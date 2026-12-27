@@ -6,54 +6,64 @@ use std::process::{Command, Stdio};
 use anyhow::Context;
 
 pub fn copy_to_clipboard(text: &str) -> anyhow::Result<()> {
-    let (cmd, args): (&str, &[&str]) = if cfg!(target_os = "macos") {
-        ("pbcopy", &[])
+    let tools: &[ClipboardTool] = if cfg!(target_os = "macos") {
+        &[("pbcopy", &[])]
     } else if cfg!(target_os = "windows") {
-        ("clip", &[])
+        &[("clip", &[])]
     } else {
         let wayland =
             std::env::var_os("WAYLAND_DISPLAY").is_some_and(|display| !display.is_empty());
-        linux_clipboard_tool(wayland, is_installed)
-            .context("No clipboard tool found: install wl-clipboard, xclip or xsel")?
+        linux_clipboard_tools(wayland)
     };
 
-    let mut child = Command::new(cmd)
-        .args(args)
-        .stdin(Stdio::piped())
-        .spawn()
-        .with_context(|| format!("Failed to open clipboard command {cmd}"))?;
+    let (cmd, mut child) = first_found(tools, |cmd, args| {
+        Command::new(cmd).args(args).stdin(Stdio::piped()).spawn()
+    })?;
 
     if let Some(ref mut stdin) = child.stdin {
         stdin.write_all(text.as_bytes())?;
     }
 
-    child.wait().context("Clipboard command failed")?;
+    child
+        .wait()
+        .with_context(|| format!("Clipboard command {cmd} failed"))?;
     Ok(())
 }
 
-fn linux_clipboard_tool(
-    wayland: bool,
-    installed: impl Fn(&str) -> bool,
-) -> Option<(&'static str, &'static [&'static str])> {
-    const WAYLAND: (&str, &[&str]) = ("wl-copy", &[]);
-    const X11: [(&str, &[&str]); 2] = [
+type ClipboardTool = (&'static str, &'static [&'static str]);
+
+fn linux_clipboard_tools(wayland: bool) -> &'static [ClipboardTool] {
+    const TOOLS: &[ClipboardTool] = &[
+        ("wl-copy", &[]),
         ("xclip", &["-selection", "clipboard"]),
         ("xsel", &["--clipboard", "--input"]),
     ];
-    wayland
-        .then_some(WAYLAND)
-        .into_iter()
-        .chain(X11)
-        .find(|(tool, _)| installed(tool))
+    if wayland {
+        TOOLS
+    } else {
+        &TOOLS[1..]
+    }
 }
 
-fn is_installed(tool: &str) -> bool {
-    Command::new("which")
-        .arg(tool)
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|status| status.success())
+fn first_found<T>(
+    tools: &[ClipboardTool],
+    mut spawn: impl FnMut(&str, &[&str]) -> std::io::Result<T>,
+) -> anyhow::Result<(&'static str, T)> {
+    for &(cmd, args) in tools {
+        match spawn(cmd, args) {
+            Ok(child) => return Ok((cmd, child)),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => {
+                return Err(error)
+                    .with_context(|| format!("Failed to open clipboard command {cmd}"));
+            }
+        }
+    }
+    let names: Vec<&str> = tools.iter().map(|(cmd, _)| *cmd).collect();
+    anyhow::bail!(
+        "No clipboard tool found: install one of {}",
+        names.join(", ")
+    )
 }
 
 const WINDOWED_EDITORS: [&str; 23] = [
@@ -82,10 +92,27 @@ const WINDOWED_EDITORS: [&str; 23] = [
     "xed",
 ];
 
+const TERMINAL_ONLY_EDITORS: [&str; 14] = [
+    "ed", "helix", "hx", "joe", "kak", "mg", "micro", "nano", "ne", "nvim", "pico", "vi", "vim",
+    "vis",
+];
+
+const EMACS_TERMINAL_FLAGS: [&str; 4] = ["-nw", "-t", "--tty", "--no-window-system"];
+
+fn runs_only_in_a_terminal(name: &str, args: &[OsString]) -> bool {
+    let emacs = matches!(name, "emacs" | "emacsclient");
+    TERMINAL_ONLY_EDITORS.contains(&name)
+        || emacs
+            && args
+                .iter()
+                .any(|arg| EMACS_TERMINAL_FLAGS.contains(&&*arg.to_string_lossy()))
+}
+
 pub struct EditorCommand {
     program: String,
     args: Vec<OsString>,
     takes_terminal: bool,
+    terminal_only: bool,
 }
 
 impl EditorCommand {
@@ -102,6 +129,7 @@ impl EditorCommand {
             .file_stem()
             .map(|name| name.to_string_lossy().to_lowercase())
             .unwrap_or_default();
+        let terminal_only = runs_only_in_a_terminal(&name, &args);
         let at_line = format!("{}:{line}", file_path.display());
         let takes_terminal = if name.contains("code") || name.contains("cursor") {
             args.extend([repo_root.into(), "-g".into(), at_line.into()]);
@@ -117,6 +145,7 @@ impl EditorCommand {
             program,
             args,
             takes_terminal,
+            terminal_only,
         }
     }
 
@@ -126,7 +155,7 @@ impl EditorCommand {
 
     pub fn spawn(&self) -> anyhow::Result<()> {
         anyhow::ensure!(
-            !self.takes_terminal,
+            !self.terminal_only,
             "$EDITOR {} runs in a terminal, so it cannot open here: set $EDITOR to an editor with its own window",
             self.program
         );
@@ -290,17 +319,34 @@ mod tests {
             let error = editor.spawn().unwrap_err().to_string();
             assert!(error.contains("runs in a terminal"), "{terminal}: {error}");
         }
+        for windowed in ["emacs", "emacsclient -c", "neovide", "lapce"] {
+            let editor = EditorCommand::new(windowed, "/repo", Path::new("/repo/a.rs"), 1);
+            assert!(!editor.terminal_only, "{windowed} can open its own window");
+        }
     }
 
     #[test]
     fn linux_copies_with_the_first_clipboard_tool_installed() {
-        let only = |tools: &'static [&'static str]| move |tool: &str| tools.contains(&tool);
-        let tool =
-            |wayland, installed| linux_clipboard_tool(wayland, installed).map(|(tool, _)| tool);
-        assert_eq!(tool(true, only(&["wl-copy", "xclip"])), Some("wl-copy"));
-        assert_eq!(tool(false, only(&["wl-copy", "xclip"])), Some("xclip"));
-        assert_eq!(tool(true, only(&["xsel"])), Some("xsel"));
-        assert_eq!(tool(true, only(&[])), None);
+        let tool = |wayland, installed: &[&str]| {
+            first_found(linux_clipboard_tools(wayland), |cmd, _| {
+                if installed.contains(&cmd) {
+                    Ok(())
+                } else {
+                    Err(std::io::ErrorKind::NotFound.into())
+                }
+            })
+            .map(|(cmd, ())| cmd)
+            .ok()
+        };
+        assert_eq!(tool(true, &["wl-copy", "xclip"]), Some("wl-copy"));
+        assert_eq!(tool(false, &["wl-copy", "xclip"]), Some("xclip"));
+        assert_eq!(tool(true, &["xsel"]), Some("xsel"));
+        assert_eq!(tool(true, &[]), None);
+
+        let refused = first_found(linux_clipboard_tools(false), |_, _| {
+            Err::<(), _>(std::io::ErrorKind::PermissionDenied.into())
+        });
+        assert!(refused.unwrap_err().to_string().contains("xclip"));
     }
 
     #[test]
