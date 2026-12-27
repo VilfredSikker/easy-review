@@ -47,8 +47,6 @@ fn the_automatic_pick_draws_like_the_app() {
     parity(100, "jjk-j");
 }
 
-/// The counts come from `er_core::diff`'s rule and the service fetches the
-/// file: no TUI module fetches or measures one itself.
 #[test]
 fn the_service_fetches_the_context() {
     for (name, text) in &service_sources() {

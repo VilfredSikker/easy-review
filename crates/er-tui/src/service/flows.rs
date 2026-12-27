@@ -1,8 +1,3 @@
-//! The review flows: the AI hub's Review rows by the tab's flow, the
-//! progress and results overlays, and what each says once the holder actor
-//! answers. A row only asks: the host builds the flow command on its worker
-//! and the actor runs it (ADR 0074), and the results are read there too.
-
 use std::collections::HashSet;
 
 use er_service::front_end::ai::review_flow::{FlowState, ReviewFlow};
@@ -70,12 +65,8 @@ impl FlowFacts {
     }
 }
 
-/// One Review row: label, description, whether it is live, what it does.
 pub type Row = (&'static str, String, bool, Act);
 
-/// The Review rows at the top of the AI hub, in order: the row by
-/// the flow's state, then the Deep decline, the progress row and the cancel
-/// the state adds.
 pub fn rows(facts: &FlowFacts) -> Vec<Row> {
     let er_dir = facts.er_dir.clone();
     let start = || {
@@ -220,8 +211,6 @@ pub enum Ask {
 }
 
 impl Ask {
-    /// The status line's message, and the results to read again after an
-    /// acceptance.
     pub fn landed(
         &self,
         reply: Result<Reply, WorkspaceError>,
@@ -317,7 +306,6 @@ pub enum Then {
     Stay,
     Close,
     Notify(&'static str),
-    /// Sends the request; `close` closes the overlay first.
     Send {
         request: FlowRequest,
         ask: Ask,
@@ -400,8 +388,6 @@ pub fn results_key(results: &mut Results, action: OverlayAction) -> Then {
             Then::Notify("Select at least one finding to accept")
         }
         OverlayAction::AcceptFlowFindings => {
-            // In id order; a set orders them, since no TUI module sorts (the
-            // thread scan).
             let ordered: std::collections::BTreeSet<_> = results.selected_ids.iter().collect();
             let finding_ids: Vec<String> = ordered.into_iter().cloned().collect();
             let (er_dir, run_id) = (&results.found.er_dir, &results.found.run_id);
@@ -432,8 +418,6 @@ pub fn results_key(results: &mut Results, action: OverlayAction) -> Then {
     }
 }
 
-/// Asks each listed tab's actor, once per bucket, to show a flow a dead
-/// owner left: it marks records and starts nothing.
 pub fn reconcile(host: &ServiceHost, seen: &mut HashSet<String>) {
     for entry in &host.registry().tabs_view().tabs {
         let workspace = entry.descriptor.workspace_key();

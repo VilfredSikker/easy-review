@@ -131,8 +131,6 @@ describe("settings rows render the indexed copy", () => {
     .map((f) => readFileSync(join(dir, f), "utf8"))
     .join("\n");
 
-  // The index is only as true as the rows that spread this copy; a row that
-  // words itself inline would drift from what the nav counts.
   const tables = { GENERAL_ROWS, AI_ROWS, PROJECT_ROWS };
   for (const [table, rows] of Object.entries(tables)) {
     for (const key of Object.keys(rows)) {

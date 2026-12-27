@@ -3,7 +3,6 @@ import type { Hunk } from "$lib/protocol/generated/Hunk";
 import type { ThreadView } from "$lib/pageTypes";
 import { joinThreads, threadOnHunk } from "./threadJoin";
 
-/** A hunk with `header`'s ranges and no lines: the join reads the header's span. */
 function hunk(header: string): Hunk {
   return { header, old_start: 0, old_count: 0, new_start: 0, new_count: 0, lines: [] };
 }
@@ -13,8 +12,6 @@ function thread(id: string, over: Partial<ThreadView> = {}): ThreadView {
   return { id, kind: "comment", file: "p.py", line: 0, side: "RIGHT", source: "github", stale: false, resolved: false, root, replies: [], promoted_to: null, ...over };
 }
 
-// The cases of the engine's `comments_for_hunk_or_line_range` tests, so the
-// join and the engine's placement agree.
 describe("threadOnHunk", () => {
   it("places a thread with no line on the hunk it names", () => {
     const t = thread("t", { hunk_index: 1 });

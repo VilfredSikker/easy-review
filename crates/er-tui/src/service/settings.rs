@@ -1,13 +1,3 @@
-//! The settings actor seen from the loop: the replies to settings commands,
-//! the notices, and the chrome the settings view decides.
-//!
-//! A failed command answers twice, as a `CommandFailed` event and as an `Err`
-//! reply, and the event names no command. So a failure shown from one side
-//! waits briefly for its twin from the other, and the pair shows once; the
-//! same failure from a second command shows again. A reply the loop keeps for
-//! itself still meets its event here, so that event never waits on as an
-//! unpaired entry another command's failure could pair with.
-
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::{Duration, Instant};
 
@@ -15,8 +5,6 @@ use er_service::{SettingsCommand, SettingsHandle, SettingsReply, SettingsView, W
 
 type SettingsReceiver = Receiver<Result<SettingsReply, WorkspaceError>>;
 
-/// How long a shown failure waits for its twin. An actor sends both in one
-/// step, so this only covers the event relay and a tick.
 const PAIR_WINDOW: Duration = Duration::from_secs(1);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -118,9 +106,6 @@ impl SettingsBridge {
         }
     }
 
-    /// Takes a reply the loop words its own way, such as a refused clear: its
-    /// event, raw, does not show, whichever of the two lands first, so it
-    /// cannot replace the worded notice on a later tick.
     pub fn claim_reply(&mut self, message: &str) {
         if self.take_twin(Side::Reply, message).is_none() {
             self.unpaired
@@ -157,7 +142,6 @@ impl SettingsBridge {
         self.shown.iter().filter(|shown| *shown == message).count()
     }
 
-    /// The default AI selection's label, from er-service's rule.
     pub fn ai_label(&mut self, view: &SettingsView) -> String {
         match &self.label {
             Some((revision, label)) if *revision == view.revision => label.clone(),

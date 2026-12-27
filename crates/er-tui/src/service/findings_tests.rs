@@ -1,7 +1,3 @@
-//! The findings (P72.1): the AI Summary panel and its checklist toggle, the
-//! finding focus, and the finding reply draw and act from the published AI
-//! state. The finding steps skip what the Gate hides.
-
 use er_service::test_support::{er_core, er_store};
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -102,8 +98,6 @@ fn seed_gated(dir: &str, hash: &str) {
     );
 }
 
-/// Seeds the shell's active tab with `seed`, and waits for its AI section
-/// to move, on a clock the reload tick runs on.
 pub(super) fn seed_shell(shell: &mut Shell, seed: impl Fn(&str, &str)) {
     let before = shell
         .active_content()
@@ -151,7 +145,6 @@ fn the_ai_summary_panel_draws_and_acts_like_the_app() {
             KeyCode::Char('k'),
             KeyCode::Char('k'),
             KeyCode::Char('j'),
-            // Space on the files column writes nothing.
             KeyCode::Char(' '),
             KeyCode::Tab,
             KeyCode::Char('k'),
@@ -216,8 +209,6 @@ fn focused(shell: &Shell) -> Option<String> {
     state(shell, active_key(shell)).focused_finding_id.clone()
 }
 
-/// With the Gate raised past a finding, Ctrl+j/k and the File panel's j/k
-/// never land on it, where the old TUI's Ctrl+k did.
 #[test]
 fn finding_steps_skip_what_the_gate_hides() {
     let _golden = super::parity::guard();
@@ -246,9 +237,6 @@ fn finding_steps_skip_what_the_gate_hides() {
     });
 }
 
-/// `r` on a focused finding opens a reply whose submit writes the finding's
-/// thread: a root that names the finding under the painted id, then the
-/// reply (ruling 5 on #653).
 #[test]
 fn a_finding_reply_writes_a_root_and_the_reply() {
     let repo = fixture(1);
@@ -294,8 +282,6 @@ fn a_finding_reply_writes_a_root_and_the_reply() {
         assert_eq!(shell.view().input_mode, Mode::Normal);
         assert_eq!(draft_text(&shell, tab), "");
 
-        // The reply moved the AI section, and the finding is still there, so
-        // its focus stays; a review without it drops the focus.
         let mut hl = Highlighter::new();
         shell_frame(&mut shell, &mut hl);
         assert_eq!(focused(&shell).as_deref(), Some("f2"));
@@ -351,9 +337,6 @@ fn a_checklist_toggle_lands_on_its_tab_with_the_notice_of_the_press() {
     });
 }
 
-/// No TUI module writes the checklist itself or compares a finding's
-/// grade with the Gate: the toggle is the service's, and the Gate's rule is
-/// `Finding::passes`.
 #[test]
 fn findings_keep_the_checklist_write_and_the_gate_rule_out_of_the_tui() {
     let words = [
@@ -421,7 +404,6 @@ fn a_refused_finding_reply_keeps_its_text_and_id() {
         seed_shell(&mut shell, seed_findings);
         let tab = active_key(&shell);
         compose_finding_reply(&mut shell);
-        // The finding leaves the review before the reply goes out.
         let content = shell
             .active_content()
             .unwrap_or_else(|| panic!("no content"));
@@ -478,9 +460,6 @@ fn the_summary_jump_onto_a_stub_draws_like_the_app() {
     });
 }
 
-/// Enter in the AI Summary panel focuses the first anchored finding the
-/// Gate shows, as Ctrl+j/k does; the old TUI focused the first one whatever
-/// the Gate.
 #[test]
 fn the_summary_jump_focuses_the_first_finding_the_gate_shows() {
     let flag_repo = fixture(1);

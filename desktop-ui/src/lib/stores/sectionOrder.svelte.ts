@@ -1,5 +1,4 @@
-// Persisted order for sidebar sections within a project. Global — one order
-// applies to all projects. Stored in localStorage like other UI prefs.
+import { bestEffort } from "./bestEffort";
 
 const STORAGE_KEY = "sidebarSectionOrder";
 
@@ -30,7 +29,6 @@ function loadInitial(): SidebarSection[] {
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [...DEFAULT_ORDER];
     const filtered = parsed.filter((s: string) => VALID.has(s));
-    // Add any missing sections (forward-compat if new sections are added)
     for (const s of DEFAULT_ORDER) {
       if (!filtered.includes(s)) filtered.push(s);
     }
@@ -42,11 +40,7 @@ function loadInitial(): SidebarSection[] {
 
 function persist(order: SidebarSection[]) {
   if (typeof localStorage === "undefined") return;
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(order));
-  } catch {
-    /* ignore quota / privacy-mode errors */
-  }
+  bestEffort(() => localStorage.setItem(STORAGE_KEY, JSON.stringify(order)));
 }
 
 function createSectionOrderStore() {

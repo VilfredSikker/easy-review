@@ -9,8 +9,6 @@ use super::styles;
 use crate::screen::view::{DirEntry, HubItem, HubKind, OverlayData};
 use er_service::front_end::git::Worktree;
 
-/// Render the active overlay on top of the main UI. The Config hub is drawn
-/// in `ui/mod.rs`.
 pub fn render_overlay(f: &mut Frame, area: Rect, overlay: &OverlayData) {
     match overlay {
         OverlayData::WorktreePicker {
@@ -26,9 +24,7 @@ pub fn render_overlay(f: &mut Frame, area: Rect, overlay: &OverlayData) {
         } => {
             render_directory_browser(f, area, current_path, entries, *selected);
         }
-        OverlayData::ConfigHub { .. } => {
-            // Handled in ui/mod.rs draw()
-        }
+        OverlayData::ConfigHub { .. } => {}
         OverlayData::FilterHistory {
             history,
             selected,
@@ -275,7 +271,6 @@ fn render_directory_browser(
         })
         .collect();
 
-    // Shorten path for title if too long, using char counts to avoid UTF-8 byte-boundary panics.
     let max_title_width = popup_width.saturating_sub(20) as usize;
     let title_path = {
         let char_count = current_path.chars().count();
@@ -423,7 +418,6 @@ fn render_modal_hub(
     items: &[HubItem],
     selected: usize,
 ) {
-    // For Help hub, use wider popup to fit descriptions
     let is_help = kind == HubKind::Help;
     let popup_width = if is_help || kind == HubKind::Memory {
         70u16.min(area.width.saturating_sub(6))
@@ -481,7 +475,6 @@ fn render_modal_hub(
             ];
 
             if is_help && !item.description.is_empty() {
-                // Pad label to align descriptions
                 let pad = 12usize.saturating_sub(item.label.len());
                 spans.push(Span::raw(" ".repeat(pad)));
                 spans.push(Span::styled(
@@ -513,8 +506,6 @@ fn render_modal_hub(
         })
         .collect();
 
-    // Rows with a secondary action advertise it (stacked PRs: `b` opens the PR
-    // on GitHub, Enter opens it for review).
     let has_secondary = items.iter().any(|item| item.enabled && item.opens_stack_pr);
     let close_hint = if is_help {
         "Esc=close"

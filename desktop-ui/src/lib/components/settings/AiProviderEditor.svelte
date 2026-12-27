@@ -3,6 +3,7 @@
   import type { AiModelInfo, AiProviderInfo } from "$lib/pageTypes";
   import { EFFORT_LEVELS, effortLabel } from "$lib/arena/effort";
   import Button from "$lib/components/ui/Button.svelte";
+  import { DeleteConfirm } from "./deleteConfirm";
 
   interface Props {
     providers: AiProviderInfo[];
@@ -27,7 +28,7 @@
   let addingProvider = $state(false);
   let formWarnings = $state<string[]>([]);
 
-  let editingModelKey = $state<string | null>(null); // providerId::modelId
+  let editingModelKey = $state<string | null>(null);
   let modelDraft = $state({
     id: "",
     label: "",
@@ -94,7 +95,12 @@
     }
   }
 
+  let armedDelete = $state<string | null>(null);
+  const deletes = new DeleteConfirm(4000, (key) => (armedDelete = key));
+  $effect(() => () => deletes.reset());
+
   async function removeProvider(id: string) {
+    if (!deletes.confirm(id)) return;
     try {
       await settingsResource.deleteProvider(id);
       formWarnings = [];
@@ -147,6 +153,7 @@
   }
 
   async function removeModel(providerId: string, modelId: string) {
+    if (!deletes.confirm(`${providerId}::${modelId}`)) return;
     try {
       await settingsResource.deleteModel(providerId, modelId);
       formWarnings = [];
@@ -260,7 +267,7 @@
           </div>
           <div class="flex gap-1 shrink-0">
             <Button variant="ghost" onclick={() => startEditProvider(p)}>Edit</Button>
-            <Button variant="ghost" onclick={() => void removeProvider(p.id)}>Delete</Button>
+            <Button variant="ghost" onclick={() => void removeProvider(p.id)}>{armedDelete === p.id ? "Confirm delete" : "Delete"}</Button>
           </div>
         </div>
       {/if}
@@ -306,7 +313,7 @@
               </div>
               <div class="flex gap-1 shrink-0">
                 <Button variant="ghost" onclick={() => startEditModel(p.id, m)}>Edit</Button>
-                <Button variant="ghost" onclick={() => void removeModel(p.id, m.id)}>Delete</Button>
+                <Button variant="ghost" onclick={() => void removeModel(p.id, m.id)}>{armedDelete === `${p.id}::${m.id}` ? "Confirm delete" : "Delete"}</Button>
               </div>
             </div>
           {/if}

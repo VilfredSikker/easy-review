@@ -1,5 +1,3 @@
-//! The mode keys, the mtime sort and the base change (P71.1).
-
 use er_service::test_support::{er_core, er_store};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -100,6 +98,7 @@ fn the_watcher_refreshes_its_tab_and_counts_cleared_marks() {
         let mut shell = start(vec![path.clone()], None, storage.path());
         shell.watch_mut().on = true;
         shell.tick(Instant::now());
+        settle(&mut shell, |shell| !shell.watch().arming());
         assert_eq!(shell.watch_mut().root(), Some(path.as_str()));
         shell.watch_mut().on = false;
         shell.tick(Instant::now());
@@ -245,7 +244,6 @@ fn the_rule_tables_are_read_again_after_a_refresh() {
     });
 }
 
-/// Only the view orders files, through `listed_files`.
 #[test]
 fn the_file_order_comes_from_the_service() {
     for (name, text) in &service_sources() {
@@ -383,8 +381,11 @@ fn changes_refresh_the_tab_they_were_counted_on() {
         git(first.path(), &["commit", "-qam", "unwatched"]);
         shell.watch_mut().on = true;
         shell.handle_key(key(KeyCode::Char('[')));
-        // Before the file system could report anything, the re-arm sent one.
         shell.tick(Instant::now());
+        while shell.watch().arming() {
+            std::thread::yield_now();
+            shell.tick(Instant::now());
+        }
         assert_eq!(
             shell.in_flight(),
             1,
@@ -437,8 +438,6 @@ fn a_refused_restore_switch_keeps_the_filter_and_toggles() {
     });
 }
 
-/// A reload refused as moved every time is sent four times in all, then
-/// the refusal shows, and nothing more is sent.
 #[test]
 fn a_moved_reload_is_resent_three_times_at_most() {
     let repo = fixture(1);

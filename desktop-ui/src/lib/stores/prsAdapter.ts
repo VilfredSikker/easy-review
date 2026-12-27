@@ -5,7 +5,6 @@ import type { PrInfo, ProjectView, TabSummary } from "$lib/pageTypes";
 import { JOBS } from "./annotationsAdapter";
 import type { ResourceStore } from "./resourceStore";
 
-/** Keyed by the exact `Project.remote` string the PR cache keys on, never normalised. */
 export function prsKey(remote: string): ResourceKey {
   return { kind: "prs", remote };
 }
@@ -37,12 +36,6 @@ export function prInfo(row: PrRow): PrInfo {
   };
 }
 
-/**
- * How old a remote's PR list is, as the snapshot computed it: a project with
- * a remote and no fetch time yet is stale; one with no remote, or known only
- * by its remote, is neither stale nor aged. The age is derived here and not
- * carried in the value, so the resource's version never moves with time.
- */
 export function prCacheAge(
   project: Pick<ProjectView, "remote" | "remote_only">,
   fetchedAtMs: number | null,
@@ -66,11 +59,6 @@ export type ProjectPrFields = Pick<
   | "pr_cache_age_ms"
 >;
 
-/**
- * A project's PR lists from its remote's `prs` value, each id resolved to
- * its row. Empty until that value arrives; the server already left the
- * dismissed numbers out of mine, to review and recently merged.
- */
 export function projectPrFields(
   project: Pick<ProjectView, "id" | "remote" | "remote_only">,
   prs: Prs | undefined,
@@ -97,13 +85,6 @@ export function projectPrFields(
   };
 }
 
-/**
- * The PR the active tab's branch has, as the snapshot's `detected_pr_number`
- * found it in the PR cache: the tab's own PR; none on a remote PR tab;
- * otherwise the first open row whose head is the viewed branch, else the
- * first row of any state, dismissed ones included. A title-only row has no
- * head and never matches.
- */
 export function detectPrNumber(
   tab: Pick<TabSummary, "kind" | "pr_number"> | undefined,
   branch: string | null | undefined,

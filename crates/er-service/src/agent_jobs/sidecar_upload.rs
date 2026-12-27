@@ -333,7 +333,7 @@ pub fn prepare_review_kit(
 
     let (meta_base, meta_head) = github
         .pr_metadata_remote(owner, repo, pr)
-        .unwrap_or_else(|_| ("main".into(), format!("pr-{pr}")));
+        .map_err(|error| with_gh_sentence("Failed to read the PR's branches", error))?;
     let review_md_source = er_core::review_md::ReviewMdSource::Gh {
         repo_slug: format!("{owner}/{repo}"),
         base_ref: meta_base.clone(),
@@ -772,6 +772,39 @@ mod tests {
     use er_core::tour::{ErTour, TourFile, TourPillar};
     use er_core::triage::TriageReview;
     use std::collections::HashMap;
+
+    #[test]
+    fn a_review_kit_fails_when_the_pr_branches_cannot_be_read() {
+        let git = er_git::FakeGit::default();
+        let github = er_github::FakeGitHub::default()
+            .with_pr_metadata_remote(Err(er_github::GhError::NotFound {
+                message: "no such PR".into(),
+            }))
+            .with_pr_diff_remote(Ok("diff --git a/x b/x\n+hello\n".into()));
+        let ensure: &EnsureReviewInputs = &|_, _, _, _| Ok(String::new());
+        let inputs = DiffInputs {
+            ignore_globs: &[],
+            ensure_review_inputs: ensure,
+        };
+        let error = with_storage_root(|| {
+            prepare_review_kit(
+                &git,
+                &github,
+                "northwind",
+                "ledger",
+                7,
+                &[SidecarKind::Review],
+                &inputs,
+            )
+            .expect_err("a kit without the PR's branches")
+        });
+        assert!(
+            error
+                .to_string()
+                .starts_with("Failed to read the PR's branches"),
+            "{error}"
+        );
+    }
 
     #[test]
     fn kit_instructions_name_review_md_when_present() {

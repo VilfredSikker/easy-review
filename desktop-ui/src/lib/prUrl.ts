@@ -1,7 +1,6 @@
 import { detectedPrNumber, sidebarProjects, sidebarWorktrees } from "./sidebarReads";
 import type { PageView, GithubStatusRecord, TabSummary } from "./pageTypes";
 
-/** Parse `owner/repo` from a GitHub git remote URL (HTTPS or SSH). */
 export function parseGithubSlug(remote: string): string | null {
   const trimmed = remote.trim();
   if (!trimmed) return null;
@@ -24,10 +23,6 @@ function activeTab(snapshot: PageView): TabSummary | undefined {
   return snapshot.tabs.find((t) => t.is_active) ?? snapshot.tabs[snapshot.active_tab];
 }
 
-/**
- * PR number for the active review tab. Tab identity wins over the current
- * worktree (two PR tabs on one checkout must not share the checkout's PR).
- */
 export function resolveActivePrNumber(snapshot: PageView | null): number | null {
   if (!snapshot) return null;
 
@@ -44,10 +39,6 @@ export function resolveActivePrNumber(snapshot: PageView | null): number | null 
   return currentWorktree?.pr_number ?? null;
 }
 
-/**
- * Live GitHub status for the Branch card. Dropped when `github.number` is a
- * different PR than the active tab (stale cache / worktree collision).
- */
 export function githubStatusForActiveTab(
   snapshot: PageView | null,
 ): GithubStatusRecord | null {
@@ -66,7 +57,6 @@ function activeRemote(snapshot: PageView): string | null {
   );
 }
 
-/** PR URL for the active tab — same resolution as the right-panel Branch card. */
 export function resolveActivePrUrl(snapshot: PageView | null): string | null {
   if (!snapshot) return null;
 
@@ -91,10 +81,6 @@ export function resolveActivePrUrl(snapshot: PageView | null): string | null {
   return `https://github.com/${slug}/pull/${prNumber}`;
 }
 
-/**
- * Auto-pull key for GitHub comments. Tab idx + tab PR, not the worktree or a
- * mismatched github.number — otherwise switching PRs skips the new pull.
- */
 export function commentAutoPullKey(snapshot: PageView | null): string | null {
   if (!snapshot) return null;
   const tab = activeTab(snapshot);

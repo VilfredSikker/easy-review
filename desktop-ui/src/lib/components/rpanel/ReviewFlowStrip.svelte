@@ -8,10 +8,6 @@
   import VerdictSaveRetry from "$lib/components/VerdictSaveRetry.svelte";
   import Button from "$lib/components/ui/Button.svelte";
 
-  // The one-click review (ADR 0044) as the Findings tab shows it: the start
-  // button when nothing has run, the Deep confirmation, then progress. The
-  // Triage card carries the same controls once a triage exists.
-
   const reviewScope = $derived(reviewScopeFromMode(pageView.current?.mode));
   const flow = $derived(pageView.current?.review_flow ?? null);
   const controls = $derived(reviewFlowControls(flow));

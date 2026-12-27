@@ -7,7 +7,6 @@
 
   interface Props {
     initial?: Partial<RiskRuleDraft>;
-    /** Offer the project/yours choice; an edit keeps the rule in its table. */
     chooseSource?: boolean;
     projectAllowed: boolean;
     submitLabel: string;

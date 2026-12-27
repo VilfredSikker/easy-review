@@ -3,8 +3,6 @@ use crate::screen::view::ConfirmAction;
 use crossterm::event::{KeyCode, KeyEvent};
 use er_service::front_end::ai::DispositionKind;
 
-/// A y/n prompt. `y` confirms the write the prompt asked about; `k` runs an
-/// agent but keeps what its last run left; `n` and Esc cancel.
 pub fn action(key: KeyEvent, asked: ConfirmAction) -> TuiAction {
     let write = match asked {
         ConfirmAction::DismissFinding => return dismissal(key),

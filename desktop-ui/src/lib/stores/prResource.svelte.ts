@@ -1,4 +1,3 @@
-// The diff overlay lays the branch down first; the PR status is read for it.
 import "./diffResource.svelte";
 import { app } from "./app.svelte";
 import { pageView } from "./pageView.svelte";

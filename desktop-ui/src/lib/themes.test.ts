@@ -20,7 +20,6 @@ describe("derived ground and line", () => {
       const dBorder = Math.abs(lum(t.border) - lum(t.bg));
       expect(dLine).toBeGreaterThan(0);
       expect(dLine).toBeLessThan(dBorder);
-      // contrast-dark's canvas is already black, so ground can't go deeper.
       expect(t.ground === t.bg ? t.bg === "#000000" : true).toBe(true);
     }
   });

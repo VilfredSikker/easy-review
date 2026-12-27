@@ -9,7 +9,6 @@ export type ArenaAcceptanceRoute =
   | { kind: "flow"; erDir: string; runId: string; findingIds?: string[] }
   | { kind: "manual"; request: { run_id: string; finding_ids?: string[] } };
 
-/** Route acceptance from the run's captured origin, independent of active tab. */
 export function arenaAcceptanceRoute(
   origin: FlowAcceptanceOrigin | null,
   runId: string,
@@ -35,8 +34,6 @@ export interface FlowAcceptanceReceipt {
   };
 }
 
-/** Invoke a bucket-bound acceptance, then count only requested IDs recorded as
- * accepted in that same run's persisted receipt. */
 export async function acceptFlowFindings(
   origin: FlowAcceptanceOrigin,
   runId: string,

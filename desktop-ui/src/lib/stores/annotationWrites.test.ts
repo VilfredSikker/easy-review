@@ -152,8 +152,9 @@ describe("the annotation writes", () => {
     const done = writes.route("dismiss_finding", { findingId: "f-1", disposition: "does_not_matter", reason: "   " });
     await settle();
     await done;
-    await writes.route("dismiss_finding", { findingId: "f-1", disposition: "shrug" });
-    await settle();
+    await expect(writes.route("dismiss_finding", { findingId: "f-1", disposition: "shrug" })).rejects.toThrow(
+      "dismiss_finding: the arguments did not parse",
+    );
     expect(sent).toHaveLength(1);
     expect(sent[0]).toMatchObject({ kind: "dismiss_finding", disposition: "does_not_matter", reason: null });
   });
@@ -167,9 +168,11 @@ describe("the annotation writes", () => {
     });
     await settle();
     await done;
-    await writes.route("dismiss_finding_and_remember", { findingId: "f-1", disposition: "wrong", reason: "  " });
-    await writes.route("dismiss_finding_and_remember", { findingId: "f-1", disposition: "fixed", reason: "guarded" });
-    await settle();
+    for (const [disposition, reason] of [["wrong", "  "], ["fixed", "guarded"]]) {
+      await expect(writes.route("dismiss_finding_and_remember", { findingId: "f-1", disposition, reason })).rejects.toThrow(
+        "did not parse",
+      );
+    }
     expect(sent).toEqual([
       {
         kind: "dismiss_finding_and_remember",
@@ -214,10 +217,9 @@ describe("the annotation writes", () => {
   });
 
   it("refuse a page clear whose page is missing or not a page, and never widen it to all", async () => {
-    const { sent, writes, settle } = harness(ai([]));
+    const { sent, writes } = harness(ai([]));
     for (const args of [{}, { page: undefined }, { page: "/ledger" }, { page: { origin: "https://ledger.northwind.test" } }]) {
-      await writes.route("clear_browser_annotations", args);
-      await settle();
+      await expect(writes.route("clear_browser_annotations", args)).rejects.toThrow("did not parse");
     }
     expect(sent).toEqual([]);
   });

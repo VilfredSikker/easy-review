@@ -1,9 +1,3 @@
-//! The AI runs (P74.2): each AI hub and Verify row plans its run on
-//! the service host, a rerun clears first and runs once the clear lands, a
-//! pick moves the default the next run reads, and the Log panel and the
-//! status bar draw the host's bucket log and running rows. Every agent is the
-//! gated `/bin/sh` fake, which ends on its own.
-
 use er_service::test_support::{er_agent, er_core, er_store};
 use std::path::Path;
 use std::time::Duration;
@@ -22,8 +16,6 @@ use super::threads_tests::{active_key, args, er_dir};
 use super::tui_view::{Ask, Mode, Overlay};
 use crate::ui::highlight::Highlighter;
 
-/// The gated agent with `body` before its wait: `$1` is the prompt and `$2`
-/// the picked model's argument. `extra` is appended to its config.
 fn agent_with(root: &Path, body: &str, extra: &str) -> Agent {
     let agent = Agent::in_dir(root);
     let (gate, settings) = (agent.first.display(), agent.settings.display());
@@ -66,8 +58,6 @@ fn log_of(shell: &Shell, er_dir: &str) -> String {
     lines.into_iter().map(|line| line.text + "\n").collect()
 }
 
-/// Lets every agent end and waits until no row runs or waits, so no shell
-/// outlives the test.
 fn release(shell: &mut Shell, agent: &Agent) {
     open_gate(&agent.first);
     let idle = |shell: &Shell| {
@@ -84,8 +74,6 @@ fn release(shell: &mut Shell, agent: &Agent) {
     );
 }
 
-/// No TUI module runs an agent, prepares a diff, aggregates job rows or
-/// drains the agent log itself: each run goes to the host.
 #[test]
 fn flag_on_runs_go_through_the_host() {
     let banned = [
@@ -158,10 +146,6 @@ fn each_run_row_runs_its_kind() {
     });
 }
 
-/// With a review in the bucket, `Review work` asks first. `y` sends the
-/// review clear and plans the run only once the clear lands, on the tab it
-/// was asked on even after a tab switch, so the agent finds no
-/// `review.json`. `k` keeps the review and runs.
 #[test]
 fn a_rerun_clears_first_then_runs_on_its_tab() {
     let (first, second) = (fixture(1), fixture(1));
@@ -222,8 +206,6 @@ fn a_rerun_clears_first_then_runs_on_its_tab() {
     });
 }
 
-/// `Answer questions` over an answered question asks first, and `y` sends
-/// the answers' clear before the run: Claude's answer leaves the file.
 #[test]
 fn a_questions_rerun_clears_the_answers_first() {
     let repo = fixture(1);
@@ -304,7 +286,6 @@ fn the_log_panel_and_running_badge_draw_like_the_app() {
         shell.view_mut().notification = None;
         let mut hl = Highlighter::new();
         let flag = rows(&shell_frame(&mut shell, &mut hl));
-        // The flag frame lists two tabs, so its rows sit one lower.
         let panel = |rows: &[String]| -> Vec<String> {
             let top = rows.iter().position(|row| row.contains("[File] [Log]"));
             let rows = &rows[top.unwrap_or_else(|| panic!("no panel"))..rows.len() - 1];
@@ -347,9 +328,6 @@ pub(super) fn notice(shell: &Shell) -> String {
     shell.view().notification.clone().unwrap_or_default()
 }
 
-/// Whether the status line has shown a message holding `text`. A task's
-/// notice can replace it in the tick it lands in, so the current message
-/// alone can miss it.
 pub(super) fn told(shell: &Shell, text: &str) -> bool {
     shell.told.iter().any(|message| message.contains(text))
 }
@@ -376,8 +354,6 @@ fn a_refused_clear_starts_no_run() {
     });
 }
 
-/// `y` on a review rerun over a diff with no file says so and keeps the
-/// review, where clearing first would leave nothing.
 #[test]
 fn an_empty_diff_keeps_its_review_on_a_rerun() {
     let repo = fixture(1);
@@ -404,9 +380,6 @@ fn an_empty_diff_keeps_its_review_on_a_rerun() {
     });
 }
 
-/// A test build refuses a provider CLI on `PATH`: with the default
-/// provider, `claude`, the spawn is refused, and the run's failure replaces
-/// the start notice the key showed.
 #[test]
 fn a_test_build_never_starts_a_real_provider_cli() {
     let repo = fixture(1);
@@ -527,9 +500,6 @@ fn ignore_in(root: &str, globs: &[&str]) {
 
 const IGNORE_DIFF: &str = "diff --git a/keep.rs b/keep.rs\n--- a/keep.rs\n+++ b/keep.rs\n@@ -0,0 +1 @@\n+keep\n\ndiff --git a/ignored.rs b/ignored.rs\n--- a/ignored.rs\n+++ b/ignored.rs\n@@ -0,0 +1 @@\n+ignore\n";
 
-/// A run's diff leaves out the files the project's review-ignore globs
-/// name before it is prepared and hashed, and is left byte for byte when
-/// the project names none.
 #[test]
 fn review_ignore_globs_filter_the_diff_before_it_is_hashed() {
     let repo = fixture(1);
@@ -570,8 +540,6 @@ fn review_ignore_globs_filter_the_diff_before_it_is_hashed() {
     });
 }
 
-/// With every file ignored a review is refused before anything is
-/// prepared or started.
 #[test]
 fn a_review_with_every_file_ignored_starts_nothing() {
     let repo = fixture(1);
@@ -598,9 +566,6 @@ fn a_review_with_every_file_ignored_starts_nothing() {
     });
 }
 
-/// A review run is the tab's own bucket's, and its prompt points the agent
-/// at the prepared diff, never at `gh pr diff`; and validate prepares the
-/// diff artifacts on a tab with a review and no GitHub comment.
 #[test]
 fn a_run_prepares_its_bucket_and_points_the_agent_there() {
     let repo = fixture(1);
@@ -615,8 +580,6 @@ fn a_run_prepares_its_bucket_and_points_the_agent_there() {
         let written = settle_within(&mut shell, Duration::from_secs(20), |_| told.exists());
         assert!(written, "no agent ran: {}", notice(&shell));
         let prompt = std::fs::read_to_string(&told).unwrap_or_else(|e| panic!("{e}"));
-        // The agent writes to a staging dir that the store commits into the
-        // bucket; the run is the tab's bucket's, whose log holds its output.
         assert!(prompt.contains("prepared diff"), "{prompt}");
         let logged = settle_within(&mut shell, Duration::from_secs(5), |shell| {
             log_of(shell, &dir).contains("line-a")
@@ -642,8 +605,6 @@ fn a_run_prepares_its_bucket_and_points_the_agent_there() {
     });
 }
 
-/// A review run's agent writes into its job's staging dir, and the store
-/// commits the checked set into the tab's bucket and drops the staging.
 #[test]
 fn a_review_run_commits_its_staged_sidecars_into_the_bucket() {
     let repo = fixture(1);

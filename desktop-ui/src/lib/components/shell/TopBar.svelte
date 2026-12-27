@@ -15,10 +15,8 @@
   const crumb = $derived(resolveContextTitle(snapshot));
   const identity = $derived(resolveContextIdentity(snapshot));
 
-  // Whole-diff counts from the engine, so a file filter never shrinks them.
   const totalStat = $derived(snapshot?.diff_stats?.total ?? { additions: 0, deletions: 0 });
   const codeStat = $derived(snapshot?.diff_stats?.code ?? totalStat);
-  /** Only worth a second pair when tests/generated/docs actually moved the number. */
   const showCode = $derived(
     codeStat.additions !== totalStat.additions || codeStat.deletions !== totalStat.deletions,
   );
@@ -44,7 +42,6 @@
 
   const ring = $derived(reviewRing(snapshot?.reviewed_count ?? 0, snapshot?.total_count ?? 0));
 
-  /** Remote PR diffs come from GitHub, so only local views can re-base. */
   const canChangeBase = $derived(activeTab?.kind !== "remote_pr");
   let editingBase = $state(false);
   let baseDraft = $state("");
@@ -59,11 +56,11 @@
     editingBase = false;
     if (!draft || draft === identity.base) return;
     try {
-      await app.cmd("change_base", { branch: draft });
-      app.showToast("success", `Now diffing against ${draft}`);
-    } catch (e) {
-      app.showToast("error", `Change base failed: ${e}`);
+      await app.cmd("change_base", { branch: draft }, { throwOnError: true });
+    } catch {
+      return;
     }
+    app.showToast("success", `Now diffing against ${draft}`);
   }
 
   function handleBaseKey(e: KeyboardEvent) {

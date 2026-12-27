@@ -1,8 +1,3 @@
-//! The copy actions: the Copy hub (`y`), the AI hub's "Copy context"
-//! and the config hub's two sidecar rows. Each reads the active tab's
-//! content and view state at the key press; the text comes from the
-//! engine's `copy_text`.
-
 use er_service::front_end::copy_text::{self, Built, Cursor};
 use er_service::TabContent;
 
@@ -99,7 +94,6 @@ impl CopyHub {
 
 pub fn build(pick: Pick, state: &TabViewState, content: &TabContent) -> Built {
     let files = &content.diff.files;
-    // The hunk copy reads the selected index even on a watched file.
     let file = match pick {
         Pick::Hunk => files.get(state.selected_file).map(|file| &**file),
         _ => state.shown_file(content),

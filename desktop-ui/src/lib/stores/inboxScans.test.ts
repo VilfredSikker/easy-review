@@ -22,12 +22,6 @@ const stripped = (f: string) =>
     .replace(/\/\/[^\n]*/g, "");
 
 describe("inbox source scans", () => {
-  // The server counts the unread items (A8: the rule moved to the server).
-  // The per-PR thread badges count threads, which no resource carries. Only these
-  // modules read an item's read state, and no component is among them. The
-  // item ids they hand out (a thread's unread ids, the read item ids) may not
-  // be counted anywhere either. It stays a text scan: a count spread over
-  // several statements could still pass.
   const READ_STATE = [
     join("lib", "pageTypes.ts"),
     ADAPTER,
@@ -36,9 +30,6 @@ describe("inbox source scans", () => {
   it("no module counts the unread items", () => {
     const readState = /\b(read_at_ms|readAtMs)\b/;
     expect(sources().filter((f) => !READ_STATE.includes(f) && readState.test(stripped(f)))).toEqual([]);
-    // In the modules that read it, no statement that names the read state
-    // also counts, and no module counts a thread's unread ids beyond testing
-    // them for none.
     const counting = /\.length\b|\.size\b|\+=|\+\+|\breduce\(/;
     const counted = READ_STATE.flatMap((f) =>
       stripped(f)

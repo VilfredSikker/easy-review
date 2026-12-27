@@ -21,8 +21,6 @@ function item(overrides: Partial<ChecklistItemView> = {}): ChecklistItemView {
 
 describe("groupChecklistItems", () => {
   it("keeps each item's index in the flat list, whatever the display order", () => {
-    // The index is the toggle address on the wire: grouping may move rows, and
-    // an index taken from the rendered position would toggle the wrong item.
     const items = [
       item({ id: "plan-1", category: "plan" }),
       item({ id: "schema-1", category: "schema" }),

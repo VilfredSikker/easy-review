@@ -250,7 +250,6 @@ export class ProjectsAdapter {
     return this.write("refresh_project_pr_list", { kind: "refresh_project_pr_list", project: projectId });
   }
 
-  /** Nothing paints: the server keeps the 50-pin cap, and the `prs` push shows it. */
   savePr(projectId: string, prNumber: number, title: string): Promise<void> {
     return this.write(
       "save_pr",
@@ -262,7 +261,6 @@ export class ProjectsAdapter {
     return this.write("unsave_pr", { kind: "unsave_pr", project: projectId, number: prNumber });
   }
 
-  /** As `savePr`: the server's dismissed filter shows in the `prs` push. */
   dismissPr(projectId: string, prNumber: number): Promise<void> {
     return this.write(
       "dismiss_remote_pr",
@@ -277,17 +275,11 @@ export class ProjectsAdapter {
     );
   }
 
-  /** Local branches neither checked out nor tracked; read once, never shown. */
   async availableBranches(projectId: string): Promise<string[]> {
     const [entry] = await this.deps.client.fetch([{ kind: "available_branches", project: projectId }]);
     return entry?.value.kind === "available_branches" ? entry.value.branches : [];
   }
 
-  /**
-   * Sends `command`; it resolves once each resource the `Ack` names is held
-   * at that version, so the caller's pending paint gives way to the new rows
-   * and not to the old ones.
-   */
   private async write(name: string, command: Command): Promise<void> {
     await this.send(name, command);
   }

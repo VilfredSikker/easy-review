@@ -13,7 +13,9 @@
     "lint:fix": "eslint . --fix",
     "lint:raw": "eslint . --suppressions-location scripts/no-suppressions.json --pass-on-unpruned-suppressions",
     "storybook": "storybook dev -p 6006",
-    "build-storybook": "storybook build"
+    "build-storybook": "storybook build",
+    "check:document-previews": "bun scripts/check-document-previews.ts",
+    "screenshot:stories": "bun scripts/screenshot-stories.ts"
   },
   "dependencies": {
     "@fontsource/dm-sans": "^5.3.0",

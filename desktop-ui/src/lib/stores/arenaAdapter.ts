@@ -38,7 +38,6 @@ interface ArenaAdapterDeps {
   store: Pick<ResourceStore, "get" | "send">;
   client: Pick<ResourceClient, "fetch">;
   activeKey: () => TabKey | null;
-  /** Called after a write that changes the active tab's run list, which nothing pushes. */
   runsMoved?: () => void;
 }
 
@@ -74,7 +73,6 @@ export function summaryOf(row: ArenaRunRow): ArenaRunSummary {
   };
 }
 
-/** A live run as the running pill lists it; the record's title and counts are not part of `jobs`. */
 function liveSummary(job: ArenaRunJob): ArenaRunSummary {
   return {
     id: job.run_id,
@@ -88,6 +86,10 @@ function liveSummary(job: ArenaRunJob): ArenaRunSummary {
 
 function live(job: ArenaRunJob): boolean {
   return job.status === "queued" || (typeof job.status === "object" && "running" in job.status);
+}
+
+function mark(job: ArenaRunJob): unknown[] {
+  return [job.run_id, job.status, job.progress.round, job.progress.phase, job.progress.done.length];
 }
 
 export class ArenaAdapter {
@@ -119,9 +121,19 @@ export class ArenaAdapter {
     return held?.kind === "jobs" ? held.arena_runs : [];
   }
 
-  /** `jobs`' version, which moves with every live run's progress; null before it is held. */
   jobsVersion(): number | null {
     return this.deps.store.get(JOBS)?.version ?? null;
+  }
+
+  runsMark(runIds?: readonly string[]): string {
+    const jobs = this.liveRuns();
+    if (!runIds) return JSON.stringify(jobs.map(mark));
+    return JSON.stringify(
+      runIds.map((id) => {
+        const job = jobs.find((run) => run.run_id === id);
+        return job ? mark(job) : [id];
+      }),
+    );
   }
 
   overlay(raw: PageView, runs: ArenaRunSummary[]): PageView {
