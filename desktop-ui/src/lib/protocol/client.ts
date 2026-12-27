@@ -31,6 +31,7 @@ const ERROR_KINDS: readonly ErErrorKind[] = [
   "moved",
   "stale",
   "refused",
+  "cost_limit",
   "timeout",
   "disconnected",
   "github",

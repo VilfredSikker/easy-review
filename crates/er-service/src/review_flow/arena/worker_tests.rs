@@ -451,3 +451,55 @@ fn a_reviewer_whose_job_cannot_be_built_leaves_its_worker_to_run_the_rest() {
         "with one worker, a reviewer with no job must not drop the reviewer queued behind it"
     );
 }
+
+#[test]
+fn a_start_over_the_cost_limit_is_refused_as_a_typed_cost_limit() {
+    const REVIEWERS: &[&str] = &["alder", "birch"];
+    let _env = ArenaEnv::take();
+    let dir = tempfile::tempdir().unwrap();
+    let er_dir = dir.path().join("er");
+    std::fs::create_dir_all(&er_dir).unwrap();
+    let mut costly = config(REVIEWERS, 1);
+    for provider in costly.ai_hub.providers.values_mut() {
+        for model in &mut provider.models {
+            model.cost_per_1k_in = Some(1_000_000.0);
+        }
+    }
+    let sink = ScriptedSink::new(REVIEWERS, Box::new(|_| Reply::Answer));
+    let controls = ArenaRunControls::with_jobs(Arc::clone(&sink) as Arc<dyn JobSink>);
+    let refused = er_store::root::with_process_test_storage_root(dir.path(), || {
+        start_arena_run(
+            &controls,
+            costly,
+            ArenaRunInputs {
+                repo_root: dir.path().to_string_lossy().into_owned(),
+                er_dir: er_dir.to_string_lossy().into_owned(),
+                branch_ref: "feature".to_string(),
+                base_branch: "main".to_string(),
+                raw_diff: DIFF.to_string(),
+                view_diff_hash: er_core::hash::compute_diff_hash(DIFF),
+                reviewed_ref_note: None,
+                review_md: None,
+            },
+            ArenaStartParams {
+                title: None,
+                reviewers: REVIEWERS.iter().map(|name| reviewer(name)).collect(),
+                scope: ArenaScope::Branch,
+                files: None,
+                rounds: Some(2),
+                arbiter: Some(reviewer(REVIEWERS[0])),
+                confirm: false,
+                agent_kind: None,
+                effort: None,
+            },
+            None,
+        )
+    });
+    let error = refused.expect_err("the start ran over the limit");
+    let limit = error
+        .downcast_ref::<super::CostLimitExceeded>()
+        .unwrap_or_else(|| panic!("not a typed cost refusal: {error:#}"));
+    assert!(!limit.batch);
+    assert!(limit.estimate_usd > limit.limit_usd);
+    assert!(sink.calls().is_empty());
+}

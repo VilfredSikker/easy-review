@@ -13,6 +13,7 @@ use er_github::ports::Ports;
 use er_github::FakeGitHub;
 
 use crate::deps::WorkspaceDeps;
+use crate::error::WorkspaceError;
 use crate::protocol::{ArenaCommand, ArenaContext, Command, Reply, TabContext};
 use crate::review_flow::arena::{load_run, ArenaPaths};
 use crate::spawn;
@@ -401,4 +402,29 @@ fn validate_refuses_when_diff_tmp_does_not_match_its_marker() {
         );
         no_run_started(&bucket);
     });
+}
+
+#[test]
+fn a_cost_refusal_crosses_the_service_as_its_own_kind() {
+    let refusal = crate::review_flow::arena::CostLimitExceeded {
+        estimate_usd: 31.0,
+        limit_usd: 25.0,
+        batch: true,
+    };
+    let error = super::not_started(
+        "start the arena runs",
+        &anyhow::Error::from(refusal).context("plan the batch"),
+    );
+    assert_eq!(error, WorkspaceError::CostLimit(refusal.to_string()));
+    let wire = er_protocol::ErError::from(error);
+    assert_eq!(wire.kind, er_protocol::ErErrorKind::CostLimit);
+    assert_eq!(
+        wire.message,
+        "estimated batch cost $31.00 exceeds limit $25.00; pass confirm=true"
+    );
+    let other = super::not_started("start the arena run", &anyhow::anyhow!("no reviewers"));
+    assert_eq!(
+        er_protocol::ErError::from(other).kind,
+        er_protocol::ErErrorKind::Refused
+    );
 }

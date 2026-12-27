@@ -23,6 +23,7 @@
   } from "$lib/arena/arenaView";
   import { arenaError, arenaLog, arenaWarn } from "$lib/arena/log";
   import { asErError } from "$lib/protocol/client";
+  import { isCostRefusal } from "$lib/arena/failure";
 
   interface Props {
     open: boolean;
@@ -336,8 +337,7 @@
     };
     arenaLog("launcher: dispatching startRun", config);
     void arena.startRun(config).catch((e) => {
-      const msg = asErError(e).message;
-      if (msg.includes("exceeds limit")) {
+      if (isCostRefusal(e)) {
         costApproved = false;
         app.showToast(
           "error",

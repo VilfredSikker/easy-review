@@ -9,7 +9,9 @@ use er_service::front_end::arena::{
     ArenaStartParams, ReviewerRef, Verdict,
 };
 use er_service::front_end::config::ErConfig;
-use er_service::{ArenaCommand, ArenaContext, Command, Reply, TabContent, TabEntry, WorkspaceView};
+use er_service::{
+    ArenaCommand, ArenaContext, Command, Reply, TabContent, TabEntry, WorkspaceError, WorkspaceView,
+};
 
 use crate::service::actor_key;
 use crate::state::DesktopState;
@@ -140,7 +142,10 @@ fn send(desktop: &DesktopState, key: &str, command: ArenaCommand) -> Result<Repl
     let reply = desktop
         .service
         .send_and_wait(key, Command::Arena(command))
-        .map_err(failed)?;
+        .map_err(|error| match error {
+            WorkspaceError::CostLimit(_) => ErError::from(error),
+            other => failed(other),
+        })?;
     desktop.desktop_revision.fetch_add(1, Ordering::Relaxed);
     Ok(reply)
 }

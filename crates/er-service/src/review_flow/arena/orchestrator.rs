@@ -30,6 +30,30 @@ use std::thread;
 pub const DEFAULT_COST_LIMIT_USD: f32 = 25.0;
 pub const MIN_QUORUM: usize = 2;
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CostLimitExceeded {
+    pub estimate_usd: f32,
+    pub limit_usd: f32,
+    pub batch: bool,
+}
+
+impl std::fmt::Display for CostLimitExceeded {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let what = if self.batch {
+            "estimated batch cost"
+        } else {
+            "estimated cost"
+        };
+        write!(
+            f,
+            "{what} ${:.2} exceeds limit ${:.2}; pass confirm=true",
+            self.estimate_usd, self.limit_usd
+        )
+    }
+}
+
+impl std::error::Error for CostLimitExceeded {}
+
 pub fn min_survivors_required(reviewer_count: usize) -> usize {
     reviewer_count.clamp(1, MIN_QUORUM)
 }
@@ -506,9 +530,12 @@ fn start_arena_run_with_kind(
         crate::dev_log::arena_line(format!(
             "start blocked: cost ${est:.2} > limit (confirm=false)"
         ));
-        anyhow::bail!(
-            "estimated cost ${est:.2} exceeds limit ${DEFAULT_COST_LIMIT_USD:.2}; pass confirm=true"
-        );
+        return Err(CostLimitExceeded {
+            estimate_usd: est,
+            limit_usd: DEFAULT_COST_LIMIT_USD,
+            batch: false,
+        }
+        .into());
     }
 
     let reviewers = resolve_reviewers(&config, &params.reviewers)?;
@@ -991,9 +1018,12 @@ pub fn start_arena_batch(
             &config.ai_hub,
         );
         if total_est > DEFAULT_COST_LIMIT_USD && !batch.confirm {
-            anyhow::bail!(
-                "estimated batch cost ${total_est:.2} exceeds limit ${DEFAULT_COST_LIMIT_USD:.2}; pass confirm=true"
-            );
+            return Err(CostLimitExceeded {
+                estimate_usd: total_est,
+                limit_usd: DEFAULT_COST_LIMIT_USD,
+                batch: true,
+            }
+            .into());
         }
         let title = group
             .title

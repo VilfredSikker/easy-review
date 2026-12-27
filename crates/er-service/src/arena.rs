@@ -22,6 +22,13 @@ fn failed(context: &str, error: impl std::fmt::Display) -> WorkspaceError {
     WorkspaceError::Failed(format!("{context}: {error:#}"))
 }
 
+fn not_started(context: &str, error: &anyhow::Error) -> WorkspaceError {
+    match error.downcast_ref::<arena::CostLimitExceeded>() {
+        Some(refusal) => WorkspaceError::CostLimit(refusal.to_string()),
+        None => failed(context, error),
+    }
+}
+
 struct ArenaDiff {
     raw: String,
     view_hash: String,
@@ -225,7 +232,7 @@ pub(crate) fn run(
                 params,
                 Some(workflow),
             )
-            .map_err(|error| failed("start the arena run", error))?;
+            .map_err(|error| not_started("start the arena run", &error))?;
             Ok(Reply::ArenaStarted {
                 run_ids: vec![run_id],
             })
@@ -243,7 +250,7 @@ pub(crate) fn run(
                 params,
                 Some(workflow),
             )
-            .map_err(|error| failed("start the arena runs", error))?;
+            .map_err(|error| not_started("start the arena runs", &error))?;
             Ok(Reply::ArenaStarted { run_ids })
         }
         ArenaCommand::ValidateFindings { arena } => {
