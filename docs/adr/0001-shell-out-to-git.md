@@ -10,4 +10,4 @@ Linking a Rust git library (`git2`/libgit2 or `gix`) would drop the subprocess c
 
 ## Consequences
 
-`git`'s behaviour is the spec: when `er` and `git` disagree, `er` is wrong. Diff parsing runs against `git diff`'s text output, so the parser in `git/diff.rs` carries that compatibility burden, and every invocation must pass `--no-color` and `--no-ext-diff` — a user with difftastic or delta configured would otherwise get output the parser cannot read.
+`git`'s behaviour is the spec: when `er` and `git` disagree, `er` is wrong. Diff parsing runs against `git diff`'s text output, so the parser in `crates/er-core/src/diff/parse.rs` carries that compatibility burden, and every invocation must pass `--no-color` and `--no-ext-diff` — a user with difftastic or delta configured would otherwise get output the parser cannot read.
