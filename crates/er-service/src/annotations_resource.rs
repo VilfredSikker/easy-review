@@ -859,22 +859,22 @@ fn other_bucket(
 ) -> wire::OtherBucket {
     let matches = |hash: &str| !hash.is_empty() && active_hashes.contains(&hash);
     let tour_shared = match (&other.tour, shown_tour) {
-        (Some((hash, created, _)), Some(shown)) => {
-            *hash == shown.diff_hash && *created == shown.created_at
+        (Some(tour), Some(shown)) => {
+            tour.diff_hash == shown.diff_hash && tour.created_at == shown.created_at
         }
         _ => false,
     };
     let same_diff = [&other.triage_hash, &other.review_hash]
         .into_iter()
         .flatten()
-        .chain(other.tour.as_ref().map(|(hash, _, _)| hash))
+        .chain(other.tour.as_ref().map(|tour| &tour.diff_hash))
         .any(|hash| matches(hash));
     wire::OtherBucket {
         view: other.view.to_string(),
         has_triage: other.triage_hash.is_some(),
         has_review: other.review_hash.is_some(),
         finding_count: count(other.finding_count),
-        pillar_count: count(other.tour.as_ref().map_or(0, |(_, _, n)| *n)),
+        pillar_count: count(other.tour.as_ref().map_or(0, |tour| tour.pillar_count)),
         tour_shared,
         same_diff,
     }

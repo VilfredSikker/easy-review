@@ -17,7 +17,14 @@ pub struct OtherBucketFacts {
     pub triage_hash: Option<String>,
     pub review_hash: Option<String>,
     pub finding_count: usize,
-    pub tour: Option<(String, String, usize)>,
+    pub tour: Option<OtherTourFacts>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct OtherTourFacts {
+    pub diff_hash: String,
+    pub created_at: String,
+    pub pillar_count: usize,
 }
 
 pub(crate) fn read_extras(
@@ -70,7 +77,11 @@ fn other_bucket_facts(view: &'static str, dir: &str) -> OtherBucketFacts {
         triage_hash: state.triage.as_ref().map(|t| t.diff_hash.clone()),
         review_hash: state.review.as_ref().map(|r| r.diff_hash.clone()),
         finding_count: active_finding_count(&state, None),
-        tour: tour.map(|t| (t.diff_hash, t.created_at, t.pillars.len())),
+        tour: tour.map(|t| OtherTourFacts {
+            pillar_count: t.pillars.len(),
+            diff_hash: t.diff_hash,
+            created_at: t.created_at,
+        }),
     }
 }
 
