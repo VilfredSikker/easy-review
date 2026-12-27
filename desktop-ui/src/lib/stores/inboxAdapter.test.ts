@@ -27,11 +27,6 @@ function snapshotItem(id: string): InboxItemView {
   return { ...inboxItemFromWire(wireItem(id, null)), read_at_ms: null };
 }
 
-/**
- * The server's inbox: it applies each write and counts the unread items
- * itself. `unreadCount` is deliberately not the number of unread items, so a
- * page that counted them would show another number.
- */
 function backend() {
   const calls: { command: string; args: Record<string, unknown> }[] = [];
   let version = 3;
@@ -39,7 +34,6 @@ function backend() {
   const run: Invoke = async <T,>(command: string, args: Record<string, unknown>): Promise<T> => {
     calls.push({ command, args });
     if (command === "er_fetch") {
-      // After a send the fetch answers a task later, as IPC does.
       if (version > 3) await new Promise((r) => setTimeout(r, 5));
       const keys = args.keys as { kind: string }[];
       return keys.map((key) => ({
@@ -52,7 +46,6 @@ function backend() {
       const sent = args.command as Command;
       if (sent.kind === "test_native_notification") {
         const refusal: ErError = { kind: "refused", message: "Could not send a native notification." };
-        // The backend rejects with a plain ErError object.
         throw refusal;
       }
       version += 1;
@@ -132,7 +125,6 @@ describe("InboxAdapter", () => {
     await inbox.markItemsRead(["a"]);
     expect(sends(calls)).toEqual([{ kind: "mark_inbox_items_read", ids: ["a"] }]);
     expect(old).toEqual([]);
-    // No paint on the snapshot: the read and the count come from the server.
     expect(snapshot.inbox_items).toBe(before);
     expect(snapshot.inbox_items.map((i) => i.read_at_ms)).toEqual([null, null]);
     expect(inbox.items.map((i) => [i.id, i.read_at_ms])).toEqual([
@@ -161,7 +153,6 @@ describe("InboxAdapter", () => {
     );
     expect(sends(calls)).toEqual([{ kind: "refresh_notifications" }, { kind: "test_native_notification" }]);
     expect(old).toEqual([]);
-    // The page's toast reads the message, which is the old command's text.
     expect((refused as Error).message).toBe("Could not send a native notification.");
   });
 });

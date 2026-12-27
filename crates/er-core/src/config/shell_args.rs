@@ -4,31 +4,37 @@ pub fn split_shell_args(s: &str) -> Vec<String> {
     let mut chars = s.chars();
     let mut in_single = false;
     let mut in_double = false;
+    let mut started = false;
 
     while let Some(c) = chars.next() {
         match c {
             '\'' if !in_double => {
                 in_single = !in_single;
+                started = true;
             }
             '"' if !in_single => {
                 in_double = !in_double;
+                started = true;
             }
             '\\' if in_double || !in_single => {
                 if let Some(next) = chars.next() {
                     current.push(next);
+                    started = true;
                 }
             }
             c if c.is_ascii_whitespace() && !in_single && !in_double => {
-                if !current.is_empty() {
+                if started {
                     args.push(std::mem::take(&mut current));
+                    started = false;
                 }
             }
             _ => {
                 current.push(c);
+                started = true;
             }
         }
     }
-    if !current.is_empty() {
+    if started {
         args.push(current);
     }
     args
@@ -107,6 +113,16 @@ mod tests {
     #[test]
     fn split_shell_args_adjacent_quoted_segments() {
         assert_eq!(split_shell_args("'hello'\" \"'world'"), vec!["hello world"]);
+    }
+
+    #[test]
+    fn split_shell_args_keeps_empty_quoted_arguments() {
+        assert_eq!(
+            split_shell_args(r#"--append-system-prompt "" -p {prompt}"#),
+            vec!["--append-system-prompt", "", "-p", "{prompt}"]
+        );
+        assert_eq!(split_shell_args("--a '' --b"), vec!["--a", "", "--b"]);
+        assert_eq!(split_shell_args("--a ''"), vec!["--a", ""]);
     }
 
     #[test]

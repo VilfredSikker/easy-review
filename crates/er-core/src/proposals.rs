@@ -413,10 +413,8 @@ fn untouched(covered: &[String], pr_paths: &[String]) -> Result<(), WaitReason> 
         return Err(WaitReason::BadRoute(bad.clone()));
     }
     let table = [((), covered)];
-    match pr_paths
-        .iter()
-        .find(|path| routes::owner_of(path, &table).is_some())
-    {
+    let table = routes::RouteTable::new(&table);
+    match pr_paths.iter().find(|path| table.owner_of(path).is_some()) {
         Some(path) => Err(WaitReason::TouchesRoute(path.clone())),
         None => Ok(()),
     }

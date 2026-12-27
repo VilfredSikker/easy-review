@@ -21,8 +21,6 @@ pub fn expand_compacted_file(
     Ok(())
 }
 
-/// Re-fetch a file's diff with a custom context level (`--unified=N`).
-/// Replaces hunks, adds, and dels. Does not touch the `compacted` flag.
 pub fn refetch_file_with_context(
     file: &mut DiffFile,
     git: &dyn Git,

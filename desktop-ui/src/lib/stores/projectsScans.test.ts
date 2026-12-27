@@ -52,8 +52,6 @@ describe("projects source scans", () => {
     expect(sources().filter((f) => direct.test(stripped(f)))).toEqual([]);
   });
 
-  // The projects adapter, the worktrees adapter and the PR rows answer these.
-  // Without it the helpers would read the page view's empty copies.
   it("the sidebar wiring installs the adapters as the sidebar reads", () => {
     const wiring = stripped(join("lib", "stores", "projectsResource.svelte.ts"));
     expect(wiring).toMatch(/^readSidebarFrom\(\{/m);
@@ -68,13 +66,10 @@ describe("projects source scans", () => {
 
   it("the page reads the projects, the worktrees and the detected PR through the sidebar reads", () => {
     const field = /\b(snapshot|snap)\??\.(projects|worktrees|detected_pr_number)\b/;
-    // The default of the reads, which the wiring replaces.
     const allowed = [join("lib", "sidebarReads.ts")];
     expect(sources().filter((f) => !allowed.includes(f) && field.test(stripped(f)))).toEqual([]);
   });
 
-  // A project id is safe to keep, but these modules also hold resource
-  // versions and the tab rows that carry wire keys; none of them persists.
   it("no module that reads the projects adapter touches localStorage or sessionStorage", () => {
     const files = readdirSync(srcDir, { recursive: true, encoding: "utf8" }).filter(
       (f) => /\.(ts|svelte)$/.test(f) && !/\.test\.ts$/.test(f) && !f.includes("protocol/generated/"),

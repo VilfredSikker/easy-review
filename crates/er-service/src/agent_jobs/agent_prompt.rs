@@ -58,6 +58,51 @@ pub fn stored_text(er_dir: &str, file: &str) -> Result<er_store::Loaded<String>>
     Ok(store.read_text(&scope, &file)?)
 }
 
+const SECRET_PREFIXES: &[(&str, &str)] = &[
+    ("sk-", "an API key"),
+    ("xoxb-", "a Slack token"),
+    ("xoxp-", "a Slack token"),
+];
+
+fn is_aws_access_key(word: &str) -> bool {
+    word.len() == 20
+        && (word.starts_with("AKIA") || word.starts_with("ASIA"))
+        && word
+            .chars()
+            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
+}
+
+fn private_text_in(text: &str, home: Option<&str>) -> Option<&'static str> {
+    if text.contains("PRIVATE KEY-----") {
+        return Some("a private key");
+    }
+    let words = text.split(|c: char| !c.is_ascii_alphanumeric() && c != '_' && c != '-');
+    for word in words.filter(|word| word.len() >= 20) {
+        if er_core::pr_bot::GITHUB_TOKEN_PREFIXES
+            .iter()
+            .any(|prefix| word.starts_with(prefix))
+        {
+            return Some("a GitHub token");
+        }
+        if let Some((_, what)) = SECRET_PREFIXES
+            .iter()
+            .find(|(prefix, _)| word.starts_with(prefix))
+        {
+            return Some(what);
+        }
+        if is_aws_access_key(word) {
+            return Some("an AWS access key");
+        }
+    }
+    let home = home
+        .map(|home| home.trim_end_matches('/'))
+        .filter(|home| home.len() > 1);
+    if home.is_some_and(|home| text.contains(&format!("{home}/"))) {
+        return Some("a path in your home directory");
+    }
+    None
+}
+
 fn push_summary_to_pr(
     github: &dyn er_github::GitHub,
     er_dir: &str,
@@ -69,6 +114,12 @@ fn push_summary_to_pr(
     };
     if summary.trim().is_empty() {
         return Ok(());
+    }
+    let home = dirs::home_dir().map(|home| home.to_string_lossy().into_owned());
+    if let Some(found) = private_text_in(&summary, home.as_deref()) {
+        anyhow::bail!(
+            "Did not update the PR body: the summary holds {found}. It is kept in summary.md"
+        );
     }
     github
         .edit_body(&pr.owner, &pr.repo, pr.pr, &summary)
@@ -481,6 +532,39 @@ pub fn launch_agent_prompt(request: AgentPromptRequest<'_>) -> Result<AgentPromp
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_summary_holding_a_secret_or_a_home_path_is_not_pushed() {
+        let home = Some("/home/ana");
+        let token = format!("ghp_{}", "a".repeat(36));
+        let cases = [
+            (format!("Token: {token}"), "a GitHub token"),
+            (
+                "key sk-ant-0123456789abcdefghijkl".to_string(),
+                "an API key",
+            ),
+            ("id AKIAIOSFODNN7EXAMPLE".to_string(), "an AWS access key"),
+            (
+                "-----BEGIN OPENSSH PRIVATE KEY-----\nabc".to_string(),
+                "a private key",
+            ),
+            (
+                "see /home/ana/.aws/credentials".to_string(),
+                "a path in your home directory",
+            ),
+        ];
+        for (text, found) in cases {
+            assert_eq!(private_text_in(&text, home), Some(found), "{text}");
+        }
+    }
+
+    #[test]
+    fn an_ordinary_summary_is_pushed() {
+        let text = "## Summary\nRenames `ledger::post` and moves /home/anabel-other aside. \
+                    Task-ledger-posting-refactor-2026 lands in ASIA-PACIFIC-LEDGER-REGION.";
+        assert_eq!(private_text_in(text, Some("/home/ana")), None);
+        assert_eq!(private_text_in("/ is root", Some("/")), None);
+    }
 
     #[test]
     fn a_tab_job_strips_the_github_token() {

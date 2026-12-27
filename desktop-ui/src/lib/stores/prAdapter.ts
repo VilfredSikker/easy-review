@@ -24,18 +24,10 @@ export interface HeldPrs {
   prs: Prs;
 }
 
-/** Trunk names a stack is based on, as the engine's `gh_stack.rs` lists them. */
 const TRUNK_BRANCHES = new Set(["main", "master", "develop", "dev"]);
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
-/**
- * The PR whose status the tab's card shows, as `resources/github_status_key.rs`'s
- * `resolve_github_status_key_for` picks it: a remote PR names it; a local PR
- * keeps its own number and finds its remote in the lists; a branch tab takes
- * the PR whose head is the viewed branch, an open one first. `repoRemote`
- * limits the search to the tab's own repo when it is known.
- */
 export function statusTarget(
   tab: Pick<TabSummary, "kind" | "pr_number" | "remote"> | null,
   branch: string | null | undefined,
@@ -88,11 +80,6 @@ interface PrAdapterDeps {
 
 const ROUTED: ReadonlySet<string> = new Set(["refresh_stack", "refresh_github_status"]);
 
-/**
- * The active tab's PR card, stack and GitHub status, from `pr(tab)` and
- * `pr_status(remote, number)`. Until a resource is held the view's field
- * stays.
- */
 export class PrAdapter {
   constructor(private readonly deps: PrAdapterDeps) {}
 
