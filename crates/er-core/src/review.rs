@@ -42,7 +42,7 @@ pub struct ErReview {
     pub head_branch: String,
     #[serde(default)]
     pub files: HashMap<String, ErFileReview>,
-    /// Per-file diff hashes for incremental staleness detection
+    #[schemars(description = "Per-file diff hashes for incremental staleness detection")]
     #[serde(default)]
     pub file_hashes: HashMap<String, String>,
 }
@@ -120,8 +120,9 @@ pub enum RiskLevel {
     High,
     Medium,
     Low,
-    /// Default: no signal. Also where an unrecognised value lands — see
-    /// `lenient_risk_level`.
+    #[schemars(
+        description = "Default: no signal. Also where an unrecognised value lands — see `lenient_risk_level`."
+    )]
     #[default]
     Info,
 }
@@ -146,21 +147,24 @@ impl RiskLevel {
     }
 }
 
-/// Confidence in a finding, set by the AI based on what it could verify.
 #[derive(
     Debug, Clone, Copy, Serialize, Deserialize, Default, PartialEq, Eq, schemars::JsonSchema,
 )]
+#[schemars(description = "Confidence in a finding, set by the AI based on what it could verify.")]
 #[serde(rename_all = "lowercase")]
 pub enum Confidence {
-    /// Default for older review.json files. Review pass uses this when a finding
-    /// couldn't be verified within the read budget. Validate pass should resolve.
+    #[schemars(
+        description = "Default for older review.json files. Review pass uses this when a finding couldn't be verified within the read budget. Validate pass should resolve."
+    )]
     #[default]
     Tentative,
-    /// Evidence supports the finding; the reviewer should act on it.
+    #[schemars(description = "Evidence supports the finding; the reviewer should act on it.")]
     Confirmed,
     #[schemars(description = "Real, but low-impact relative to this PR. Optional fix.")]
     Informational,
-    /// Validate disproved the concern. Kept for audit trail; rendered dimmed.
+    #[schemars(
+        description = "Validate disproved the concern. Kept for audit trail; rendered dimmed."
+    )]
     Dropped,
 }
 
@@ -194,15 +198,15 @@ impl Confidence {
     }
 }
 
-/// One read or grep result the AI used to justify (or revise) a finding.
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+#[schemars(description = "One read or grep result the AI used to justify (or revise) a finding.")]
 pub struct EvidenceItem {
     pub file: String,
     #[serde(default, deserialize_with = "lenient_line_anchor")]
     pub line_start: Option<usize>,
     #[serde(default, deserialize_with = "lenient_line_anchor")]
     pub line_end: Option<usize>,
-    /// What the agent learned from this file/range.
+    #[schemars(description = "What the agent learned from this file/range.")]
     pub note: String,
 }
 
@@ -238,38 +242,39 @@ impl FindingMark {
 pub struct Finding {
     pub id: String,
     pub severity: RiskLevel,
-    /// Who produced this finding — an expert id, or `general` / `professor` /
-    /// `arbiter`. Set at load time by whichever merge path owns the sidecar, so
-    /// a producer never writes it. See CONTEXT.md, "Lens". Empty on sidecars
-    /// written before the field existed; backfilled from the finding id prefix.
+    #[schemars(
+        description = "Who produced this finding — an expert id, or `general` / `professor` / `arbiter`. Set at load time by whichever merge path owns the sidecar, so a producer never writes it. See CONTEXT.md, \"Lens\". Empty on sidecars written before the field existed; backfilled from the finding id prefix."
+    )]
     #[serde(default)]
     pub lens: String,
-    /// What kind of defect this finding describes (`correctness`, …). Orthogonal
-    /// to `lens` — the security lens can raise a correctness finding.
+    #[schemars(
+        description = "What kind of defect this finding describes (`correctness`, …). Orthogonal to `lens` — the security lens can raise a correctness finding."
+    )]
     #[serde(default)]
     pub category: String,
-    /// Every lens that raised this claim. `lens` names the one it is filed
-    /// under; this is the full set, so a claim several experts independently
-    /// found reads as such. Empty on sidecars written before it existed, and
-    /// treated as `[lens]` when read.
+    #[schemars(
+        description = "Every lens that raised this claim. `lens` names the one it is filed under; this is the full set, so a claim several experts independently found reads as such. Empty on sidecars written before it existed, and treated as `[lens]` when read."
+    )]
     #[serde(default)]
     pub raised_by: Vec<String>,
-    /// Host-derived provider IDs. Producers cannot persist or author this field.
+    #[schemars(
+        description = "Host-derived provider IDs. Producers cannot persist or author this field."
+    )]
     #[serde(default, skip_serializing)]
     pub providers: Vec<String>,
     pub title: String,
     #[serde(default)]
     pub description: String,
-    /// 0-based index into the file's hunks
+    #[schemars(description = "0-based index into the file's hunks")]
     #[serde(default, deserialize_with = "lenient_line_anchor")]
     pub hunk_index: Option<usize>,
     #[serde(default, deserialize_with = "lenient_line_anchor")]
     pub line_start: Option<usize>,
     #[serde(default, deserialize_with = "lenient_line_anchor")]
     pub line_end: Option<usize>,
-    /// Text of the line this finding anchors to, as it was when the finding was
-    /// written. Mirrors the comment types. Empty for file- and hunk-level
-    /// findings, which cannot go stale individually.
+    #[schemars(
+        description = "Text of the line this finding anchors to, as it was when the finding was written. Mirrors the comment types. Empty for file- and hunk-level findings, which cannot go stale individually."
+    )]
     #[serde(default)]
     pub line_content: String,
     #[schemars(skip)]
@@ -314,34 +319,39 @@ pub struct Finding {
     )]
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub pre_existing: bool,
-    /// AI's confidence in this finding. Set by review (mostly confirmed/informational/tentative)
-    /// and refined by validate (confirmed/informational/dropped).
+    #[schemars(
+        description = "AI's confidence in this finding. Set by review (mostly confirmed/informational/tentative) and refined by validate (confirmed/informational/dropped)."
+    )]
     #[serde(default)]
     pub confidence: Confidence,
-    /// One-line description of what would resolve a Tentative finding —
-    /// what file/symbol/test the validate pass should read or grep.
+    #[schemars(
+        description = "One-line description of what would resolve a Tentative finding — what file/symbol/test the validate pass should read or grep."
+    )]
     #[serde(default)]
     pub verification_plan: String,
-    /// Files/ranges the AI actually read while evaluating this finding.
+    #[schemars(description = "Files/ranges the AI actually read while evaluating this finding.")]
     #[serde(default)]
     pub evidence: Vec<EvidenceItem>,
     #[serde(default)]
     pub responses: Vec<AiResponse>,
-    /// User has fixed (or otherwise addressed) this finding. Set by validate
-    /// when the issue is no longer present in the current diff/file. Orthogonal
-    /// to `confidence` — a Confirmed finding can become resolved.
+    #[schemars(
+        description = "User has fixed (or otherwise addressed) this finding. Set by validate when the issue is no longer present in the current diff/file. Orthogonal to `confidence` — a Confirmed finding can become resolved."
+    )]
     #[serde(default)]
     pub resolved: bool,
-    /// One-line summary of what changed that resolved the finding (e.g.
-    /// "line 42 now has the null check", "function deleted").
+    #[schemars(
+        description = "One-line summary of what changed that resolved the finding (e.g. \"line 42 now has the null check\", \"function deleted\")."
+    )]
     #[serde(default)]
     pub resolved_note: String,
-    /// ISO 8601 timestamp when validate marked this resolved. Empty otherwise.
+    #[schemars(
+        description = "ISO 8601 timestamp when validate marked this resolved. Empty otherwise."
+    )]
     #[serde(default)]
     pub resolved_at: String,
-    /// ID of the GitHub comment this finding was promoted to (if any).
-    /// Populated from a sibling `.er/finding-promotions.json` mapping at load time
-    /// to avoid writing into AI-owned `.er/review.json`.
+    #[schemars(
+        description = "ID of the GitHub comment this finding was promoted to (if any). Populated from a sibling `.er/finding-promotions.json` mapping at load time to avoid writing into AI-owned `.er/review.json`."
+    )]
     #[serde(skip_serializing_if = "Option::is_none")]
     #[serde(default)]
     pub promoted_to: Option<String>,

@@ -11,9 +11,7 @@
   const RESUME_MS = 1_800;
   const EXIT_MS = 160;
 
-  /** True while the pointer is over the card; pauses the countdown bar. */
   let hovered = $state(false);
-  /** Bumped on mouseleave so the bar restarts from full, matching resumeToast's fresh timer. */
   let barRun = $state(0);
   const barMs = $derived(barRun === 0 ? toast.durationMs : RESUME_MS);
 
@@ -23,7 +21,7 @@
   let overflowing = $state(false);
 
   $effect(() => {
-    expanded; // track
+    void expanded;
     if (!msgEl) return;
     overflowing = msgEl.scrollHeight - 2 > msgEl.clientHeight;
   });
@@ -33,7 +31,6 @@
   const isPersist = $derived(toast.persist ?? toast.kind === "error");
   const showBar = $derived(!isPersist && barMs !== undefined);
   const isMultiline = $derived(toast.kind === "error" || toast.kind === "warn");
-  /** Success/info wrap inside the card instead of nowrap (avoids horizontal scrollbar). */
   const wrapsText = $derived(toast.kind === "success" || toast.kind === "info");
 
   const clamp = $derived.by(() => {
@@ -46,7 +43,6 @@
 
   interface KindStyle {
     chipClass: string;
-    /** Empty for kinds drawn without a path (progress shows a spinner). */
     iconPath: string;
     iconClass: string;
   }
@@ -98,7 +94,6 @@
     barRun += 1;
   }
 
-  /** Fade and slide right on dismiss; instant when the user asks for reduced motion. */
   function toastOut(_node: Element) {
     const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
     return {
@@ -224,7 +219,6 @@
     {/if}
   </div>
 
-  <!-- Close × on every kind: hover holds the timer, this is the explicit way out. -->
   <button
     type="button"
     onclick={() => app.closeToast(toast.id)}
@@ -238,7 +232,6 @@
     </svg>
   </button>
 
-  <!-- Countdown: drains over the dismiss delay, freezes while hovered, refills on leave. -->
   {#if showBar}
     {#key barRun}
       <span
@@ -252,8 +245,6 @@
 </div>
 
 <style>
-  /* Animate only when motion is allowed; a frozen full bar would misreport the
-   * time left, so reduced motion hides it instead. */
   .toast-bar {
     display: none;
   }

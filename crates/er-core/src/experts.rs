@@ -162,7 +162,6 @@ pub fn lens_for_producer_id(kind: &str) -> &'static str {
     }
 }
 
-/// `.er/experts/{id}.json` — findings + lens-specific summary (no order/checklist/summary.md).
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub struct ExpertReview {
     pub version: u32,
@@ -172,7 +171,6 @@ pub struct ExpertReview {
     pub diff_scope: String,
     #[serde(default)]
     pub created_at: String,
-    /// 2–3 short markdown paragraphs from this expert's lens (shown in AI Review when filtered).
     #[serde(default)]
     pub summary: String,
     #[serde(default)]

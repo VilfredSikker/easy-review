@@ -4,11 +4,6 @@ import { visibleCommentThreads, type CommentVisibility } from "$lib/commentVisib
 import { STATUS_LABEL } from "$lib/logView";
 import type { ExportOpts } from "$lib/exportOptions";
 
-/**
- * What the Comments tab lists: GitHub comments under the diff's own hide
- * filters (so the panel never shows a thread the diff is hiding), then every
- * question and note. The tab count, the collapsed rail and the list share it.
- */
 export function panelThreads(
   threads: ThreadView[] | null | undefined,
   visibility: CommentVisibility,
@@ -44,11 +39,6 @@ export function kindCounts(threads: readonly ThreadView[]): KindCounts {
   return counts;
 }
 
-/**
- * Unresolved first, then in the diff's file order, then by line — the order a
- * reader meets them scrolling the diff. A file the diff does not list (a filter
- * hid it) sorts after every listed one rather than jumping to the top.
- */
 export function commentRows(
   threads: readonly ThreadView[],
   kind: KindFilter,
@@ -144,7 +134,6 @@ export function replyTally(thread: Pick<ThreadView, "replies">): ReplyTally {
   return { replies: thread.replies.length, ai: thread.replies.filter((r) => r.kind === "ai").length };
 }
 
-/** Comments go to GitHub; questions and notes never leave the machine. */
 export function threadAudience(kind: ThreadKind): string {
   return kind === "comment" ? "GitHub" : "only you";
 }
@@ -157,7 +146,6 @@ export function threadExcerpt(body: string, max = 110): string {
 const NOTES_SUBTAB_KEY = "notesPanelSubTab";
 export const COMMENTS_KIND_KEY = "er.rightPanel.commentsKind";
 
-/** Reads the kind filter, carrying over the old Notes tab's sub-filter once. */
 export function loadKindFilter(storage: Pick<Storage, "getItem" | "setItem" | "removeItem">): KindFilter {
   const current = storage.getItem(COMMENTS_KIND_KEY);
   if (current === "all" || current === "comment" || current === "question" || current === "note") {

@@ -14,7 +14,6 @@ describe("NoticeFeed", () => {
       handlers.push(handler);
       return () => {};
     };
-    // Two listeners, as a feed started twice would attach.
     await feed.listen(listenTo);
     await feed.listen(listenTo);
     for (const handler of handlers) handler({ payload: notice(1, "Include {prompt} in args") });

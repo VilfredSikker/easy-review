@@ -128,6 +128,39 @@ impl RouteSet {
     }
 }
 
+pub struct RouteTable<'a, O> {
+    routes: Vec<((bool, usize), &'a O, Vec<Pattern>)>,
+}
+
+impl<'a, O> RouteTable<'a, O> {
+    pub fn new<R: AsRef<[String]>>(routes_by_owner: &'a [(O, R)]) -> Self {
+        let routes = routes_by_owner
+            .iter()
+            .flat_map(|(owner, routes)| {
+                routes.as_ref().iter().filter_map(move |route| {
+                    compile(route)
+                        .ok()
+                        .map(|patterns| (specificity(route), owner, patterns))
+                })
+            })
+            .collect();
+        Self { routes }
+    }
+
+    pub fn owner_of(&self, path: &str) -> Option<&'a O> {
+        let mut best: Option<((bool, usize), &'a O)> = None;
+        for (score, owner, patterns) in &self.routes {
+            if best.is_some_and(|(top, _)| *score <= top) {
+                continue;
+            }
+            if matches(patterns, path) {
+                best = Some((*score, *owner));
+            }
+        }
+        best.map(|(_, owner)| owner)
+    }
+}
+
 pub fn owner_of<'a, O, R: AsRef<[String]>>(
     path: &str,
     routes_by_owner: &'a [(O, R)],
@@ -162,6 +195,30 @@ mod tests {
             .iter()
             .map(|path| owner_of(path, table).copied().unwrap_or("unassigned"))
             .collect()
+    }
+
+    #[test]
+    fn a_built_table_answers_each_path_as_the_one_shot_lookup_does() {
+        let table = table(&[
+            ("broad", &["src/**", "{bad"]),
+            ("narrow", &["src/web/{a,b}.ts"]),
+            ("exact", &["src/api/main.rs"]),
+            ("tie", &["src/**"]),
+        ]);
+        let built = RouteTable::new(&table);
+        for path in [
+            "src/api/main.rs",
+            "src/api/lib.rs",
+            "src/web/a.ts",
+            "src/other.rs",
+            "docs/x.md",
+        ] {
+            assert_eq!(built.owner_of(path), owner_of(path, &table), "{path}");
+        }
+        assert_eq!(built.owner_of("src/api/main.rs"), Some(&"exact"));
+        assert_eq!(built.owner_of("src/web/a.ts"), Some(&"narrow"));
+        assert_eq!(built.owner_of("src/other.rs"), Some(&"broad"));
+        assert_eq!(built.owner_of("docs/x.md"), None);
     }
 
     #[test]

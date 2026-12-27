@@ -1,7 +1,3 @@
-// Browser pane state — the active tab's browser, from the tab's `view`
-// resource (`browserView`).
-// Annotations live in the page view's `browser_annotations` (from `browser_annotations(tab)`).
-
 import { app } from "./app.svelte";
 import { browserView } from "./tabsResource.svelte";
 import { navAddress } from "./browserView";
@@ -79,7 +75,6 @@ class BrowserStore {
     void (this.layout === "hidden" ? this.setLayout("split") : this.setLayout("hidden"));
   }
 
-  /** Persist tab URL. Pass `navigate: true` to also load it in the review webview. */
   async setUrl(next: string, opts?: { navigate?: boolean }, tab: TabKey | null = browserView.tab) {
     await this.update(tab, {
       url: next,

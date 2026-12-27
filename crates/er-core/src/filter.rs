@@ -25,12 +25,8 @@ pub enum FilterRule {
         include: bool,
         pattern: Pattern,
     },
-    /// Case-insensitive substring match against the full path. Plain segments
-    /// without glob metacharacters parse to this, so typing `Regi` matches
-    /// `src/registry.ts` without needing `*Regi*`.
     Substring {
         include: bool,
-        /// Stored lowercased; matched against the lowercased path.
         needle: String,
     },
     Status {
@@ -46,15 +42,10 @@ pub enum FilterRule {
         include: bool,
         levels: Vec<RiskLevel>,
     },
-    /// Declared risk tiers from the repo's risk rules, so unlike `Risk` this
-    /// ranks a diff no review has run against. Spelled `importance:` because
-    /// saved filters name that prefix (ADR 0048).
     Importance {
         include: bool,
         tiers: Vec<RiskTier>,
     },
-    /// File kind (`kind:production` is the header's code count), after the
-    /// repo's `[file_kinds]` overrides.
     Kind {
         include: bool,
         kinds: Vec<FileKind>,
@@ -74,7 +65,7 @@ pub const FILTER_PRESETS: &[FilterPreset] = &[
     FilterPreset {
         name: "backend",
         expr: "*.rs,*.py,*.go,*.java,*.sql,*.ts",
-    }, // *.ts intentionally in both — TS is used on both sides
+    },
     FilterPreset {
         name: "config",
         expr: "*.toml,*.yaml,*.yml,*.json,*.env",
@@ -111,20 +102,9 @@ impl FilterRule {
     }
 }
 
-/// Parse a comma-separated filter expression into a list of rules.
-/// Invalid globs are silently skipped.
-///
-/// The comma separates rules and also the values of a `risk:`, `importance:`
-/// or `kind:` list, so `-kind:test,docs` excludes both kinds. A bare segment
-/// right after such a rule joins it when it reads as one of its values;
-/// anything else starts a new rule with its own sign. Prefixes match in any
-/// case.
 pub fn parse_filter_expr(expr: &str) -> Vec<FilterRule> {
     const LIST_PREFIXES: [&str; 3] = ["risk:", "importance:", "kind:"];
 
-    /// The value list a bare segment may still join: its prefix and sign, and
-    /// the rule it built — `None` while every value so far failed to read, so
-    /// `kind:bogus,test` still selects tests.
     struct OpenList {
         prefix: &'static str,
         include: bool,
@@ -169,9 +149,6 @@ pub fn parse_filter_expr(expr: &str) -> Vec<FilterRule> {
         }
         open = None;
 
-        // A list prefix with no value that reads stays out of the rule set. As
-        // a substring it would match no path and empty the list without saying
-        // why.
         let lower = body.to_ascii_lowercase();
         if let Some(prefix) = LIST_PREFIXES.iter().find(|p| lower.starts_with(**p)) {
             let rule = parse_list_rule(include, &lower).map(|rule| {
@@ -223,7 +200,6 @@ fn risk_value(value: &str) -> Option<RiskLevel> {
 
 fn kind_value(value: &str) -> Option<FileKind> {
     match value.trim().to_ascii_lowercase().as_str() {
-        // The header labels production lines "code".
         "code" => Some(FileKind::Production),
         "tests" => Some(FileKind::Test),
         "doc" => Some(FileKind::Docs),
@@ -312,21 +288,10 @@ const MATCH_OPTIONS: MatchOptions = MatchOptions {
     require_literal_leading_dot: false,
 };
 
-/// Apply filter rules to a file. Returns true if the file should be visible.
-///
-/// Note: risk and importance rules are evaluated without review data (always
-/// include). Use `apply_filter_with_context` when any rule data is available.
 pub fn apply_filter(rules: &[FilterRule], file: &DiffFile) -> bool {
     apply_filter_with_context(rules, file, None, None)
 }
 
-/// Apply filter rules to a file with the rule data that does not come from the
-/// diff itself.
-///
-/// `importance` is the active repo's risk rules. Absent, or with nothing
-/// declared, leaves every path at [`RiskTier::Ai`] — the answer for a path no
-/// rule claims — so `importance:ai` selects the whole diff and any other tier
-/// selects none of it.
 pub fn apply_filter_with_context(
     rules: &[FilterRule],
     file: &DiffFile,
@@ -336,9 +301,6 @@ pub fn apply_filter_with_context(
     apply_filter_with_kinds(rules, file, review, importance, None)
 }
 
-/// [`apply_filter_with_context`] plus the repo's `[file_kinds]` overrides, so
-/// `kind:` agrees with the header's code count. Without them `kind:` falls
-/// back to the built-in conventions.
 pub fn apply_filter_with_kinds(
     rules: &[FilterRule],
     file: &DiffFile,
@@ -403,8 +365,6 @@ fn matches_rule_with_context(
 fn matches_rule(rule: &FilterRule, file: &DiffFile) -> bool {
     match rule {
         FilterRule::Glob { pattern, .. } => pattern.matches_with(&file.path, MATCH_OPTIONS),
-        // Full-path substring subsumes a basename check — the basename is
-        // itself a substring of the path.
         FilterRule::Substring { needle, .. } => file.path.to_lowercase().contains(needle),
         FilterRule::Status { status, .. } => matches_status(*status, &file.status),
         FilterRule::Size { op, threshold, .. } => {
@@ -414,13 +374,7 @@ fn matches_rule(rule: &FilterRule, file: &DiffFile) -> bool {
                 SizeOp::LessThan => changed < *threshold,
             }
         }
-        FilterRule::Risk { levels, .. } => {
-            // Without review data, risk rules can't be evaluated — include the file
-            let _ = levels;
-            true
-        }
-        // Nothing to resolve a tier against here, which is the case a repo with
-        // no declared rules is in anyway: every path reads as `Ai`.
+        FilterRule::Risk { .. } => true,
         FilterRule::Importance { tiers, .. } => tiers.contains(&RiskTier::Ai),
         FilterRule::Kind { kinds, .. } => kinds.contains(&classify_path(&file.path)),
     }
@@ -714,7 +668,6 @@ mod tests {
 
     #[test]
     fn glob_matches_at_any_depth() {
-        // With require_literal_separator: false, *.rs matches nested paths
         let rules = parse_filter_expr("*.rs");
         let nested = make_file("src/deeply/nested/file.rs", FileStatus::Modified, 1, 0);
         assert!(apply_filter(&rules, &nested));
@@ -883,8 +836,6 @@ mod tests {
 
     #[test]
     fn glob_with_metachars_keeps_glob_semantics() {
-        // `*.ts` stays a glob: it matches `a.ts` but NOT `a.tsx` — a substring
-        // rule would match both, so this proves the glob path is preserved.
         let rules = parse_filter_expr("*.ts");
         assert!(matches!(&rules[0], FilterRule::Glob { .. }));
         let ts = make_file("src/a.ts", FileStatus::Modified, 1, 0);
@@ -1017,8 +968,6 @@ mod tests {
 
     #[test]
     fn importance_filters_without_review_data() {
-        // The case `risk:*` cannot serve: nothing has been reviewed, so every
-        // call passes no review, and the declared tier still decides.
         let rules = parse_filter_expr("+importance:high");
         let importance = risk_rules(&[("crates/er-service/src/**", "high")], None);
         let core = make_file(
@@ -1064,8 +1013,6 @@ mod tests {
 
     #[test]
     fn importance_is_not_gated_on_review_data() {
-        // A review exists here, which is what a risk rule needs and an
-        // importance rule must not: the tier answers the same either way.
         let rules = parse_filter_expr("+importance:high");
         let importance = risk_rules(&[("crates/er-service/src/**", "high")], None);
         let core = make_file(
@@ -1085,8 +1032,6 @@ mod tests {
 
     #[test]
     fn importance_without_declared_rules_resolves_every_path_to_ai() {
-        // With no declared rules, every path is left to the review, so only a
-        // rule naming `ai` matches anything.
         let high = parse_filter_expr("+importance:high");
         let ai = parse_filter_expr("+importance:ai");
         let file = make_file("src/main.rs", FileStatus::Modified, 5, 3);
@@ -1143,8 +1088,6 @@ mod tests {
         ));
     }
 
-    /// An unknown kind must not fall through to a substring rule: "kind:sources"
-    /// matches no path, so the list would go empty without saying why.
     #[test]
     fn unknown_kind_parses_to_no_rule() {
         let rules = parse_filter_expr("kind:sources");
@@ -1165,8 +1108,6 @@ mod tests {
         ));
     }
 
-    /// `-kind:test,docs` excludes both kinds. Read as "exclude tests" plus an
-    /// include substring `docs`, it would hide every code file.
     #[test]
     fn comma_list_values_join_the_rule_before_them() {
         let rules = parse_filter_expr("-kind:test,docs");
@@ -1191,8 +1132,6 @@ mod tests {
         ));
     }
 
-    /// A first value that does not read must not strand the ones after it as
-    /// substrings: `kind:bogus,test` still selects tests.
     #[test]
     fn values_after_an_unknown_first_value_still_join_the_list() {
         assert!(matches!(
@@ -1206,7 +1145,6 @@ mod tests {
         ));
     }
 
-    /// `Kind:code` as a substring would match no path and empty the list.
     #[test]
     fn list_prefixes_match_in_any_case() {
         assert!(matches!(
@@ -1219,9 +1157,6 @@ mod tests {
         ));
     }
 
-    /// After an exclude list, a word that is not one of its values is an
-    /// include: `-risk:info,auth` hides info-risk files and keeps the paths
-    /// containing `auth`. A new rule keeps its own sign.
     #[test]
     fn non_values_after_an_exclude_list_keep_their_meaning() {
         assert!(matches!(
@@ -1247,8 +1182,6 @@ mod tests {
         ));
     }
 
-    /// A bare segment that is not a value of the list before it, or a signed
-    /// one, starts its own rule.
     #[test]
     fn non_values_after_a_list_start_new_rules() {
         let rules = parse_filter_expr("kind:code,src/api");
@@ -1277,7 +1210,6 @@ mod tests {
         assert!(!apply_filter(&rules, &doc));
     }
 
-    /// Same files the header's code count sums, so the repo's overrides apply.
     #[test]
     fn kind_filter_applies_file_kind_overrides() {
         let rules = parse_filter_expr("kind:code");

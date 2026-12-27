@@ -35,6 +35,8 @@
   import { commentsAuthorFilter } from "./commentsAuthorFilter.svelte";
   import { threadsByAuthor } from "./commentsAuthor";
   import { viewTabIdentity } from "$lib/nav/tabIdentity";
+  import { commentPullStatus, pullCommentsNow } from "./commentAutoPull.svelte";
+  import type { CommentPullStatus } from "./commentPulls";
   import PanelActions from "./PanelActions.svelte";
   import DetachedSection from "./DetachedSection.svelte";
 
@@ -49,8 +51,12 @@
 
   const { ai, currentFile }: Props = $props();
 
-  // The kind colours are theme tokens (ADR 0030): comment blue, question
-  // purple, note amber. One map so the chip and the row's edge always agree.
+  const PULL_LABEL: Record<CommentPullStatus, string> = {
+    pulling: "pulling…",
+    synced: "synced",
+    failed: "pull failed",
+  };
+
   const KIND_TEXT: Record<ThreadKind, string> = {
     comment: "text-comment bg-comment/14",
     question: "text-question bg-question/14",
@@ -65,11 +71,8 @@
   const files = $derived(pageView.current?.files);
   const fileOrder = $derived((files ?? []).map((f) => f.path));
 
-  // Set from the Overview's reviewer popover. It narrows the counts too, so the
-  // chips describe the list on screen.
   const author = $derived(commentsAuthorFilter.authorFor(viewTabIdentity(pageView.current)));
   const threads = $derived(threadsByAuthor(panelThreads(ai?.threads, app.commentVisibility, files), author));
-  // Under an author filter the gap is that filter's doing, not resolved threads.
   const hiddenGithub = $derived(
     author
       ? 0
@@ -81,19 +84,9 @@
   const statuses = $derived(statusCounts(byKind(threads, rightPanelFilters.kind)));
   const rows = $derived(commentRows(shown, rightPanelFilters.kind, fileOrder));
 
-  let manualPulling = $state(false);
-  const freshness = $derived(manualPulling ? "pulling…" : "synced");
-  async function pull() {
-    manualPulling = true;
-    try {
-      await app.cmd("pull_github_comments", { force: true });
-    } finally {
-      manualPulling = false;
-    }
-  }
+  const pullStatus = $derived(commentPullStatus());
+  const pulling = $derived(pullStatus === "pulling");
 
-  // Quick copy follows both filters, so what lands on the clipboard is the list
-  // on screen: a status names the listed threads by id; annotations only under All.
   function quickCopy() {
     void copyReviewExport(quickCopyOpts(rightPanelFilters.kind, rightPanelFilters.status, rows));
   }
@@ -103,7 +96,11 @@
 
 <div class="flex items-center justify-between gap-2 text-[12.5px] font-medium text-fg">
   <span>{counts.comment} on GitHub · {counts.question + counts.note} private</span>
-  <span class="mono text-[11px] font-normal text-add-fg">{freshness}</span>
+  {#if pullStatus}
+    <span class="mono text-[11px] font-normal {pullStatus === 'failed' ? 'text-del-fg' : 'text-add-fg'}" data-testid="comments-pull-status"
+      >{PULL_LABEL[pullStatus]}</span
+    >
+  {/if}
 </div>
 
 <div class="flex items-center gap-1 flex-wrap text-[11.5px]">
@@ -189,7 +186,7 @@
 
 <PanelActions
   actions={[
-    { glyph: "↻", label: "Pull GitHub comments", disabled: manualPulling, run: () => void pull() },
+    { glyph: "↻", label: "Pull GitHub comments", disabled: pulling, run: () => void pullCommentsNow() },
     { glyph: "⧉", label: "Quick copy export", title: "Copy this list as markdown, ready to paste into a coding agent", run: quickCopy },
     { glyph: "↗", label: "Open export…", run: () => void showPage(nav, "export") },
     { glyph: "≡", label: "Open the Log", run: () => void showPage(nav, "log") },

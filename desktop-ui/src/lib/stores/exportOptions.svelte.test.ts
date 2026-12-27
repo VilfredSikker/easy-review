@@ -2,8 +2,6 @@ import { plugin } from "bun";
 import { describe, expect, it, mock } from "bun:test";
 import { compileModule } from "svelte/compiler";
 
-// The export store runs on runes, which only the svelte compiler turns into
-// code; bun loads every other module as plain TypeScript.
 plugin({
   name: "export-options-runes",
   setup(build) {
@@ -15,8 +13,6 @@ plugin({
   },
 });
 
-// export_review rejects with an ErError object. Bun keeps a module mock for
-// the whole run, so every other command goes on to the real invoke.
 const tauri = await import("@tauri-apps/api/core");
 const realInvoke = tauri.invoke;
 void mock.module("@tauri-apps/api/core", () => ({

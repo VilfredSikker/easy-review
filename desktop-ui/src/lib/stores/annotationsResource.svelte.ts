@@ -20,9 +20,6 @@ export const annotationsResource = new AnnotationsAdapter({
   paints: () => annotationWrites.paints(),
 });
 
-// The page reads the AI fields from the resources: the active tab's
-// annotations and browser annotations are shown, and so is `jobs`, whose
-// in-flight replies join the threads and findings.
 pageView.overlay((raw) => annotationsResource.overlay(raw));
 app.routeCmds((command, args) => annotationWrites.route(command, args));
 app.routeCmds((command, args) => aiAsks.route(command, args));

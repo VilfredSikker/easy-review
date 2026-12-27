@@ -20,12 +20,6 @@ import {
   type ReviewLineTarget,
 } from "$lib/reviewSubmit";
 
-/**
- * The reviewer's GitHub pending review for the active PR, plus the Review
- * popover's open state and draft. GitHub owns the pending comments; this
- * re-reads them after every change rather than painting them ahead, since
- * each change is a network round trip that can be refused (ADR 0049).
- */
 class PendingReviewStore {
   private readonly recent = new RecentPendingReviews<PendingReview>();
   private full: string | null = null;
@@ -108,7 +102,6 @@ class PendingReviewStore {
     else this.show();
   }
 
-  /** "Start a review" / "Add review comment". True when GitHub took it. */
   async add(target: ReviewLineTarget, text: string): Promise<boolean> {
     const scope = this.scope;
     this.busy = true;
@@ -128,7 +121,6 @@ class PendingReviewStore {
     }
   }
 
-  /** "Add single comment": posted now, outside the review. */
   async postSingle(target: ReviewLineTarget, text: string): Promise<boolean> {
     this.busy = true;
     try {
@@ -137,7 +129,6 @@ class PendingReviewStore {
       void app.cmd("pull_github_comments", { force: true });
       return true;
     } catch {
-      // app.cmd already raised the error toast.
       return false;
     } finally {
       this.busy = false;
@@ -174,7 +165,6 @@ class PendingReviewStore {
         { throwOnError: true },
       );
     } catch {
-      // The popover stays open with the draft; app.cmd raised the toast.
       return;
     } finally {
       this.busy = false;
