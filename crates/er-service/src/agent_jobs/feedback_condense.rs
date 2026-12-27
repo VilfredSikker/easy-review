@@ -130,12 +130,9 @@ fn strip_markers(text: &str) -> String {
 fn drop_comments(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
-    while let Some(open) = rest.find(COMMENT_OPEN) {
-        out.push_str(&rest[..open]);
-        let after = &rest[open + COMMENT_OPEN.len()..];
-        rest = after
-            .find(COMMENT_CLOSE)
-            .map_or("", |close| &after[close + COMMENT_CLOSE.len()..]);
+    while let Some((before, after)) = rest.split_once(COMMENT_OPEN) {
+        out.push_str(before);
+        rest = after.split_once(COMMENT_CLOSE).map_or("", |(_, tail)| tail);
     }
     out.push_str(rest);
     out
@@ -146,11 +143,11 @@ fn drop_token(text: &str, token: &str) -> String {
     let needle = token.to_ascii_lowercase();
     let mut out = String::with_capacity(text.len());
     let mut at = 0;
-    while let Some(found) = lower[at..].find(&needle) {
-        out.push_str(&text[at..at + found]);
-        at += found + needle.len();
+    for (found, _) in lower.match_indices(&needle) {
+        out.push_str(text.get(at..found).unwrap_or_default());
+        at = found + needle.len();
     }
-    out.push_str(&text[at..]);
+    out.push_str(text.get(at..).unwrap_or_default());
     out
 }
 

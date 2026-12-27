@@ -74,7 +74,9 @@ mod tests {
         assert!(prompt.contains("`northwind/ledger`"));
         let data = prompt.rfind(FEEDBACK_REPLIES_BEGIN).unwrap();
         let data_end = prompt.rfind(FEEDBACK_REPLIES_END).unwrap();
-        assert!(prompt[data..data_end].contains("> signal gh-11 · PR #4"));
+        assert!(prompt
+            .get(data..data_end)
+            .is_some_and(|block| block.contains("> signal gh-11 · PR #4")));
         let begin = prompt.find(FEEDBACK_CONDENSE_JSON_BEGIN).unwrap();
         let end = prompt.find(FEEDBACK_CONDENSE_JSON_END).unwrap();
         assert!(data_end < begin && begin < end);
