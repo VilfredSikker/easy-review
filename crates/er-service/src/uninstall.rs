@@ -123,22 +123,21 @@ pub fn bundle_data_dirs() -> Vec<PathBuf> {
     if let Some(cache) = dirs::cache_dir() {
         out.push(cache.join("com.reshape.easy-review"));
         out.push(cache.join("Easy Review"));
-        out.push(cache.join("er"));
     }
     out
 }
 
 /// Cache roots the npm launcher wrote its binary under (`easy-review/er-mcp/`).
-pub fn launcher_cache_dirs() -> Vec<PathBuf> {
+pub fn cache_dirs() -> Vec<PathBuf> {
     let xdg = std::env::var("XDG_CACHE_HOME")
         .ok()
         .filter(|value| !value.is_empty());
-    launcher_cache_dirs_from(xdg.as_deref().map(Path::new))
+    cache_dirs_from(xdg.as_deref().map(Path::new))
 }
 
 /// The launcher read `XDG_CACHE_HOME` on every platform, which
 /// `dirs::cache_dir()` does not on macOS, so both roots may exist.
-fn launcher_cache_dirs_from(xdg: Option<&Path>) -> Vec<PathBuf> {
+fn cache_dirs_from(xdg: Option<&Path>) -> Vec<PathBuf> {
     let mut out = Vec::new();
     // Only absolute roots: joining a relative `XDG_CACHE_HOME` would put an
     // uninstall target inside whatever directory the command ran from.
@@ -146,9 +145,10 @@ fn launcher_cache_dirs_from(xdg: Option<&Path>) -> Vec<PathBuf> {
         out.push(xdg.join("easy-review"));
     }
     if let Some(cache) = dirs::cache_dir() {
-        let dir = cache.join("easy-review");
-        if !out.contains(&dir) {
-            out.push(dir);
+        for dir in [cache.join("easy-review"), cache.join("er")] {
+            if !out.contains(&dir) {
+                out.push(dir);
+            }
         }
     }
     out
@@ -175,7 +175,7 @@ pub fn plan(opts: &UninstallOptions) -> Vec<UninstallTarget> {
         }
     }
     if opts.remove_cache {
-        for dir in launcher_cache_dirs() {
+        for dir in cache_dirs() {
             push_unique(&mut targets, UninstallKind::Cache, dir);
         }
     }
@@ -707,12 +707,12 @@ mod tests {
         let Some(cache) = dirs::cache_dir() else {
             return;
         };
-        let dirs = launcher_cache_dirs_from(Some(Path::new("/xdg-cache")));
+        let dirs = cache_dirs_from(Some(Path::new("/xdg-cache")));
 
         assert!(dirs.contains(&PathBuf::from("/xdg-cache/easy-review")));
         assert!(dirs.contains(&cache.join("easy-review")));
 
-        let relative = launcher_cache_dirs_from(Some(Path::new("cache")));
+        let relative = cache_dirs_from(Some(Path::new("cache")));
         assert!(!relative.contains(&PathBuf::from("cache/easy-review")));
     }
 
@@ -825,8 +825,11 @@ mod tests {
 
     #[test]
     fn plan_removes_launcher_caches_with_the_caches() {
-        let roots = launcher_cache_dirs();
+        let roots = cache_dirs();
         assert!(!roots.is_empty(), "no launcher cache root to check");
+        if let Some(cache) = dirs::cache_dir() {
+            assert!(roots.contains(&cache.join("er")), "{roots:?}");
+        }
 
         // Caches go even when review data is kept, so the launcher's cache
         // roots must be gated on remove_cache rather than remove_data.
