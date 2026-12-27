@@ -584,7 +584,15 @@ pub fn compact_files_match(pattern: &str, path: &str) -> bool {
 
 fn glob_match(pattern: &str, path: &str) -> bool {
     let filename = path.rsplit('/').next().unwrap_or(path);
+    let target = if pattern.contains('/') {
+        path
+    } else {
+        filename
+    };
+    shorthand_match(pattern, path, filename) || crate::arch::glob::matches(pattern, target)
+}
 
+fn shorthand_match(pattern: &str, path: &str, filename: &str) -> bool {
     if let Some(suffix) = pattern.strip_prefix("*.") {
         if suffix.contains('*') {
             if let Some(middle) = suffix.strip_suffix(".*") {
@@ -1271,6 +1279,39 @@ index aaa..bbb 100644
         assert!(super::glob_match("*.generated.*", "types.generated.ts"));
         assert!(super::glob_match("*.generated.*", "path/api.generated.go"));
         assert!(!super::glob_match("*.generated.*", "generated.ts"));
+    }
+
+    #[test]
+    fn glob_match_takes_path_globs_and_any_depth_basename_globs() {
+        for (pattern, path, expected) in [
+            ("**/*.pem", "keys/prod/server.pem", true),
+            ("**/*.pem", "server.pem", true),
+            ("**/*.pem", "server.pem.txt", false),
+            ("src/*.rs", "src/main.rs", true),
+            ("src/*.rs", "src/deep/main.rs", false),
+            ("a/**/b", "a/b", true),
+            ("a/**/b", "a/x/y/b", true),
+            ("a/**/b", "c/a/b", false),
+            ("secrets/*", "secrets/token.txt", true),
+            ("secrets/*", "secrets/nested/token.txt", false),
+            ("config/**/*.env", "config/prod/app.env", true),
+            ("*.p?m", "deep/dir/key.pem", true),
+            ("*_test.go", "pkg/ledger/post_test.go", true),
+        ] {
+            assert_eq!(
+                super::glob_match(pattern, path),
+                expected,
+                "{pattern} {path}"
+            );
+        }
+    }
+
+    #[test]
+    fn exclude_globs_keep_files_a_path_glob_names_out_of_the_diff() {
+        let raw = "diff --git a/keys/server.pem b/keys/server.pem\n--- a/keys/server.pem\n+++ b/keys/server.pem\n@@ -1 +1 @@\n-old\n+new\ndiff --git a/src/main.rs b/src/main.rs\n--- a/src/main.rs\n+++ b/src/main.rs\n@@ -1 +1 @@\n-a\n+b\n";
+        let kept = filter_raw_diff_exclude_globs(raw, &["**/*.pem".to_string()]);
+        assert!(!kept.contains("server.pem"));
+        assert!(kept.contains("src/main.rs"));
     }
 
     #[test]
