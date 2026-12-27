@@ -36,7 +36,10 @@ fn regular_file_within(root: &str, rel_path: &str) -> io::Result<PathBuf> {
         )
     };
     let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
-        return Err(escapes());
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("Watched file path names no file: {rel_path}"),
+        ));
     };
     let parent = std::fs::canonicalize(parent)?;
     if !parent.starts_with(std::fs::canonicalize(root)?) {

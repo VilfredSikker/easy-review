@@ -3,7 +3,7 @@ use crate::proc::CommandTimeoutExt;
 use anyhow::{Context, Result};
 use std::path::Path;
 use std::process::Command;
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 pub use er_core::commit::CommitInfo;
 
@@ -292,7 +292,8 @@ pub(crate) fn append_untracked_synthetic_diffs(
             combined.push_str(&unread_new_file_diff(&path, &meta));
             continue;
         }
-        let Ok(bytes) = std::fs::read(&full_path) else {
+        let Some(bytes) = read_at_most(&full_path, meta.len()) else {
+            combined.push_str(&unread_new_file_diff(&path, &meta));
             continue;
         };
         match text_content(bytes) {
@@ -321,6 +322,15 @@ impl UntrackedReadBudget {
         self.bytes += len;
         true
     }
+}
+
+fn read_at_most(path: &Path, len: u64) -> Option<Vec<u8>> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)
+        .and_then(|file| file.take(len.saturating_add(1)).read_to_end(&mut bytes))
+        .ok()?;
+    (bytes.len() as u64 <= len).then_some(bytes)
 }
 
 fn text_content(bytes: Vec<u8>) -> Option<String> {
@@ -1665,11 +1675,15 @@ pub(crate) fn git_update_ref(root: &str, name: &str, target: &str) -> Result<(),
 
 pub(crate) fn git_diff_revs(root: &str, revs: &[&str]) -> Result<String, GitError> {
     let unified_arg = format!("--unified={}", crate::DEFAULT_CONTEXT_LINES);
-    let output = crate::proc::run_group_with_timeout(
+    bounded_diff(
         patch_command("diff", root).args(revs).arg(&unified_arg),
         crate::proc::GIT_LAZY_DIFF_TIMEOUT,
     )
-    .map_err(|e| spawn_error("Failed to run git diff", e))?;
+}
+
+fn bounded_diff(command: &mut Command, timeout: Duration) -> Result<String, GitError> {
+    let output = crate::proc::run_group_with_timeout(command, timeout)
+        .map_err(|e| spawn_error("Failed to run git diff", e))?;
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
@@ -2831,6 +2845,26 @@ mod tests {
             assert!(count.take(1));
         }
         assert!(!count.take(1));
+    }
+
+    #[test]
+    fn a_file_that_grew_past_its_stat_length_is_not_read() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("grows.txt");
+        std::fs::write(&path, "abcd").expect("write");
+        assert_eq!(read_at_most(&path, 4).as_deref(), Some(&b"abcd"[..]));
+        assert_eq!(read_at_most(&path, 3), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_diff_past_its_bound_is_a_timeout() {
+        let error = bounded_diff(
+            Command::new("sh").args(["-c", "sleep 5"]),
+            Duration::from_millis(100),
+        )
+        .expect_err("bounded");
+        assert!(matches!(error, GitError::TimedOut { .. }), "{error:?}");
     }
 
     #[test]
