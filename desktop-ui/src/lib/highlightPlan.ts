@@ -1,6 +1,7 @@
 import type { HunkHighlight } from "./highlightCache";
 import { isLongLine } from "./lineWrap";
 import type { FileView, Line, SpanView } from "./pageTypes";
+import type { HighlightWorkerRequest } from "./highlightWorker";
 
 interface LineRef {
   hunkIdx: number;
@@ -14,6 +15,15 @@ interface HighlightSide {
 
 export function highlightableText(text: string): string {
   return isLongLine(text) ? "" : text;
+}
+
+export function highlightRequest(
+  id: number,
+  lines: string[],
+  lang: string | null,
+  themeName: string,
+): HighlightWorkerRequest {
+  return { kind: "highlight", id, lang, themeName, lines: lines.map(highlightableText) };
 }
 
 export function buildHighlightSides(file: FileView): {

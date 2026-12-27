@@ -158,7 +158,7 @@ function sanitizeDocumentHtml(markup: string): string {
     if (!src || !externalUrl(src, true)) {
       image.replaceWith(document.createTextNode(`${image.getAttribute("alt") || "Image"}${src ? ` (${src})` : ""}`));
     } else if (!isGithubImageHost(new URL(src).hostname)) {
-      image.replaceWith(blockedImageLink(src, new URL(src).hostname, image.getAttribute("alt"), "document-image-blocked"));
+      image.replaceWith(blockedImageLink(src, new URL(src).hostname, image.getAttribute("alt"), "document-image-blocked", image.closest("a") !== null));
     } else {
       image.setAttribute("referrerpolicy", "no-referrer");
     }

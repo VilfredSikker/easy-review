@@ -6,7 +6,6 @@ const GITHUB_IMAGE_HOSTS = new Set([
   "raw.githubusercontent.com",
   "user-images.githubusercontent.com",
   "private-user-images.githubusercontent.com",
-  "github.githubassets.com",
 ]);
 
 export function isGithubImageHost(host: string): boolean {
@@ -17,7 +16,14 @@ export function blockedImageLabel(host: string): string {
   return `Image from ${host} not loaded`;
 }
 
-export function blockedImageLink(src: string, host: string, alt: string | null, className: string): HTMLAnchorElement {
+export function blockedImageLink(src: string, host: string, alt: string | null, className: string, insideLink = false): HTMLElement {
+  if (insideLink) {
+    const label = document.createElement("span");
+    label.className = className;
+    label.textContent = blockedImageLabel(host);
+    if (alt) label.title = alt;
+    return label;
+  }
   const link = document.createElement("a");
   link.href = src;
   link.className = className;

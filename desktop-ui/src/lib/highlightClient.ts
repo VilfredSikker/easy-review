@@ -1,5 +1,5 @@
 import HighlightWorker from "./highlightWorker?worker";
-import { highlightableText } from "./highlightPlan";
+import { highlightRequest } from "./highlightPlan";
 import type { SyntaxTheme } from "./syntaxThemes";
 import type { SpanView } from "./pageTypes";
 import type {
@@ -74,14 +74,5 @@ export function highlightLines(
 ): Promise<SpanView[][]> {
   if (lines.length === 0) return Promise.resolve([]);
 
-  const id = nextId++;
-  const request: HighlightWorkerRequest = {
-    kind: "highlight",
-    id,
-    lang,
-    themeName: theme.shikiName,
-    lines: lines.map(highlightableText),
-  };
-
-  return postRequest(request, "highlight") as Promise<SpanView[][]>;
+  return postRequest(highlightRequest(nextId++, lines, lang, theme.shikiName), "highlight") as Promise<SpanView[][]>;
 }

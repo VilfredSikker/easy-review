@@ -308,7 +308,7 @@ export function renderPrDescription(body: string, ctx: DescriptionContext = {}):
       continue;
     }
     if (route === "remote") {
-      image.replaceWith(blockedImageLink(src, new URL(src).hostname, image.getAttribute("alt"), "md-img-failed"));
+      image.replaceWith(blockedImageLink(src, new URL(src).hostname, image.getAttribute("alt"), "md-img-failed", image.closest("a") !== null));
       continue;
     }
     image.classList.add("md-img");

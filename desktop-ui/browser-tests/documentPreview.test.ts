@@ -75,6 +75,13 @@ describe("document Markdown browser sanitization", () => {
     expect(html).toContain('rel="noopener noreferrer"');
   });
 
+  it("labels a blocked image inside a link without nesting a second link", async () => {
+    const html = await render("[![build](https://img.shields.test/badge.svg)](https://ci.test/northwind/ledger)");
+    expect(html).toContain("Image from img.shields.test not loaded");
+    expect(html.match(/<a /g)?.length).toBe(1);
+    expect(html).toContain('href="https://ci.test/northwind/ledger"');
+  });
+
   it("applies the same target restrictions to raw HTML", async () => {
     const html = await render('<a href="./local.md">local</a><img src="http://example.com/a.png" alt="insecure"><img src="//example.com/a.png" alt="relative"><a href="javascript:alert(1)">unsafe</a>');
     expect(html).not.toContain("<a ");

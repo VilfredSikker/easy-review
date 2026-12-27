@@ -47,6 +47,13 @@ describe("PR description images", () => {
     expect(html).toContain('href="https://tracker.test/p.gif?pr=42"');
   });
 
+  it("labels a blocked image inside a link without nesting a second link", async () => {
+    const html = await render("[![build](https://img.shields.test/badge.svg)](https://ci.test/northwind/ledger)");
+    expect(html).toContain("Image from img.shields.test not loaded");
+    expect(html.match(/<a /g)?.length).toBe(1);
+    expect(html).toContain('href="https://ci.test/northwind/ledger"');
+  });
+
   it("keeps GitHub's own images, attachments behind the backend fetch", async () => {
     const html = await render("![avatar](https://avatars.githubusercontent.com/u/1) ![shot](https://github.com/user-attachments/assets/abc)");
     expect(html).toContain('src="https://avatars.githubusercontent.com/u/1"');
