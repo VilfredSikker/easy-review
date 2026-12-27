@@ -39,7 +39,7 @@ bucket, and merged into the review at **load** time — the same overlay pattern
 `build_findings_projection` (`crates/er-core/src/projection.rs`) applies to expert sidecars.
 Nothing but the arbiter writes that file, and the arbiter writes nothing else.
 
-Findings are content-addressed for the purpose of matching. `arena/identity.rs`
+Findings are content-addressed for the purpose of matching. `crates/er-core/src/arena/identity.rs`
 already provides `finding_id` as `sha1(file + nearest_function + canonical_finding_text)`,
 stable across runs and tested for it; a `Finding` carries no `nearest_function`, so
 the variant used here is `finding_key` — `sha1(file + anchor + canonical(title))` over

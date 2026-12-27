@@ -35,7 +35,7 @@ project table is the one written about this repo; the user's is a general
 preference, and letting it carve exceptions out of a repo's declared rules would
 make one repo's ranking depend on rules written for every other. Defaults come
 after every rule in both tables, so setting a project default cannot silently
-switch the user's rules off. Both orders live in `config/risk_rules.rs` and
+switch the user's rules off. Both orders live in `crates/er-core/src/config/risk_rules.rs` and
 nowhere else.
 
 ## Consequences

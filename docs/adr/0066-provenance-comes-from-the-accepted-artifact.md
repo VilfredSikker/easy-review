@@ -18,7 +18,7 @@ the arena's history files.
 
 The projection restores providers from `ProjectionInputs.accepted` alone: it
 clears every row's provider list, then copies `providers` from the artifact row
-with the same review id. `ai/accepted_provenance.rs` and its run cache are
+with the same review id. The `accepted_provenance` module and its run cache are
 deleted, `FindingsProjection.provenance_diagnostics` goes with the read that
 produced it, and the projection still does no disk I/O.
 

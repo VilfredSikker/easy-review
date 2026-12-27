@@ -58,11 +58,11 @@ actor and one app registry, each started on first use.
 - A source scan walks `crates/er-tui/src` and keeps every module from naming
   the App, from calling `send_and_wait` or `recv_timeout`, from writing or
   discovering settings itself, and from starting a thread. Three threads are
-  allowed, each a reader: the watched-file reader (`service/watched.rs`), which
+  allowed, each a reader: the watched-file reader (`crates/er-tui/src/service/watched.rs`), which
   the scan holds to the service's watched-file reads
   (`crates/er-service/src/front_end/watched.rs`) and which reads the selected
   file's text with its snapshot diff, so a draw reads no file; the PR probe
-  (`service/pr_probe.rs`), whose calls `github_tests` checks; and the
+  (`crates/er-tui/src/service/pr_probe.rs`), whose calls `github_tests` checks; and the
   background update check `main.rs` starts from `update.rs`, whose result the
   loop reads without waiting. A test holds a load on a gated git port and
   bounds each key's frame.
@@ -71,8 +71,8 @@ actor and one app registry, each started on first use.
   to pass a reviewed service function.
 - A write guard (`crates/er-tui/tests/writes.rs`) fails on a module that
   calls a write it names: the git and GitHub ports, er-github, er-store,
-  er-engine's writers and `std::fs`. It exempts `service/session.rs`'s save,
-  `update.rs`'s archive and binary, `service/shell.rs`'s first-launch notice
+  er-engine's writers and `std::fs`. It exempts `crates/er-tui/src/service/session.rs`'s save,
+  `update.rs`'s archive and binary, `crates/er-tui/src/service/shell.rs`'s first-launch notice
   (a one-time import of legacy projects) and `main.rs`'s `er uninstall`,
   which runs with no service. A git push whose result a match arm or a
   closure returns is out of its reach, since it reads the same as a list's
