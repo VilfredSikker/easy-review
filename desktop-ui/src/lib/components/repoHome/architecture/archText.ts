@@ -8,6 +8,7 @@ import type { TileModel } from "./archLayout";
 
 export interface Badge {
   text: string;
+  short: string;
   tone: PillTone;
 }
 
@@ -18,11 +19,13 @@ export interface Overlays {
 }
 
 const FRESHNESS: Readonly<Record<Freshness, Badge>> = {
-  current: { text: "doc current", tone: "success" },
-  aging: { text: "doc aging", tone: "warning" },
-  out_of_date: { text: "doc out of date", tone: "risk-high" },
-  unknown: { text: "doc freshness unknown", tone: "neutral" },
+  current: { text: "doc current", short: "doc current", tone: "success" },
+  aging: { text: "doc aging", short: "doc aging", tone: "warning" },
+  out_of_date: { text: "doc out of date", short: "doc out of date", tone: "risk-high" },
+  unknown: { text: "doc freshness unknown", short: "doc unknown", tone: "neutral" },
 };
+
+const NO_DOC: Badge = { text: "no doc", short: "no doc", tone: "neutral" };
 
 const FINDING_TITLE: Readonly<Record<ArchFindingKind, string>> = {
   layering: "Layering",
@@ -42,23 +45,56 @@ export function filesText(files: number): string {
 
 function overlayBadges(tile: TileModel, overlay: ArchOverlay | null): Badge[] {
   if (!overlay?.available) return [];
-  if (overlay.touched.includes(tile.id)) return [{ text: `changed in PR #${overlay.pr}`, tone: "risk-med" }];
-  if (overlay.importing.includes(tile.id)) return [{ text: "imports a changed part", tone: "info" }];
+  if (overlay.touched.includes(tile.id)) {
+    const text = `changed in PR #${overlay.pr}`;
+    return [{ text, short: text, tone: "risk-med" }];
+  }
+  if (overlay.importing.includes(tile.id)) return [{ text: "imports a changed part", short: "imports a change", tone: "info" }];
   return [];
 }
 
 function compareBadges(tile: TileModel, compare: ArchCompare | null): Badge[] {
   if (!compare || compare.extracting || compare.error) return [];
-  if (compare.partsAdded.includes(tile.id)) return [{ text: `new since ${compare.otherRef}`, tone: "info" }];
+  if (compare.partsAdded.includes(tile.id)) return [{ text: `new since ${compare.otherRef}`, short: "new part", tone: "info" }];
   const moved = compare.layerMoves.find((move) => move.part === tile.id);
-  return moved ? [{ text: `was ${moved.from} in ${compare.otherRef}`, tone: "warning" }] : [];
+  return moved ? [{ text: `was ${moved.from} in ${compare.otherRef}`, short: `was ${moved.from}`, tone: "warning" }] : [];
 }
 
 export function tileBadges(tile: TileModel, overlays: Overlays): Badge[] {
   if (tile.outside) return [];
   const badges = [...overlayBadges(tile, overlays.overlay), ...compareBadges(tile, overlays.compare)];
-  if (overlays.docs) badges.push(tile.freshness ? FRESHNESS[tile.freshness] : { text: "no doc", tone: "neutral" });
+  if (overlays.docs) badges.push(tile.freshness ? FRESHNESS[tile.freshness] : NO_DOC);
   return badges;
+}
+
+export interface MetaRow {
+  text: string;
+  tone: PillTone | null;
+}
+
+export interface TileMeta {
+  rows: MetaRow[];
+  title: string;
+}
+
+export function tileMeta(tile: TileModel, overlays: Overlays): TileMeta {
+  if (tile.outside) return { rows: [{ text: "outside system", tone: null }], title: "outside system" };
+  const badges = tileBadges(tile, overlays);
+  if (badges.length > 0) {
+    return { rows: badges.map((badge) => ({ text: badge.short, tone: badge.tone })), title: badges.map((badge) => badge.text).join(", ") };
+  }
+  const files = tile.files === null ? "" : filesText(tile.files);
+  return { rows: files ? [{ text: files, tone: null }] : [], title: files };
+}
+
+export function metaRowCount(overlays: Overlays): number {
+  const overlay = overlays.overlay?.available ? 1 : 0;
+  const compare = overlays.compare && !overlays.compare.extracting && !overlays.compare.error ? 1 : 0;
+  return Math.max(1, overlay + compare + (overlays.docs ? 1 : 0));
+}
+
+export function clipText(text: string, max: number): string {
+  return text.length > max ? `${text.slice(0, Math.max(1, max - 1))}…` : text;
 }
 
 export function tileTone(tile: TileModel, overlay: ArchOverlay | null): "changed" | "importing" | "plain" {

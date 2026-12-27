@@ -2,9 +2,9 @@
   import Button from "$lib/components/ui/Button.svelte";
   import ArchFindings from "./ArchFindings.svelte";
   import CompareSummary from "./CompareSummary.svelte";
-  import PartsGraph from "./PartsGraph.svelte";
+  import MapCanvas from "./MapCanvas.svelte";
   import { layoutMap } from "./archLayout";
-  import { compareNote, mapStatus, overlayNote, runtimeHint } from "./archText";
+  import { compareNote, mapStatus, metaRowCount, overlayNote, runtimeHint } from "./archText";
   import type { ArchView } from "./archView.svelte";
 
   const { view }: { view: ArchView } = $props();
@@ -13,10 +13,19 @@
   const overlay = $derived(view.overlay);
   const compare = $derived(view.compare);
   const drawn = $derived(overlay?.available && !overlay.extracting && !overlay.error ? overlay : null);
-  const layout = $derived(
-    map ? layoutMap({ parts: map.parts, edges: map.edges, findings: map.findings, addedEdges: drawn?.newEdges, addedBypasses: drawn?.newBypasses }) : null,
-  );
   const overlays = $derived({ overlay: drawn, docs: view.docs, compare });
+  const layout = $derived(
+    map
+      ? layoutMap({
+          parts: map.parts,
+          edges: map.edges,
+          findings: map.findings,
+          addedEdges: drawn?.newEdges,
+          addedBypasses: drawn?.newBypasses,
+          metaRows: metaRowCount(overlays),
+        })
+      : null,
+  );
   const shownCompare = $derived(compare && !compare.extracting && !compare.error ? compare : null);
   const notes = $derived(
     [overlayNote(overlay), view.compareOn && map?.release ? compareNote(compare, map.release, view.compareAsked) : null, view.failure].filter(
@@ -65,7 +74,7 @@
       <p class="m-0 text-[13px] text-error" data-testid="arch-error">{map.error}</p>
     {/if}
 
-    <section class="flex flex-col gap-3 rounded-lg border border-border bg-surface p-4" aria-labelledby="arch-parts">
+    <section class="flex min-h-[max(460px,calc(100%-3rem))] shrink-0 flex-col gap-3 rounded-lg border border-border bg-surface p-4" aria-labelledby="arch-parts">
       <div class="flex flex-wrap items-baseline justify-between gap-2">
         <h2 id="arch-parts" class="m-0 text-[14px] font-semibold text-fg">Parts and how they call each other</h2>
         <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Overlays">
@@ -101,10 +110,12 @@
       {#if view.canCompare}
         <div><Button onclick={() => view.compareAgain()}>Compare with {map.release}</Button></div>
       {/if}
-      {#if layout && layout.rows.length > 0}
-        <PartsGraph {layout} {overlays} />
+      {#if layout && layout.bands.length > 0}
+        <div class="min-h-[320px] flex-1 overflow-hidden rounded-md border border-border">
+          <MapCanvas {layout} {overlays} />
+        </div>
         <p class="m-0 text-[12px] text-muted">
-          {#if drawn}Orange: parts PR #{drawn.pr} changes. {/if}Red dashed: a call that skips the declared port.
+          {#if drawn}Orange: parts PR #{drawn.pr} changes. Green: calls it adds.{/if} Red dashed: a call that skips the declared port.
         </p>
       {:else if map.commit}
         <p class="m-0 text-[13px] text-muted">The map has no parts.</p>
