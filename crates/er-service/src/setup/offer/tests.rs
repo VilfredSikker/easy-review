@@ -642,3 +642,36 @@ fn a_burst_of_head_moves_runs_one_more_check_not_one_each() {
         assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 2);
     });
 }
+
+#[test]
+fn a_check_that_panics_does_not_block_the_next_recheck() {
+    let fixture = fixture();
+    er_store::root::with_process_test_storage_root(&fixture.storage, || {
+        let root = root(&fixture);
+        let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counted = Arc::clone(&calls);
+        let (setups, _moved) = setups();
+        let setups = setups.with_suggest(move || {
+            assert_ne!(
+                counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst),
+                0,
+                "the first check panics"
+            );
+            RepoSetupConfig::default()
+        });
+        setups.check(&root);
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while setups.lock().checking.contains_key(&root) {
+            assert!(
+                Instant::now() < deadline,
+                "the panicked check never released"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+
+        setups.recheck(&root);
+        let view = checked(&setups, &root);
+        assert_eq!(view.status, wire::RepoSetupStatus::NeverSetUp, "{view:#?}");
+    });
+}

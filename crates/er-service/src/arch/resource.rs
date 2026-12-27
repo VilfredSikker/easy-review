@@ -623,6 +623,7 @@ impl ArchResources {
                 };
                 entry.value = Some((Err(reason), value.clone()));
                 entry.failed_at = None;
+                entry.queued = None;
                 (version, value)
             }
             Ok(at) => {
@@ -745,12 +746,9 @@ impl ArchResources {
                 let stamp = held.bump();
                 let runs = held.runs(&key.0);
                 let entry = held.overlays.entry(key.clone()).or_default();
-                let point = Ok((at.head, at.merge_base));
-                if entry.running.as_ref() == Some(&point) {
-                    entry.value = Some((point, value));
-                    entry.failed_at = failed.then_some(runs);
-                    entry.version = stamp;
-                }
+                entry.value = Some((Ok((at.head, at.merge_base)), value));
+                entry.failed_at = failed.then_some(runs);
+                entry.version = stamp;
                 entry.running = None;
                 let queued = entry.queued.take();
                 if let Some(next) = &queued {

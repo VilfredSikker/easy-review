@@ -63,6 +63,19 @@ pub struct RepoSetups {
     suggest: Suggest,
 }
 
+struct CheckingRelease<'a> {
+    setups: &'a RepoSetups,
+    root: &'a str,
+}
+
+impl Drop for CheckingRelease<'_> {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            self.setups.lock().checking.remove(self.root);
+        }
+    }
+}
+
 #[derive(Default)]
 struct Held {
     revision: u64,
@@ -176,6 +189,7 @@ impl RepoSetups {
     }
 
     fn check_until_settled(&self, root: &str) {
+        let _released = CheckingRelease { setups: self, root };
         loop {
             let generation = self.lock().checks.get(root).copied().unwrap_or_default();
             let suggest = self.suggest_again();
