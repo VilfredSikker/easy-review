@@ -73,6 +73,9 @@ impl Watch {
     }
 
     fn stop(&mut self) {
+        if self.watching.is_some() || self.building.is_some() {
+            (self.tx, self.rx) = mpsc::channel();
+        }
         self.watching = None;
         self.building = None;
     }
@@ -198,5 +201,17 @@ mod tests {
         let message = built(&mut watch).expect("the failure is said");
         assert!(message.starts_with("Watch error: "), "{message}");
         assert!(!watch.on && !watch.watching());
+    }
+
+    #[test]
+    fn a_dropped_watcher_cannot_report_for_the_tab_that_follows_it() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let root = dir.path().to_string_lossy().to_string();
+        let mut watch = Watch::default();
+        watch.watch(&root);
+        let abandoned = watch.sender();
+        watch.watch(&format!("{root}/gone"));
+        let late = WatchEvent::FilesChanged(vec!["ledger.rs".into()]);
+        assert!(abandoned.send(late).is_err());
     }
 }

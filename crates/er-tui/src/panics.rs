@@ -1,9 +1,17 @@
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::thread::ThreadId;
 
 static SCREEN_UP: AtomicBool = AtomicBool::new(false);
-static BACKGROUND: Mutex<Vec<String>> = Mutex::new(Vec::new());
+static BACKGROUND: Mutex<Background> = Mutex::new(Background {
+    panics: Vec::new(),
+    said: 0,
+});
+
+struct Background {
+    panics: Vec<String>,
+    said: usize,
+}
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Verdict {
@@ -42,13 +50,34 @@ pub fn is_screen_up() -> bool {
     SCREEN_UP.load(Ordering::SeqCst)
 }
 
-pub fn record(text: String) {
-    BACKGROUND
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .push(text);
+fn background() -> MutexGuard<'static, Background> {
+    BACKGROUND.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-pub fn take() -> Vec<String> {
-    std::mem::take(&mut *BACKGROUND.lock().unwrap_or_else(PoisonError::into_inner))
+pub fn record(text: String) {
+    background().panics.push(text);
+}
+
+pub fn unsaid() -> Vec<String> {
+    let mut background = background();
+    let unsaid = background
+        .panics
+        .get(background.said..)
+        .unwrap_or_default()
+        .to_vec();
+    background.said = background.panics.len();
+    unsaid
+}
+
+#[cfg(test)]
+pub fn recorded() -> Vec<String> {
+    background().panics.clone()
+}
+
+pub fn print_recorded() {
+    let mut background = background();
+    background.said = 0;
+    for panic in std::mem::take(&mut background.panics) {
+        eprintln!("{panic}");
+    }
 }

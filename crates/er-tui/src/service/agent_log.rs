@@ -17,7 +17,7 @@ type Stamp = (String, Vec<(String, String, Option<u64>)>);
 #[derive(Default)]
 pub struct JobsCache {
     stamp: Option<Stamp>,
-    settled: bool,
+    read_again_for_lagging_line: bool,
     jobs: Jobs,
 }
 
@@ -26,10 +26,10 @@ impl JobsCache {
         if shows_log {
             let stamp = stamp(tasks, er_dir);
             let same = self.stamp.as_ref() == Some(&stamp);
-            if !(same && self.settled) {
+            if !same || self.read_again_for_lagging_line {
                 self.jobs.log = tasks.bucket_log(er_dir).into_iter().map(entry).collect();
                 self.stamp = Some(stamp);
-                self.settled = same;
+                self.read_again_for_lagging_line = !same;
             }
         } else {
             self.stamp = None;
@@ -96,5 +96,110 @@ fn entry(entry: AgentLogEntry) -> view::AgentLogEntry {
             AgentLogSource::Status => view::AgentLogSource::Status,
         },
         text: entry.text,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::mpsc::{self, Sender};
+    use std::sync::Arc;
+    use std::time::{Duration, Instant};
+
+    use er_service::front_end::config::ErConfig;
+    use er_service::test_support::er_agent::agent_run::AgentRunHandle;
+    use er_service::test_support::er_core::task_target::BackgroundTaskTarget;
+    use er_service::TaskHooks;
+
+    use super::*;
+
+    const BUCKET: &str = "northwind-ledger";
+
+    fn held(tasks: &TaskHost) -> Sender<AgentLogEntry> {
+        let config = Arc::new(ErConfig::default());
+        let hooks = TaskHooks {
+            ports: er_service::front_end::Ports::cli(),
+            config: Arc::new(move || Arc::clone(&config)),
+            notify: Arc::new(|_, _| {}),
+            finished: Arc::new(|_| {}),
+        };
+        let target = BackgroundTaskTarget {
+            repo_root: "/src/ledger".into(),
+            er_dir: BUCKET.into(),
+            branch_label: "main".into(),
+            base_branch: "main".into(),
+            scope: "branch".into(),
+            pr_number: None,
+            remote_repo: None,
+            managed_local: false,
+        };
+        let mut lines = None;
+        er_service::test_support::hold_agent(tasks, &hooks, target, "notes", |sender| {
+            lines = Some(sender);
+            let (done, result) = mpsc::channel();
+            std::mem::forget(done);
+            Ok(er_service::front_end::agent_prompt::AgentPromptRun {
+                run: AgentRunHandle::new(),
+                result,
+                cost_usd_est: None,
+            })
+        })
+        .expect("the task is held");
+        lines.expect("the launcher got the sender")
+    }
+
+    fn say(tasks: &TaskHost, lines: &Sender<AgentLogEntry>, text: &str) {
+        lines
+            .send(AgentLogEntry {
+                timestamp: Instant::now(),
+                command_name: Arc::from("notes"),
+                source: AgentLogSource::Stdout,
+                text: text.into(),
+            })
+            .expect("the task takes lines");
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !tasks
+            .bucket_log(BUCKET)
+            .iter()
+            .any(|line| line.text == text)
+        {
+            assert!(Instant::now() < deadline, "the line never landed");
+            std::thread::yield_now();
+        }
+    }
+
+    fn shown(cache: &mut JobsCache, tasks: &TaskHost, shows_log: bool) -> Vec<String> {
+        let jobs = cache.read(tasks, BUCKET, shows_log);
+        jobs.log.iter().map(|line| line.text.clone()).collect()
+    }
+
+    #[test]
+    fn the_log_is_read_again_once_after_the_stamp_moves_and_then_reused() {
+        let storage = tempfile::tempdir().expect("a temp dir");
+        er_service::test_support::er_store::root::with_process_test_storage_root(
+            storage.path(),
+            || {
+                let tasks = TaskHost::default();
+                let lines = held(&tasks);
+                let mut cache = JobsCache::default();
+
+                say(&tasks, &lines, "one");
+                assert_eq!(shown(&mut cache, &tasks, true), ["one"]);
+                say(&tasks, &lines, "two");
+                assert_eq!(shown(&mut cache, &tasks, true), ["one", "two"]);
+
+                tasks.drop_bucket_log(BUCKET);
+                assert!(shown(&mut cache, &tasks, true).is_empty(), "read once more");
+
+                say(&tasks, &lines, "three");
+                assert_eq!(shown(&mut cache, &tasks, true), ["three"]);
+                assert_eq!(shown(&mut cache, &tasks, true), ["three"]);
+                tasks.drop_bucket_log(BUCKET);
+                assert_eq!(shown(&mut cache, &tasks, true), ["three"], "reused");
+
+                assert!(shown(&mut cache, &tasks, false).is_empty());
+                assert!(cache.jobs.log.is_empty() && cache.stamp.is_none());
+                assert!(shown(&mut cache, &tasks, true).is_empty(), "read afresh");
+            },
+        );
     }
 }

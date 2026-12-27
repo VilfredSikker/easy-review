@@ -548,3 +548,20 @@ fn a_write_whose_reply_is_lost_is_refused() {
         }
     });
 }
+
+#[test]
+fn a_background_panic_is_said_once_and_kept_for_the_exit() {
+    let repo = fixture(1);
+    let storage = storage();
+    er_store::root::with_process_test_storage_root(storage.path(), || {
+        let mut shell = shell(&args(vec![path_of(&repo)]), storage.path());
+        settle(&mut shell, loaded);
+        crate::panics::record("panicked at worker.rs:1:1:\nthe index is gone".into());
+        shell.told.clear();
+        shell.tick(Instant::now());
+        shell.tick(Instant::now());
+        let said = "A background task failed: panicked at worker.rs:1:1: the index is gone";
+        assert_eq!(shell.told, [said]);
+        assert_eq!(crate::panics::recorded().len(), 1);
+    });
+}

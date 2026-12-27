@@ -91,9 +91,7 @@ pub fn run(args: &Args, updates: Receiver<String>) -> anyhow::Result<()> {
     execute!(terminal.backend_mut(), LeaveAlternateScreen)?;
     terminal.show_cursor()?;
     drop(screen);
-    for panic in &shell.panics {
-        eprintln!("{panic}");
-    }
+    crate::panics::print_recorded();
     if let Err(err) = result {
         eprintln!("Error: {err:?}");
     }
@@ -170,7 +168,6 @@ pub struct Shell {
     setup_asked: HashSet<String>,
     setup_seen: (String, u64),
     pub should_quit: bool,
-    panics: Vec<String>,
     #[cfg(test)]
     pub refuse_reloads: Option<String>,
     #[cfg(test)]
@@ -252,7 +249,6 @@ impl Shell {
             setup_asked: HashSet::new(),
             setup_seen: (String::new(), 0),
             should_quit: false,
-            panics: Vec::new(),
             #[cfg(test)]
             refuse_reloads: None,
             #[cfg(test)]
@@ -652,10 +648,9 @@ impl Shell {
     }
 
     fn drain_panics(&mut self) {
-        for panic in crate::panics::take() {
-            let first = panic.lines().collect::<Vec<_>>().join(" ");
-            self.refuse(format!("A background task failed: {first}"));
-            self.panics.push(panic);
+        for panic in crate::panics::unsaid() {
+            let line = panic.lines().collect::<Vec<_>>().join(" ");
+            self.refuse(format!("A background task failed: {line}"));
         }
     }
 
@@ -2769,25 +2764,31 @@ impl Shell {
     fn sync_watched(&mut self, now: Instant) {
         while let Some(landed) = self.watched.try_landed() {
             self.redraw = true;
-            let key = match &landed {
-                Landed::Scanned { key, .. } | Landed::File { key, .. } => *key,
+            let (key, save) = match landed {
                 Landed::Stopped => {
                     self.refuse("Watched files stopped updating; restart er".into());
                     continue;
                 }
-            };
-            let Some(state) = self.view.tab_mut_if_open(key) else {
-                continue;
-            };
-            let save = match landed {
                 Landed::Scanned {
-                    files, not_ignored, ..
+                    key,
+                    files,
+                    not_ignored,
+                    ..
                 } => {
+                    let Some(state) = self.view.tab_mut_if_open(key) else {
+                        continue;
+                    };
                     state.watched.scanned(files, not_ignored);
-                    None
+                    (key, None)
                 }
-                Landed::File { path, read, .. } => state.watched.read(path, read),
-                Landed::Stopped => None,
+                Landed::File {
+                    key, path, read, ..
+                } => {
+                    let Some(state) = self.view.tab_mut_if_open(key) else {
+                        continue;
+                    };
+                    (key, state.watched.read(path, read))
+                }
             };
             let workspace = self.workspace_of(key);
             if let (Some(path), Some(workspace)) = (save, workspace) {

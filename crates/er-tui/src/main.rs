@@ -94,6 +94,7 @@ fn install_panic_hook() {
             panics::Verdict::LeaveScreen => {
                 leave_the_screen();
                 default_hook(info);
+                panics::print_recorded();
             }
             panics::Verdict::Record => panics::record(info.to_string()),
             panics::Verdict::Print => default_hook(info),
