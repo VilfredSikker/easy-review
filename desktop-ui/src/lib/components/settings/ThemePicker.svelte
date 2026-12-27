@@ -3,8 +3,6 @@
   import { optionLabel } from "./settingsModel";
 
   interface Props {
-    /** The engine's theme names; a name themes.ts does not define still gets a
-     *  card, drawn in the current theme's own colors. */
     options: string[];
     value: string;
     onchange: (value: string) => void;
@@ -12,8 +10,6 @@
 
   const { options, value, onchange }: Props = $props();
 
-  // Swatch colors come from the same token set the theme applies (ADR 0030),
-  // so a card always previews what picking it will paint.
   const swatches = $derived(
     options.map((name) => {
       const theme = APP_THEMES.find((t) => t.name === name);

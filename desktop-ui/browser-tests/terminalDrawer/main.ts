@@ -8,6 +8,7 @@ const checkouts = new Map<string, string | null>();
 let spawnGate: Promise<void> | null = null;
 let openSpawnGate = () => {};
 const calls: { cmd: string; args: Args }[] = [];
+let failingSpawns = 0;
 const row = (key: number, repo_root: string) => ({
   key, kind: "branch", label: "t", repo_root, branch: "b", pr_number: null, remote: null, live_branch: null, change_token: "x",
 });
@@ -22,6 +23,10 @@ const emit = (event: string, payload: unknown) => {
 function shellCall(cmd: string, args: Args) {
   const id = args.sessionId as string;
   if (cmd === "terminal_spawn") {
+    if (failingSpawns > 0) {
+      failingSpawns -= 1;
+      throw Object.assign(new Error("no shell here"), { kind: "internal" });
+    }
     const root = tabs.tabs.find((tab) => `tab-${tab.key}` === id)?.repo_root ?? "";
     const checkout = checkouts.get(id) ?? null;
     const held = shells.get(id) ?? { cwd: (args.cwd as string | undefined) ?? checkout ?? root, typed: "" };
@@ -99,6 +104,9 @@ Object.assign(window, {
   checkOut: (session_id: string, folder: string | null) => checkouts.set(session_id, folder),
   showBranch(name: string) {
     shownBranch = name;
+  },
+  failSpawn() {
+    failingSpawns += 1;
   },
   holdSpawn() {
     spawnGate = new Promise((resolve) => (openSpawnGate = resolve));

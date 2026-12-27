@@ -1,8 +1,3 @@
-//! The copy, export and editor actions (P75.1): each reads the tab as it
-//! stands at the press and builds its text with the engine's builders, and
-//! the clipboard and the editor go through the launcher, which records
-//! them here.
-
 use er_service::test_support::{er_core, er_github, er_store};
 use std::path::Path;
 use std::sync::Arc;
@@ -79,9 +74,6 @@ fn select(shell: &mut Shell, label: &str) {
     panic!("no row {label}");
 }
 
-/// No TUI module names the banned copy, export or editor calls, only the
-/// launcher names the OS handoffs, and only the copy module reads a sidecar
-/// as stored text.
 #[test]
 fn copies_reach_no_app_copy_and_launch_only_through_the_seam() {
     let banned = [
@@ -187,7 +179,6 @@ fn the_export_picker_toggles_and_renders_like_the_app() {
 fn a_copy_after_a_move_reads_the_new_file() {
     let _golden = super::parity::guard();
     let repo = fixture(2);
-    // The second file's first hunk reads apart from the first file's.
     let second = repo.path().join("src/f001.rs");
     let text = std::fs::read_to_string(&second).unwrap_or_else(|e| panic!("{e}"));
     let text = text.replace("changed_3", "second_3");
@@ -257,8 +248,6 @@ fn copies_match_the_app_after_the_same_keys() {
     });
 }
 
-/// The config hub's two sidecar rows copy the stored bytes of the files,
-/// and say so when a file is missing.
 #[test]
 fn the_sidecar_rows_copy_the_stored_bytes() {
     let repo = fixture(1);
@@ -268,7 +257,6 @@ fn the_sidecar_rows_copy_the_stored_bytes() {
         settle(&mut shell, loaded);
         let dir = er_dir(&shell);
         let row = |shell: &mut Shell, label: &str| {
-            // The two rows are on the Terminal tab.
             for code in [KeyCode::Char(','), KeyCode::Char('2')] {
                 shell.handle_key(key(code));
             }
@@ -278,7 +266,6 @@ fn the_sidecar_rows_copy_the_stored_bytes() {
         row(&mut shell, "Copy questions.json");
         assert_eq!(notice(&shell), "No questions.json found");
 
-        // Spaced as no serializer writes it, so only the file's own bytes match.
         let hash = shell
             .active_content()
             .map(|content| content.context.branch_diff_hash.clone())
@@ -306,8 +293,6 @@ fn the_sidecar_rows_copy_the_stored_bytes() {
 #[test]
 fn the_editor_opens_at_the_hunk_and_a_failure_shows() {
     let repo = fixture(2);
-    // A line added on top, so the second hunk starts a line later in the
-    // new file than in the old.
     let first = repo.path().join("src/f000.rs");
     let text = std::fs::read_to_string(&first).unwrap_or_else(|e| panic!("{e}"));
     std::fs::write(&first, format!("// added\n{text}")).unwrap_or_else(|e| panic!("{e}"));
@@ -333,7 +318,6 @@ fn the_editor_opens_at_the_hunk_and_a_failure_shows() {
         };
         assert_eq!(shell.recorder.taken(), std::slice::from_ref(&opened));
 
-        // A draft's write in flight leaves the editor to open.
         let sent = |shell: &mut Shell, sent: Option<String>| {
             if let Some(state) = shell.view_mut().tab_mut_if_open(content.key) {
                 state.sent = sent;
@@ -430,8 +414,6 @@ fn seed_second(dir: &str, hash: &str) {
     );
 }
 
-/// A finding jump to another file drops the selection, so Shift+Down there
-/// starts a new one.
 #[test]
 fn a_jump_to_another_file_drops_the_selection() {
     let _golden = super::parity::guard();
@@ -485,7 +467,6 @@ fn history_copies_and_edits_the_commit_file() {
         copy_context(&mut shell);
         assert_copied(&shell, "history context");
 
-        // A watched file selected: no diff file, in History as elsewhere.
         let tab = shell.active_content().map(|c| c.key);
         if let Some(state) = tab.and_then(|tab| shell.view_mut().tab_mut_if_open(tab)) {
             state.watched.selected = Some(0);
@@ -499,8 +480,6 @@ fn history_copies_and_edits_the_commit_file() {
     });
 }
 
-/// A refresh that moves the selected file's index keeps its selection: the
-/// anchor belongs to the file, not to its place.
 #[test]
 fn a_refresh_that_moves_the_file_keeps_its_selection() {
     let _golden = super::parity::guard();
@@ -517,7 +496,6 @@ fn a_refresh_that_moves_the_file_keeps_its_selection() {
         for event in keys {
             step(&mut shell, &mut hl, event);
         }
-        // A file that sorts first moves src/f001.rs from index 1 to 2.
         {
             let repo = &flag_repo;
             std::fs::write(repo.path().join("src/a.rs"), "fn a() {}\n")
@@ -559,8 +537,6 @@ fn seed_both_files(dir: &str, hash: &str) {
     );
 }
 
-/// A finding jump to another file and back leaves no selection: each jump
-/// that changes file clears it.
 #[test]
 fn a_jump_away_and_back_leaves_no_selection() {
     let _golden = super::parity::guard();
@@ -593,10 +569,6 @@ fn a_jump_away_and_back_leaves_no_selection() {
     });
 }
 
-/// A refresh that takes the anchored file out of the diff leaves the
-/// selection on another file; Shift+Down there starts a new selection,
-/// where a kept anchor from the gone file would select
-/// nothing.
 #[test]
 fn a_refresh_that_removes_the_anchored_file_starts_a_new_selection() {
     let _golden = super::parity::guard();
@@ -613,7 +585,6 @@ fn a_refresh_that_removes_the_anchored_file_starts_a_new_selection() {
         for event in keys {
             step(&mut shell, &mut hl, event);
         }
-        // src/f001.rs back to main's text: it leaves the diff.
         {
             let repo = &flag_repo;
             git(

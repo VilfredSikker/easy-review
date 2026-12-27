@@ -1,6 +1,3 @@
-//! The TUI's start: the command line's targets become registry tabs, each
-//! loaded on its workspace's actor.
-
 use anyhow::Context;
 use er_service::front_end::github;
 use er_service::front_end::tabs_record::{TabDescriptor, TabKind};
@@ -26,7 +23,6 @@ pub struct StartTab {
 pub struct Start {
     pub tabs: Vec<StartTab>,
     pub notices: Vec<String>,
-    /// `--filter`, which the first tab applies before its session restores.
     pub filter: Option<String>,
 }
 
@@ -74,8 +70,6 @@ pub fn plan(args: &Args, ports: &er_service::front_end::Ports) -> anyhow::Result
     if let (Some(number), Some(first)) = (args.pr, start.tabs.first_mut()) {
         ports.github.ensure_installed()?;
         let root = first.tab.repo_root.clone();
-        // The repo names the PR, so an open of the same PR from the Open hub
-        // finds this tab (`same_pr`) instead of listing a second one.
         let repo = ports.github.get_repo_info(git, &root).ok();
         *first = local_pr(root, number, repo);
     }
@@ -90,21 +84,48 @@ pub fn resume_hint(tabs: &[TabDescriptor]) -> Option<String> {
     if tabs.len() <= 1 && !tabs.iter().any(remote) {
         return None;
     }
-    let args: Vec<String> = tabs
-        .iter()
-        .map(|tab| match (&tab.pr_owner, &tab.pr_repo, tab.pr_number) {
+    let mut urls = Vec::new();
+    let mut targets: Vec<(Option<&str>, Vec<String>)> = Vec::new();
+    let mut prs = Vec::new();
+    for tab in tabs {
+        let root = shell_arg(&tab.repo_root);
+        match (&tab.pr_owner, &tab.pr_repo, tab.pr_number) {
             (Some(owner), Some(repo), Some(number)) if remote(tab) => {
-                format!("https://github.com/{owner}/{repo}/pull/{number}")
+                let url = format!("https://github.com/{owner}/{repo}/pull/{number}");
+                urls.push(shell_arg(&url));
             }
-            _ => tab.repo_root.clone(),
+            (_, _, Some(number)) if tab.kind == TabKind::LocalPr => {
+                prs.push(format!("er --pr {number} {root}"));
+            }
+            _ => {
+                let target = tab.base_ref.as_deref();
+                match targets.iter_mut().find(|(at, _)| *at == target) {
+                    Some((_, roots)) => roots.push(root),
+                    None => targets.push((target, vec![root])),
+                }
+            }
+        }
+    }
+    let mut lines: Vec<String> = targets
+        .into_iter()
+        .map(|(target, roots)| {
+            let flag = target.map(|base| format!(" --target {}", shell_arg(base)));
+            format!("er{} {}", flag.unwrap_or_default(), roots.join(" "))
         })
         .collect();
-    let prefix = if tabs.iter().all(remote) {
-        "er --remote"
-    } else {
-        "er"
-    };
-    Some(format!("{prefix} {}", args.join(" ")))
+    lines.extend(prs);
+    if !urls.is_empty() {
+        lines.push(format!("er --remote {}", urls.join(" ")));
+    }
+    Some(lines.join("\n"))
+}
+
+fn shell_arg(arg: &str) -> String {
+    let plain = |c: char| c.is_alphanumeric() || "/._-:@+=,".contains(c);
+    if !arg.is_empty() && arg.chars().all(plain) {
+        return arg.to_string();
+    }
+    format!("'{}'", arg.replace('\'', r"'\''"))
 }
 
 fn descriptor(kind: TabKind, repo_root: String) -> TabDescriptor {
@@ -277,5 +298,35 @@ pub fn load(host: &ServiceHost, key: TabKey, start_tab: &StartTab) -> Pending {
         replies,
         after,
         retry: None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_resume_hint_quotes_paths_and_gives_each_kind_its_own_line() {
+        let mut targeted = working("/src/northwind ledger".into()).tab;
+        targeted.base_ref = Some("release/v2".into());
+        let plain = working("/src/o'brien".into()).tab;
+        let local = local_pr("/src/ledger".into(), 7, None).tab;
+        let remote = remote_pr(github::PrRef {
+            owner: "northwind".into(),
+            repo: "ledger".into(),
+            number: 5,
+        })
+        .tab;
+        let hint = resume_hint(&[targeted, plain, local, remote]).expect("four tabs");
+        assert_eq!(
+            hint,
+            [
+                "er --target release/v2 '/src/northwind ledger'",
+                r"er '/src/o'\''brien'",
+                "er --pr 7 /src/ledger",
+                "er --remote https://github.com/northwind/ledger/pull/5",
+            ]
+            .join("\n")
+        );
     }
 }

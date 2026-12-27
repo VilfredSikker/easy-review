@@ -1,6 +1,3 @@
-//! The context-line keys and the automatic pick (P71.3). The counts come
-//! from `er_core::diff`; the service fetches the file.
-
 use er_service::front_end::git::{self, DiffFile, DEFAULT_CONTEXT_LINES};
 use er_service::front_end::tab_identity::DiffMode;
 use er_service::front_end::TabKey;
@@ -23,8 +20,6 @@ pub fn widen(key: TabKey, state: &mut TabViewState, path: &str, lines: usize) ->
     send(key, state, path, lines)
 }
 
-/// `+` or `-` on the selected file, with its guards: the command to
-/// send, none, or why there is none.
 pub fn step(
     key: TabKey,
     state: &mut TabViewState,
@@ -39,7 +34,6 @@ pub fn step(
         return Ok(None);
     };
     if file.compacted {
-        // `+` on a compacted file expands it, as Enter does.
         let paths = vec![file.path.clone()];
         return Ok(expand.then_some(Command::ParseFiles { key, paths, expand }));
     }
@@ -55,7 +49,6 @@ pub fn step(
     Ok(to.map(|lines| send(key, state, &file.path, lines)))
 }
 
-/// The automatic pick for the file a move selected. A stub has no hunks to measure yet.
 pub fn auto(
     key: TabKey,
     state: &mut TabViewState,

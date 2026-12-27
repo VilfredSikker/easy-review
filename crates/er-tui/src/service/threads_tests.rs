@@ -1,9 +1,3 @@
-//! The threads (P67.1): the composer's question and note creates go
-//! to the actor of the tab they were written on, keep their text until the
-//! reply, and carry a painted id; the threads, layers, the Gate, J and K and
-//! the panels draw from the published AI state, as their parity goldens
-//! hold.
-
 use er_service::test_support::{er_core, er_github, er_store};
 use std::path::Path;
 use std::sync::Arc;
@@ -192,8 +186,6 @@ fn gated_shell(repo: &tempfile::TempDir, gate: &Arc<Gate>, config_dir: &Path) ->
     shell
 }
 
-/// Enter pressed again while the create is held sends nothing more: the
-/// service appends every create it is sent, so one draft makes one row.
 #[test]
 fn enter_while_a_create_is_in_flight_writes_one_row() {
     let repo = fixture(1);
@@ -257,8 +249,6 @@ pub(super) fn step(shell: &mut Shell, hl: &mut Highlighter, event: KeyEvent) {
     assert_frame(&format!("{event:?}"), &frame);
 }
 
-/// Waits for the start of a wall-clock second, so two writes a step apart
-/// draw the same seconds in their time stamps.
 pub(super) fn early_in_a_second() {
     let millis = || {
         std::time::SystemTime::now()
@@ -383,8 +373,6 @@ pub(super) fn seed_notes(shell: &mut Shell, graded: bool, note: &str) {
             .active_content()
             .is_some_and(|now| now.ai.revision > before.ai.revision)
     };
-    // A step's tick may have run the clock ahead, so the reload tick runs
-    // on a clock that keeps moving past it.
     let deadline = Instant::now() + Duration::from_secs(10);
     let mut ahead = 3600;
     while !moved(shell) && Instant::now() < deadline {
@@ -455,7 +443,6 @@ fn the_gate_follows_the_review_like_the_app() {
         for _ in 0..2 {
             step(&mut shell, &mut hl, key(KeyCode::Char('T')));
         }
-        // A Gate set by hand holds through the next AI revision.
         seed_notes(&mut shell, true, "A later note");
         let informational = er_core::review::Confidence::Informational;
         let tab = active_key(&shell);
@@ -489,8 +476,6 @@ fn a_hint_on_a_stub_scrolls_once_it_parses() {
     });
 }
 
-/// No layer, Gate or panel key reaches the service, and no TUI module
-/// orders threads itself: the order is the AI state's.
 #[test]
 fn layers_stay_in_the_view_and_threads_keep_the_engine_order() {
     let sources = service_sources();
@@ -504,7 +489,7 @@ fn layers_stay_in_the_view_and_threads_keep_the_engine_order() {
     let arms = shell_rs
         .split("A::TogglePanel |")
         .nth(1)
-        .and_then(|rest| rest.split("// `filter::normal` took these above.").next())
+        .and_then(|rest| rest.split("A::StartSearch").next())
         .unwrap_or_else(|| panic!("the layer arms moved"));
     assert!(arms.contains("layers::cycle_gate"), "the layer arms moved");
     for (name, text) in [

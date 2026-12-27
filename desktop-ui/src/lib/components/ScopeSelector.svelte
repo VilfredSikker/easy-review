@@ -14,8 +14,6 @@
     total_count: number;
     reviewed_count: number;
     commits?: CommitSummary[];
-    /** False once the rail mounts ScopeSegment at its top, as the design
-     *  places it; until then it sits above the commits. */
     showScopeSegment?: boolean;
     commitList?: CommitList;
   }
@@ -35,8 +33,6 @@
   const selectedSha = $derived(snapshot?.selected_commit_sha ?? null);
 
   const allActive = $derived((mode === "branch" || mode === "pr") && selectedSha == null);
-  // Only while "All changes" is on screen are snapshot.files that view's files;
-  // in a commit or a working-tree scope the sum would describe something else.
   const allStat = $derived.by(() => {
     if (!allActive) return null;
     let additions = 0;
@@ -56,8 +52,6 @@
   );
 
   function returnToAllChanges() {
-    // exit_history knows the view History was entered from, so it is right
-    // even when the remembered source here is not.
     if (mode === "history") void app.cmd("exit_history");
     else if (view.isPr) void app.cmd("set_mode", { mode: "pr_diff" });
     else void app.cmd("set_mode", { mode: "branch" });

@@ -30,8 +30,6 @@
     return group.rows.filter((r) => matchesQuery(query(), r.label, r.description));
   }
 
-  // The engine has no batch key, so All/None is one patch per switch that has
-  // to change, sent in order so each write sees the one before it.
   async function setGroup(group: InboxGroup) {
     busyGroup = group.title;
     try {

@@ -1,10 +1,6 @@
 <script lang="ts">
   import { sessionResource } from "$lib/stores/sessionResource.svelte";
 
-  /**
-   * Persistent while `config.toml` cannot be loaded. Settings re-reads and
-   * adopts the file on open, so reopening the page is the reload path.
-   */
   const message = $derived(sessionResource.configLoadError);
 </script>
 

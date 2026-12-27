@@ -14,12 +14,9 @@ use crate::screen::watched::{SnapshotDiff, WatchedContent, LARGE_FILE_BYTES};
 use crate::screen::{Screen, TabView};
 use er_service::front_end::ai::AiState;
 use er_service::front_end::ai::{CommentRef, CommentType, Finding, Place, RiskLevel};
-use er_service::front_end::config::ErConfig;
 use er_service::front_end::git::{DiffFile, DiffHunk, DiffLine, LineType};
 use er_service::front_end::tab_identity::DiffMode;
 
-/// Expand tab characters to spaces based on configured tab width.
-/// Uses column-aware expansion (tabs align to tab stops, not fixed width).
 fn expand_tabs(line: &str, tab_width: u8) -> String {
     if !line.contains('\t') {
         return line.to_string();
@@ -62,14 +59,10 @@ fn needs_viewport(file: &DiffFile, wrap_lines: bool) -> bool {
 
 const LARGE_FILE_WARNING_LINES: usize = 2000;
 
-/// Blank unified gutter matching `format!("{} {} \u{2502}", "    ", "    ")`
 const BLANK_UNIFIED_GUTTER: &str = "          \u{2502}";
 
-/// Blank split gutter matching `format!("{} \u{2502}", "    ")`
 const BLANK_SPLIT_GUTTER: &str = "     \u{2502}";
 
-/// A paired row in split diff view. Both panes advance `logical_line` by the same
-/// `row_height` so they stay vertically aligned regardless of wrap asymmetry.
 struct TuiSplitRow<'a> {
     left: Option<SplitCell<'a>>,
     right: Option<SplitCell<'a>>,
@@ -80,8 +73,6 @@ struct SplitCell<'a> {
     line: &'a er_service::front_end::git::DiffLine,
 }
 
-/// Build aligned split rows from a hunk, pairing consecutive del/add runs by index.
-/// Mirrors `splitRows()` in `desktop-ui/src/lib/splitRows.ts`.
 fn build_split_rows(hunk: &er_service::front_end::git::DiffHunk) -> Vec<TuiSplitRow<'_>> {
     let mut rows = Vec::new();
     let mut i = 0;
@@ -139,14 +130,6 @@ const fn comment_layer_visible(tab: &TabView, comment: &CommentRef<'_>) -> bool 
     visible && !(tab.layers.hide_resolved && comment.is_resolved())
 }
 
-/// Resolve comments for a hunk using line-range fallback (matches desktop).
-///
-/// Uses the @@ header span (`hunk.new_count` / `hunk.old_count`), not the
-/// visible Context+Add count. j/k auto-expand refetches tiny files with
-/// full-file context; `fold_context_lines` then hides the long runs, so the
-/// visible count is much smaller than the header span. A GitHub comment on an
-/// add after the fold (still at its real `new_num`) would miss the hunk until
-/// the next refresh if we matched on visible lines.
 fn comments_for_hunk_resolved<'a>(
     ai: &'a AiState,
     path: &str,
@@ -194,9 +177,6 @@ fn count_hunk_line() {
     HUNK_LINES_READ.with(|read| read.set(read.get() + 1));
 }
 
-/// Matches desktop `findingRendersInline` / `skipDelDuplicate`: when a line was
-/// modified (delete + add at the same new-side number), render the comment once
-/// on the add/context row, not again on the delete row.
 fn should_render_inline_line_comment(
     diff_line: &DiffLine,
     hunk: &DiffHunk,
@@ -218,15 +198,6 @@ fn should_render_inline_line_comment(
     diff_line.old_num == Some(line_num)
 }
 
-/// Line-anchored findings to render inline for a given diff mode.
-///
-/// `Branch` matches by `hunk_index` (the review was generated against this exact
-/// branch diff, so hunk indices align). Every other diff that a review can be
-/// viewed against — a working-tree diff (`Unstaged`/`Staged`) or a PR head-vs-base
-/// diff (`PrDiff`, incl. remote `gh pr diff`) — may not share the review's hunk
-/// indexing, so those match by line only. This mirrors the desktop's
-/// `findingMatchesHunk` rule (`mode !== "branch"` → line-only). Routing all four
-/// render sites through this one dispatch keeps them from drifting apart.
 fn line_findings_for_mode<'a>(
     ai: &'a er_service::front_end::ai::AiState,
     mode: DiffMode,
@@ -244,9 +215,6 @@ fn line_findings_for_mode<'a>(
     }
 }
 
-/// Hunk-level findings (no line anchor) to render after a hunk, for a given diff
-/// mode. Same `Branch`-exact vs everything-else-by-range dispatch as
-/// [`line_findings_for_mode`].
 fn hunk_findings_for_mode<'a>(
     ai: &'a er_service::front_end::ai::AiState,
     mode: DiffMode,
@@ -271,8 +239,6 @@ fn hunk_findings_for_mode<'a>(
     }
 }
 
-/// Number of terminal rows this cell will occupy given wrapping settings.
-/// Uses the same pipeline as rendering: `expand_tabs` then `word_wrap`.
 fn cell_wrap_height(
     cell: Option<&SplitCell<'_>>,
     wrap: bool,
@@ -295,9 +261,6 @@ fn cell_wrap_height(
     }
 }
 
-/// Pad `lines` with empty BG-styled rows so the Paragraph fills the entire visible area.
-/// Without this, Ratatui's double-buffer reuses the previous frame's cell content for rows
-/// below the Paragraph's last text line, causing stale content to bleed through.
 fn pad_lines_to_fill(lines: &mut Vec<Line<'_>>, scroll_y: u16, visible_height: u16) {
     let needed = scroll_y as usize + visible_height as usize;
     while lines.len() < needed {
@@ -305,8 +268,6 @@ fn pad_lines_to_fill(lines: &mut Vec<Line<'_>>, scroll_y: u16, visible_height: u
     }
 }
 
-/// Logical rows a pane builds: the whole file when it is small, otherwise a
-/// buffer around the viewport (`VIRTUALIZE_THRESHOLD`).
 #[derive(Clone, Copy)]
 struct RenderWindow {
     start: usize,
@@ -328,10 +289,6 @@ struct BlockEmitter<'t> {
 }
 
 impl BlockEmitter<'_> {
-    /// Render one block and advance `logical_line` by its height. The rows are kept
-    /// only when the block's first row is inside the window. The split Old pane
-    /// emits blank rows of the same height instead, so both panes stay aligned.
-    /// `render` is told whether focus highlighting applies (never on Old).
     fn push<'a>(
         &self,
         lines: &mut Vec<Line<'a>>,
@@ -590,7 +547,6 @@ pub fn render(f: &mut Frame, area: Rect, screen: &Screen, hl: &mut Highlighter) 
         }
     }
 
-    // Unified gutter: "{old_num} {new_num} │" = 4+1+4+1+1=11 chars, plus prefix char = 12 total
     let unified_gutter_width: u16 = 12;
     let unified_wrap_width = (area
         .width
@@ -698,9 +654,6 @@ pub fn render(f: &mut Frame, area: Rect, screen: &Screen, hl: &mut Highlighter) 
             };
 
             if wrap_lines && !diff_line.content.is_empty() {
-                // Wrap the content and emit multiple logical lines.
-                // Segments are owned Strings; highlight them and convert to Span<'static>
-                // so they can safely outlive the local `segments` Vec.
                 let content =
                     expand_tabs(&diff_line.content, screen.chrome.config.display.tab_width);
                 let segments = word_wrap(&content, unified_wrap_width.max(1));
@@ -721,7 +674,6 @@ pub fn render(f: &mut Frame, area: Rect, screen: &Screen, hl: &mut Highlighter) 
                             Span::styled(" ", base_style),
                         ]
                     };
-                    // highlight_line borrows `segment`, so we eagerly clone span text to 'static
                     let highlighted: Vec<Span<'static>> = hl
                         .highlight_line(segment, &file.path, held_first_line(file), base_style)
                         .into_iter()
@@ -835,8 +787,6 @@ pub fn render(f: &mut Frame, area: Rect, screen: &Screen, hl: &mut Highlighter) 
         .style(ratatui::style::Style::default().bg(styles::BG()))
         .padding(Padding::new(0, 1, 0, 0));
 
-    // Apply scroll: for virtualized rendering, adjust scroll to offset into the rendered window.
-    // When wrap_lines is enabled, disable horizontal scroll (lines fit within the viewport).
     let effective_h_scroll = if wrap_lines { 0 } else { tab.h_scroll };
     let visible_scroll = if use_viewport {
         let scroll_into_rendered = scroll.saturating_sub(render_start) as u16;
@@ -845,9 +795,6 @@ pub fn render(f: &mut Frame, area: Rect, screen: &Screen, hl: &mut Highlighter) 
         (tab.diff_scroll, effective_h_scroll)
     };
 
-    // Pre-slice to visible rows instead of relying on Paragraph::scroll() for vertical
-    // dimension. This guarantees every row has explicit Line content — no empty rows left
-    // for Block/Clear to fill, preventing stale content bleed-through.
     let inner_height = block.inner(area).height as usize;
     let scroll_y = visible_scroll.0 as usize;
     let visible_end = (scroll_y + inner_height).min(lines.len());
@@ -867,9 +814,6 @@ pub fn render(f: &mut Frame, area: Rect, screen: &Screen, hl: &mut Highlighter) 
     f.render_widget(Clear, area);
     f.render_widget(paragraph, area);
 
-    // Sticky file path header: when the user scrolls down far enough that the file header
-    // (logical_line=0) leaves the viewport, pin it at the top row of the diff area so
-    // context is never lost. Only shown when scroll > 0 (header is off-screen).
     if scroll > 0 {
         let sticky_bg = styles::PANEL();
         let mut sticky_spans: Vec<Span> = vec![
@@ -922,16 +866,7 @@ pub fn render(f: &mut Frame, area: Rect, screen: &Screen, hl: &mut Highlighter) 
     }
 }
 
-/// Render the diff view in split (side-by-side) mode.
-/// Falls back to `render()` when the area is too narrow or when conditions
-/// (compacted file, watched file, empty, etc.) make split inapplicable.
-pub fn render_split(
-    f: &mut Frame,
-    area: Rect,
-    screen: &Screen,
-    hl: &mut Highlighter,
-    config: &ErConfig,
-) {
+pub fn render_split(f: &mut Frame, area: Rect, screen: &Screen, hl: &mut Highlighter) {
     let tab = &screen.tab;
 
     if area.width < 60 {
@@ -954,12 +889,9 @@ pub fn render_split(
         render(f, area, screen, hl);
         return;
     }
-    let _ = config; // used by caller for guard; flag already checked before calling
-
     let halves =
         Layout::horizontal([Constraint::Percentage(50), Constraint::Percentage(50)]).split(area);
 
-    // Render Old side first (borrows hl mutably), then New side
     render_split_side(f, halves[0], screen, hl, SplitSide::Old);
     render_split_side(f, halves[1], screen, hl, SplitSide::New);
 }
@@ -998,7 +930,6 @@ fn render_split_side(
         None => return,
     };
 
-    // Viewport parameters — shared vertical scroll between both sides
     let total_diff_lines: usize = file.hunks.iter().map(|h| h.lines.len()).sum();
     let wrap_lines = screen.chrome.config.display.wrap_lines;
     let use_viewport = needs_viewport(file, wrap_lines);
@@ -1016,7 +947,6 @@ fn render_split_side(
         usize::MAX
     };
 
-    // In History mode there is a single h_scroll shared across both sides
     let h_scroll = if tab.mode == DiffMode::History {
         screen.data.history.as_ref().map_or(0, |h| h.h_scroll)
     } else {
@@ -1044,7 +974,6 @@ fn render_split_side(
         side: Some(side),
     };
 
-    // File header (only on New side to avoid duplication; Old side gets a blank line instead)
     if side == SplitSide::New {
         if logical_line >= render_start && logical_line < render_end {
             let header_spans = vec![
@@ -1073,7 +1002,6 @@ fn render_split_side(
     }
     logical_line += 1;
 
-    // File-level (unanchored) comments — New side renders, Old side pads with blanks.
     {
         let unanchored = ai.comments_for_file_unanchored(&file.path);
         for comment in &unanchored {
@@ -1091,7 +1019,6 @@ fn render_split_side(
         }
     }
 
-    // Split gutter: "{num} │" = 4+1+1=6 chars, plus prefix char = 7 total
     let split_gutter_width: u16 = 7;
     let split_wrap_width = (inner.width.saturating_sub(split_gutter_width)) as usize;
     let pane = SplitPane {
@@ -1137,7 +1064,6 @@ fn render_split_side(
         }
         logical_line += 1;
 
-        // Hunk-level comments — New side renders, Old side pads with blanks.
         {
             for comment in hunk_level_comments(ai, &hunk_anchors) {
                 if !comment_layer_visible(tab, comment) {
@@ -1147,7 +1073,6 @@ fn render_split_side(
             }
         }
 
-        // Hunk lines — build aligned split rows so both panes advance logical_line identically.
         let split_rows = build_split_rows(hunk);
         for row in &split_rows {
             if logical_line >= render_end {
@@ -1231,17 +1156,14 @@ fn render_split_side(
                     is_selected_line,
                     logical_line,
                 );
-            } else {
-                // Blank placeholder — other side has content here.
-                if logical_line >= render_start && logical_line < render_end {
-                    lines.push(
-                        Line::from(Span::styled(
-                            "",
-                            ratatui::style::Style::default().bg(blank_bg),
-                        ))
-                        .style(ratatui::style::Style::default().bg(blank_bg)),
-                    );
-                }
+            } else if logical_line >= render_start && logical_line < render_end {
+                lines.push(
+                    Line::from(Span::styled(
+                        "",
+                        ratatui::style::Style::default().bg(blank_bg),
+                    ))
+                    .style(ratatui::style::Style::default().bg(blank_bg)),
+                );
             }
 
             for extra in this_h..row_height {
@@ -1252,8 +1174,6 @@ fn render_split_side(
             }
             logical_line += row_height;
 
-            // ── Inline line comments — anchored to the focused side's line number ──
-            // New side renders; Old side emits matching blank padding.
             let comment_line_num = match side {
                 SplitSide::New => row
                     .right
@@ -1292,7 +1212,6 @@ fn render_split_side(
             }
         }
 
-        // AI finding banners — hunk-level; New side renders, Old side pads.
         if tab.layers.show_ai_findings {
             let file_stale = ai.is_file_stale(&file.path);
             let total_hunks = file.hunks.len();
@@ -1330,8 +1249,6 @@ fn render_split_side(
         logical_line += 1;
     }
 
-    // Apply scroll: adjust into the rendered viewport window.
-    // When wrap_lines is enabled, disable horizontal scroll (lines fit within the viewport).
     let effective_h_scroll = if wrap_lines { 0 } else { h_scroll };
     let visible_scroll = if use_viewport {
         let scroll_into_rendered = scroll.saturating_sub(render_start) as u16;
@@ -1340,7 +1257,6 @@ fn render_split_side(
         (tab.diff_scroll, effective_h_scroll)
     };
 
-    // Pre-slice to visible rows — same fix as unified render path.
     let inner_height = inner.height as usize;
     let scroll_y = visible_scroll.0 as usize;
     let visible_end = (scroll_y + inner_height).min(lines.len());
@@ -1357,10 +1273,6 @@ fn render_split_side(
 
     f.render_widget(paragraph, inner);
 
-    // Sticky file path header for the New side: when the file header at logical_line=0 has
-    // scrolled off the top of the inner viewport, overlay a 1-row sticky header so the user
-    // always knows which file they're reviewing. Old side shows a blank line at logical_line=0
-    // so no sticky header is needed there.
     if side == SplitSide::New && scroll > 0 {
         let sticky_bg = styles::PANEL();
         let mut sticky_spans: Vec<Span> = vec![
@@ -1518,7 +1430,6 @@ fn push_split_cell(
     }
 }
 
-/// Render multi-file commit diff (History mode)
 fn render_history_diff(f: &mut Frame, area: Rect, screen: &Screen, hl: &mut Highlighter) {
     let history = match screen.data.history.as_ref() {
         Some(h) => h,
@@ -1565,20 +1476,12 @@ fn render_history_diff(f: &mut Frame, area: Rect, screen: &Screen, hl: &mut High
         .style(ratatui::style::Style::default().bg(styles::BG()))
         .padding(Padding::new(0, 1, 0, 0));
 
-    // Viewport-based rendering, same idea as the unified render path: line
-    // positions are computed arithmetically and only the visible window is
-    // materialized, so a commit touching hundreds of files doesn't allocate
-    // (or syntax-highlight) thousands of Lines per frame.
     let inner_height = block.inner(area).height as usize;
     let scroll_y = history.diff_scroll as usize;
     let render_end = scroll_y + inner_height;
 
     let mut visible_lines: Vec<Line> = Vec::with_capacity(inner_height);
-    // Absolute index of the next logical line; only lines whose index falls
-    // inside [scroll_y, render_end) are built.
     let mut cursor: usize = 0;
-    // Track the absolute line index where each file header starts (for the
-    // sticky header below).
     let mut file_header_line_indices: Vec<usize> = Vec::new();
 
     macro_rules! emit {
@@ -1593,7 +1496,6 @@ fn render_history_diff(f: &mut Frame, area: Rect, screen: &Screen, hl: &mut High
     for (file_idx, file) in history.commit_files.iter().enumerate() {
         let is_current_file = file_idx == history.selected_file;
 
-        // Each file occupies: header + blank, then per hunk: header + lines + gap/blank.
         let file_line_count: usize =
             2 + file.hunks.iter().map(|h| 2 + h.lines.len()).sum::<usize>();
         if cursor + file_line_count <= scroll_y || cursor >= render_end {
@@ -1693,7 +1595,6 @@ fn render_history_diff(f: &mut Frame, area: Rect, screen: &Screen, hl: &mut High
             .style(styles::hunk_header_style()),);
 
             for (line_idx, diff_line) in hunk.lines.iter().enumerate() {
-                // Skip per-line formatting and highlighting outside the window.
                 if cursor < scroll_y || cursor >= render_end {
                     cursor += 1;
                     continue;
@@ -1803,22 +1704,13 @@ fn render_history_diff(f: &mut Frame, area: Rect, screen: &Screen, hl: &mut High
     f.render_widget(Clear, area);
     f.render_widget(paragraph, area);
 
-    // Sticky filename header: when a file's header scrolls above the viewport,
-    // pin it at the top so the user always knows which file they're looking at.
-    // The block title occupies the first row of `area`, so content starts at area.y + 1.
     let scroll = history.diff_scroll as usize;
     if scroll > 0 && !file_header_line_indices.is_empty() {
-        // Find which file's section is at the top of the viewport:
-        // the last file whose header line index <= scroll position.
         let topmost_file_idx = file_header_line_indices
             .iter()
             .rposition(|&line_idx| line_idx <= scroll)
             .unwrap_or(0);
 
-        // Only show the sticky header if the file's header has scrolled off-screen
-        // (i.e., the scroll position is past the header line itself). The bounds
-        // check guards against commit_files changing length between the header
-        // index build and this read.
         let header_line = file_header_line_indices[topmost_file_idx];
         if let Some(file) = history
             .commit_files
@@ -1894,9 +1786,6 @@ fn render_history_diff(f: &mut Frame, area: Rect, screen: &Screen, hl: &mut High
     }
 }
 
-/// Render the Tour walkthrough diff: the branch diff reordered/grouped by
-/// pillar. Files are concatenated like History mode; the current pillar's title
-/// and description are pinned at the top of the viewport as a sticky header.
 fn render_tour_diff(f: &mut Frame, area: Rect, screen: &Screen, hl: &mut Highlighter) {
     let tour = match screen.data.tour.as_ref() {
         Some(t) => t,
@@ -1920,12 +1809,10 @@ fn render_tour_diff(f: &mut Frame, area: Rect, screen: &Screen, hl: &mut Highlig
         .map(|p| p.description.clone())
         .unwrap_or_default();
 
-    // Sticky pillar header: title row + wrapped description (capped height).
     let desc_width = (area.width as usize).saturating_sub(2).max(10);
     let desc_lines = word_wrap(&pillar_desc, desc_width);
     let max_desc_rows = 4usize;
     let shown_desc = desc_lines.len().min(max_desc_rows);
-    // header rows = title (1) + desc rows + separator (1)
     let header_rows = 1 + shown_desc + 1;
 
     let title = format!(
@@ -2022,8 +1909,6 @@ fn render_tour_diff(f: &mut Frame, area: Rect, screen: &Screen, hl: &mut Highlig
                     .bg(file_header_bg),
             ),
         ];
-        // Mark co-located related files (tests/styles/…) with a "↳" so the
-        // nesting shown in the pillar list is also visible in the diff body.
         if tour.file_is_related.get(file_idx).copied().unwrap_or(false) {
             header_spans.insert(
                 1,
@@ -2677,7 +2562,6 @@ fn render_reply_lines(
 
     lines.push(Line::from(header_spans).style(ratatui::style::Style::default().bg(bg)));
 
-    // Reply text — split by lines first so paragraph breaks and bullet points are preserved
     let indent: usize = if inline { 12 } else { 10 };
     let max_len = width.saturating_sub(indent as u16) as usize;
     let text = reply.text();
@@ -2743,8 +2627,6 @@ fn render_finding_banner(
         };
         title_spans.push(Span::styled(format!("[{}]", mark.label()), style.bg(bg)));
     }
-    // A finding can carry neither a lens worth naming nor a defect kind, and an
-    // empty `[]` reads as a rendering fault.
     let tag = finding.lens_category_tag();
     if !tag.is_empty() {
         let gap = if mark.is_some() { " " } else { "" };
@@ -2929,7 +2811,6 @@ fn render_watched(f: &mut Frame, area: Rect, screen: &Screen, path: &str, size: 
 
     lines.push(Line::from(""));
 
-    // Snapshot mode: the loop has read the diff against the snapshot
     if let Some(snapshot) = tab.watched_snapshot {
         match snapshot {
             SnapshotDiff::Unchanged => {
@@ -2982,7 +2863,6 @@ fn render_watched(f: &mut Frame, area: Rect, screen: &Screen, path: &str, size: 
         .style(ratatui::style::Style::default().bg(styles::BG()))
         .padding(Padding::new(0, 1, 0, 0));
 
-    // Pre-slice to visible rows — same fix as unified render path.
     let inner_height = block.inner(area).height as usize;
     let scroll_y = tab.diff_scroll as usize;
     let visible_end = (scroll_y + inner_height).min(lines.len());
@@ -3003,7 +2883,6 @@ fn render_watched(f: &mut Frame, area: Rect, screen: &Screen, path: &str, size: 
     f.render_widget(paragraph, area);
 }
 
-/// The snapshot diff of a watched file: each hunk header and its lines, unvirtualized.
 fn push_snapshot_diff(
     lines: &mut Vec<Line<'_>>,
     diff_file: &er_service::front_end::git::DiffFile,
@@ -3015,7 +2894,6 @@ fn push_snapshot_diff(
     )));
     lines.push(Line::from(""));
 
-    // Render hunk data — use owned strings to avoid lifetime issues
     for hunk in &diff_file.hunks {
         lines.push(
             Line::from(Span::styled(
@@ -3069,8 +2947,6 @@ fn push_snapshot_diff(
     }
 }
 
-/// Render watched file content lines (content mode). The text is what the
-/// reader thread read; a draw never reads the file (ADR 0073).
 fn render_watched_content_lines(
     lines: &mut Vec<Line>,
     content: Option<&WatchedContent>,
@@ -3100,7 +2976,6 @@ fn render_watched_content_lines(
             }
 
             let max_lines = total_lines.min(10_000);
-            // Use owned strings to avoid lifetime issues with Span
             for (i, line_content) in content.lines().take(max_lines).enumerate() {
                 let line_num = i + 1;
                 let base_style = styles::watched_line_style();
@@ -3152,7 +3027,6 @@ mod finding_dispatch_tests {
     use er_core::ai_state::AiState;
     use er_service::test_support::er_core;
 
-    /// The open gate: these tests are about mode dispatch, not grading.
     fn layers() -> er_core::review::InlineLayers {
         er_core::review::InlineLayers::default()
     }
@@ -3191,22 +3065,13 @@ mod finding_dispatch_tests {
         findings.iter().map(|f| f.id.clone()).collect()
     }
 
-    // Regression: before the fix, PrDiff returned `vec![]` for every finding, so
-    // PR-review findings never rendered inline in the TUI (local `--pr` or remote
-    // `--remote`) even though the file-tree count showed them. PrDiff must surface
-    // line-anchored findings by line — ignoring hunk_index, since a PR / remote
-    // `gh pr diff` may not share the review's hunk indexing.
     #[test]
     fn prdiff_surfaces_line_finding_ignoring_hunk_index() {
         let ai = ai_with_findings();
-        // Query the WRONG hunk (0) for the finding anchored to hunk 1.
         let found = line_findings_for_mode(&ai, DiffMode::PrDiff, "src/a.rs", 0, 30, &layers());
         assert_eq!(ids(&found), vec!["f-line".to_string()]);
     }
 
-    // Branch mode keeps exact hunk matching — the review was generated against
-    // this same branch diff, so hunk indices align. A mismatched hunk must NOT
-    // surface the finding; this is what makes the PrDiff branch a real difference.
     #[test]
     fn branch_requires_matching_hunk_for_line_finding() {
         let ai = ai_with_findings();
@@ -3257,10 +3122,6 @@ mod finding_dispatch_tests {
     }
 }
 
-/// j/k auto-expands tiny files to full-file context, then `fold_context_lines`
-/// hides the long context runs. Line-range matching must use the @@ header
-/// span (`hunk.new_count`), not the visible Context+Add count, or a GitHub
-/// comment on an add after the fold disappears until the next refresh.
 #[cfg(test)]
 mod github_comment_fold_tests {
     use super::*;
@@ -3423,10 +3284,10 @@ mod build_split_rows_tests {
         ]);
         let rows = build_split_rows(&hunk);
         assert_eq!(rows.len(), 2);
-        assert_eq!(rows[0].left.as_ref().unwrap().line_idx, 0); // del0
-        assert_eq!(rows[0].right.as_ref().unwrap().line_idx, 2); // add0
-        assert_eq!(rows[1].left.as_ref().unwrap().line_idx, 1); // del1
-        assert_eq!(rows[1].right.as_ref().unwrap().line_idx, 3); // add1
+        assert_eq!(rows[0].left.as_ref().unwrap().line_idx, 0);
+        assert_eq!(rows[0].right.as_ref().unwrap().line_idx, 2);
+        assert_eq!(rows[1].left.as_ref().unwrap().line_idx, 1);
+        assert_eq!(rows[1].right.as_ref().unwrap().line_idx, 3);
     }
 
     fn file_with(hunk: DiffHunk) -> er_core::diff::DiffFile {
@@ -3699,7 +3560,7 @@ mod bounded_draw_tests {
         terminal
             .draw(|f| {
                 if split {
-                    render_split(f, f.area(), &screen, hl, &scene.config);
+                    render_split(f, f.area(), &screen, hl);
                 } else {
                     render(f, f.area(), &screen, hl);
                 }

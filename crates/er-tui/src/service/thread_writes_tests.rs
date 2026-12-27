@@ -1,7 +1,3 @@
-//! The thread writes (P67.2): reply, edit and delete go to the actor as
-//! `ReplyToThread`, `UpdateThreadMessage` and `DeleteThread`, and the AI
-//! hub's layer rows act on the tab's view.
-
 use er_service::test_support::{er_core, er_github, er_store};
 use std::path::Path;
 
@@ -25,9 +21,6 @@ use super::threads_tests::{
 use super::tui_view::{Mode, Overlay};
 use crate::ui::highlight::Highlighter;
 
-/// The rows of a bucket's questions and notes files as stored, less the
-/// fields each write makes fresh; the parent id a reply names becomes
-/// whether it has one, since each path paints its own ids.
 fn rows(dir: &str) -> Vec<serde_json::Value> {
     let mut rows = Vec::new();
     for (file, list) in [("questions.json", "questions"), ("notes.json", "notes")] {
@@ -84,8 +77,6 @@ fn reply_and_delete_write_and_draw_like_the_app() {
         let replies = replied.iter().filter(|row| row["is_reply"] == true);
         assert_eq!(replies.count(), 1, "{replied:?}");
 
-        // J lands on the reply, so the first delete takes it alone; the
-        // second lands on the question and takes the thread.
         for left in [1, 0] {
             for code in [KeyCode::Char('J'), KeyCode::Char('x'), KeyCode::Char('y')] {
                 step(&mut shell, &mut hl, key(code));
@@ -324,8 +315,6 @@ fn the_hub_layer_rows_act_like_the_app() {
     });
 }
 
-/// The hub's layer arm in the loop sends nothing to the service: the rows
-/// are view state (ADDENDUM-05 risk 6).
 #[test]
 fn the_hub_layer_rows_stay_in_the_view() {
     let sources = service_sources();

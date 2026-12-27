@@ -65,7 +65,7 @@ pub fn draw(f: &mut Frame, screen: &Screen, hl: &mut Highlighter) {
             .split(outer[1]);
         file_tree::render(f, main_area[0], screen);
         if screen.chrome.split_diff {
-            diff_view::render_split(f, main_area[1], screen, hl, screen.chrome.config);
+            diff_view::render_split(f, main_area[1], screen, hl);
         } else {
             diff_view::render(f, main_area[1], screen, hl);
         }
@@ -73,8 +73,6 @@ pub fn draw(f: &mut Frame, screen: &Screen, hl: &mut Highlighter) {
 
     status_bar::render_bottom_bar(f, outer[2], screen);
 
-    // Watch notification overlay. A config load failure keeps its own banner
-    // once the one-time notification has cleared.
     if let Some(message) = screen.chrome.notification {
         status_bar::render_watch_notification(f, f.area(), message);
     } else if let Some(error) = screen.chrome.config_load_error {
@@ -130,8 +128,6 @@ pub fn setup_lines(
 
 #[cfg(test)]
 mod tests {
-    /// The renderers read only the `Screen`: no module here names app or tab
-    /// state, or calls a port. Test modules and comments are skipped.
     #[test]
     fn renderers_name_no_app_type_and_call_no_port() {
         let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/src/ui");

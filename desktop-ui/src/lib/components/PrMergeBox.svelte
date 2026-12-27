@@ -32,7 +32,6 @@
   const prDiffHead = $derived(pageView.current?.pr_diff_head_oid ?? null);
   const headNote = $derived(mergeHeadNote(github, prDiffHead));
 
-  // ── Menus (fixed: the right panel clips overflow) ──────────────────────
   let methodMenu = $state<{ top: number; left: number } | null>(null);
   let overflowMenu = $state<{ top: number; left: number } | null>(null);
 
@@ -57,21 +56,17 @@
     methodMenu = null;
     try {
       localStorage.setItem(methodKey, m);
-    } catch {
-      // Private window or blocked storage: the choice lasts for this session.
+    } catch (error) {
+      void error;
     }
   }
 
   let busy = $state<PrActionKind | null>(null);
   let confirming = $state<PrActionRequest | null>(null);
-  // The PR the confirm was built for; the backend refuses if it is no longer
-  // the active tab's PR.
   let confirmTarget = $state<PrTarget | null>(null);
   let deleteAfterMerge = $state(true);
-  // "Merge without waiting for requirements": GitHub's bypass-rules checkbox.
   let bypass = $state(false);
   const merge = $derived(effectiveMerge(model, bypass));
-  // GitHub would refuse a merge pinned to a head the PR has moved past.
   const mergeBlocked = $derived(confirming?.kind === "merge" && headNote?.blocksMerge === true);
 
   async function run(action: PrActionRequest, pr: PrTarget) {
@@ -119,9 +114,6 @@
     void run(action, confirmTarget);
   }
 
-  // Drop a pending confirm when the PR it was built for changes underneath.
-  // Keyed on a derived string: `github` is a new object on every poll, so
-  // reading it directly would cancel the confirm every 30s.
   const confirmKey = $derived(
     `${github.owner}/${github.repo}#${github.number}:${github.head_oid ?? ""}:${github.state}`,
   );
@@ -192,7 +184,6 @@
               </div>
             {/if}
           {/if}
-          <!-- Auto-merge pins the head too, so the note applies to both. -->
           {#if headNote}
             <div class="text-[10px] {headNote.warn ? 'text-warning' : 'text-muted'}">{headNote.text}</div>
           {/if}
