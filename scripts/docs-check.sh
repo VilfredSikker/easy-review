@@ -27,7 +27,7 @@ desktop-ui/src/lib/components/agent.md
 "
 DOCS="$DOCS ${DOCS_EXTRA:-}"
 
-ILLUSTRATIVE="config.rs er-api compute_poll_revision ExportModal.svelte er_storage.rs"
+ILLUSTRATIVE="config.rs er-api compute_poll_revision ExportModal.svelte er_storage.rs index.ts data.js buffer_memory.rs bunfig.toml"
 
 fail=0
 note() { printf '  %s\n' "$1"; fail=1; }
@@ -39,15 +39,22 @@ is_illustrative() {
 echo "docs-check: scanning agent-facing docs"
 echo
 
-RUNTIME_ARTIFACTS="config.toml review.json questions.json notes.json order.json checklist.json github-comments.json session.json tour.json triage.json professor.json summary.md reviewed.json"
+RUNTIME_ARTIFACTS="config.toml agents.toml review.json questions.json notes.json order.json checklist.json github-comments.json session.json tour.json triage.json professor.json summary.md reviewed.json"
 is_runtime() {
   for x in $RUNTIME_ARTIFACTS; do [ "$1" = "$x" ] && return 0; done
   return 1
 }
 
+adrs_in_force() {
+  local f
+  for f in docs/adr/[0-9][0-9][0-9][0-9]-*.md; do
+    grep -qE '^_Superseded by ADRs? 0[0-9]{3}[.,]' "$f" || printf '%s\n' "$f"
+  done
+}
+
 echo "Citations:"
 cited=0
-for doc in $DOCS; do
+for doc in $DOCS $(adrs_in_force); do
   [ -f "$doc" ] || { note "MISSING DOC: $doc"; continue; }
   ddir="$(dirname "$doc")"
   bases="$ddir ."
@@ -70,8 +77,7 @@ for doc in $DOCS; do
         [ "$ok" -eq 1 ] || note "$doc cites '$cit' — does not resolve"
         ;;
       *)
-        find crates desktop-ui scripts docs brand -name "$cit" \
-          -not -path '*/node_modules/*' -not -path '*/target/*' 2>/dev/null | grep -q . \
+        git ls-files --cached --others --exclude-standard -- "$cit" "*/$cit" | grep -q . \
           || note "$doc cites '$cit' — no file with that name anywhere"
         ;;
     esac

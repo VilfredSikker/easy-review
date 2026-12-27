@@ -172,7 +172,9 @@ diff_mode = <span class="tok-str">"content"</span>                  <span class=
     <p>
       Optional shell commands for hub actions, run via <code>sh -c</code>. Leave one unset and its hub row stays
       listed but disabled. Placeholders: <code>{base}</code>, <code>{branch}</code>, <code>{repo}</code>,
-      <code>{output}</code>.
+      <code>{output}</code>. The values reach the shell as positional parameters, <code>$1</code> to <code>$4</code> in
+      that order, so a placeholder can be written bare or inside either kind of quotes, and a command's own
+      <code>$1</code> to <code>$4</code> hold these values.
     </p>
     <pre><code>[commands]
 <span class="cmt"># test      = "cargo test"</span>

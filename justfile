@@ -50,6 +50,11 @@ storybook:
 check-overview-overflow:
     cd desktop-ui && bun run scripts/check-overview-overflow.ts
 
+[group('dev/desktop')]
+[doc("Check Document Preview layout in the Storybook stories. Needs Storybook running (just storybook) and a Playwright Chromium.")]
+check-document-previews:
+    cd desktop-ui && bun run check:document-previews
+
 [group('prod/tui')]
 [doc("Build the `er` TUI binary (release, optimized) — leaves it in target/tui, no install.")]
 build-release:
@@ -274,11 +279,6 @@ mutants-stale *N:
 [doc("Reclaim disk from bloated cargo target dirs. `just gc --force` also prunes target/desktop.")]
 gc *ARGS:
     ./scripts/cargo-gc.sh {{ARGS}}
-
-[group('maint')]
-[doc("Generate sample .er/ AI-review fixtures in the current repo (for testing the overlay).")]
-fixtures:
-    bash scripts/generate-test-fixtures.sh
 
 [group('maint')]
 [doc("Remove all cargo build artifacts (target/, target/tui, target/desktop).")]

@@ -96,7 +96,7 @@ Diff summary / changelog generation: `command` (defaults to `agent.command`), `a
 
 ### `[commands]`
 
-Shell strings run via `sh -c` for hub actions: `test`, `lint`, `typecheck`, `security` — each optional. Placeholders: `{base}`, `{branch}`, `{repo}`, `{output}` (default output path, e.g. the managed `{er_dir}/summary.md`). The summary is built in: Generate summary runs an agent job, and a `summary` key here is no longer read.
+Shell strings run via `sh -c` for hub actions: `test`, `lint`, `typecheck`, `security` — each optional. Placeholders: `{base}`, `{branch}`, `{repo}`, `{output}` (default output path, e.g. the managed `{er_dir}/summary.md`). The values reach the shell as positional parameters, `$1` to `$4` in that order, and are never pasted into the command text. Write a placeholder bare or inside either kind of quotes. A template's own `$1` to `$4` therefore hold er's values. The summary is built in: Generate summary runs an agent job, and a `summary` key here is no longer read.
 
 ### `[packages]`
 
