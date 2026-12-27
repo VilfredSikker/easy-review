@@ -1,8 +1,3 @@
-//! The reviewed keys (P70.1): a mark is written by the actor to the
-//! tab the key was pressed on, the count comes from the reviewed builder
-//! once per version, and mark, jump, unreviewed-only and expand draw and
-//! write as their parity goldens hold.
-
 use er_service::test_support::er_store;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};

@@ -1,15 +1,3 @@
-//! What a front end takes from below the service: the engine's data types and
-//! pure helpers, named one by one, and the effects that run in the front
-//! end's own process (the file watcher, the editor and clipboard launch, the
-//! PR browser open, the copy and export text, the release update, the
-//! uninstall, the first-launch notice, the view file and the watched-file
-//! reads).
-//!
-//! A front end's manifest names er-service and er-protocol only (ADDENDUM-08
-//! decision 6), so a new engine call from a front end is a line added here,
-//! where a reviewer reads it. Each submodule is named after the engine module
-//! its items come from; none re-exports a whole module.
-
 pub mod quit;
 pub mod watched;
 
@@ -120,7 +108,6 @@ pub mod copy_text {
         }
     }
 
-    /// The stored bytes of the questions file, named as the store names it.
     pub fn questions_json(er_dir: &str) -> Built {
         let store = er_store::layout::store();
         let scope = er_store::Scope::dir(er_dir).map_err(|e| e.to_string())?;
@@ -215,8 +202,6 @@ pub mod review_flow_driver {
     pub use crate::review_flow::driver::{EarlierDeepRun, ReviewFlowResults};
 }
 
-/// The desktop audits its own composition: the shared kinds and its app
-/// records.
 pub mod store_registry;
 
 pub mod tab_identity {
@@ -230,7 +215,6 @@ pub mod task_target;
 
 pub mod uninstall;
 
-/// The TUI's view file, `session.json`, in a local tab's bucket (ADR 0068).
 pub mod view_file {
     pub use er_core::session::SessionState;
 
@@ -239,8 +223,6 @@ pub mod view_file {
         er_store::kinds::session::load_session(&er_store::layout::store(), &scope)
     }
 
-    /// Saves `session` in the bucket at `er_dir`. A path that names no
-    /// bucket saves nothing, as one that loads nothing.
     pub fn save_view_file(er_dir: &str, session: &SessionState) -> anyhow::Result<()> {
         let Ok(scope) = er_store::Scope::dir(er_dir) else {
             return Ok(());

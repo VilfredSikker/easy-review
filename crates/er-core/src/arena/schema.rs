@@ -89,7 +89,7 @@ pub fn validate_round2_output(value: &Value) -> Result<Round2Output> {
             bail!("ballot[{i}]: finding_id is required");
         }
         parse_vote(&b.vote).with_context(|| format!("ballot[{i}]: invalid vote"))?;
-        if b.note.trim().is_empty() && !matches!(b.vote.as_str(), "abstain") {
+        if b.note.trim().is_empty() && !b.vote.eq_ignore_ascii_case("abstain") {
             bail!("ballot[{i}]: note is required (grounding)");
         }
     }
@@ -141,6 +141,16 @@ pub fn parse_verdict(s: &str) -> Result<()> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn an_abstain_ballot_needs_no_note_whatever_its_case() {
+        for vote in ["abstain", "Abstain", "ABSTAIN"] {
+            let v = json!({ "ballots": [{ "finding_id": "f", "vote": vote, "note": "" }] });
+            assert!(validate_round2_output(&v).is_ok(), "{vote}");
+        }
+        let v = json!({ "ballots": [{ "finding_id": "f", "vote": "Keep", "note": "" }] });
+        assert!(validate_round2_output(&v).is_err());
+    }
 
     #[test]
     fn rejects_round1_without_body() {

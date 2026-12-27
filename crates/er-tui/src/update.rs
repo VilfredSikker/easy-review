@@ -1,6 +1,3 @@
-//! Release check for the status-bar hint, and the `er update` self-install.
-//! The decisions live in `er_core::release_update`; this module only fetches.
-
 use crate::release_install;
 use anyhow::{anyhow, bail, Context, Result};
 use er_service::front_end::release_update::{self, LatestRelease};
@@ -38,8 +35,6 @@ fn download(url: &str) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
-/// Check off the render thread. The receiver yields a version only when one is
-/// newer; offline or rate-limited stays silent.
 pub fn spawn_background_check() -> std::sync::mpsc::Receiver<String> {
     let (tx, rx) = std::sync::mpsc::channel();
     let updatable = std::env::current_exe()

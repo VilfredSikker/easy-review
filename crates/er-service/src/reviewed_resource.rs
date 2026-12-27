@@ -1,16 +1,8 @@
-//! `reviewed(tab)`: one tab's reviewed marks and counts, and the view they
-//! were read in, built from the content the workspace published for it.
-//! The view comparison a keyed write runs lives here too, so every write
-//! that carries a painted view compares it with the content the same way.
-
 use er_core::file_rows::mode_str;
 use er_protocol as wire;
 
 use crate::content::TabContent;
 
-/// The version `reviewed(tab)` answers at. The counts read the diff's file
-/// list beside the marks, and the view reads the recorded mode, so a reload
-/// or a mode switch moves it as a reviewed write does.
 pub fn reviewed_version(content: &TabContent) -> u64 {
     content
         .diff
@@ -47,9 +39,6 @@ pub fn content_view(content: &TabContent) -> wire::PaintedView {
     }
 }
 
-/// Whether the page painted `view` on the view `content` shows. A write
-/// painted on another view is refused, since what it names (a pillar, a
-/// line) belongs to the view the page showed.
 pub fn painted_view_matches(content: &TabContent, view: &wire::PaintedView) -> bool {
     content_view(content) == *view
 }

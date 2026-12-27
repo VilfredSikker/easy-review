@@ -79,8 +79,6 @@ fn a_count_back_at_the_default_leaves_the_map() -> anyhow::Result<()> {
     })
 }
 
-/// A remote PR has no clone to fetch from, and History's files are one
-/// commit's: both refuse a count, with the git port scripted to answer.
 #[test]
 fn a_count_is_refused_for_a_remote_tab_and_in_history() {
     let deps = WorkspaceDeps::new(Ports {

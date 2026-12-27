@@ -80,7 +80,6 @@ fn what_the_sweep_files_survives_a_reload() {
         assert_eq!(kinds(&load_inbox_state()), ["github_refresh_failed"]);
     });
     in_storage(|| {
-        // A failed refresh takes in no GitHub notifications, so no `gh` runs.
         let bumps = owner(Some("me")).sweep_inbox(
             &er_github::FakeGitHub::default(),
             &prefs,
@@ -95,8 +94,6 @@ fn what_the_sweep_files_survives_a_reload() {
     });
 }
 
-/// A sweep and a task filing each move `inbox` before they answer, with no
-/// publish between.
 #[test]
 fn the_sweep_and_the_filing_move_the_inbox_by_themselves() {
     in_storage(|| {
@@ -138,8 +135,6 @@ fn an_item_is_shown_once() {
     });
 }
 
-/// A shown item's mark is saved by the filing that showed it, so a restart
-/// does not show it again.
 #[test]
 fn a_shown_mark_is_saved_with_the_filing() {
     in_storage(|| {
@@ -154,8 +149,6 @@ fn a_shown_mark_is_saved_with_the_filing() {
     });
 }
 
-/// The notifier runs after the filing loop has dropped its guard and takes
-/// the inbox lock afresh, so a finished review never waits on its own lock.
 #[test]
 fn ai_review_done_inbox_notify_does_not_deadlock() {
     let tmp = tempfile::tempdir().unwrap();
@@ -412,5 +405,32 @@ fn a_checks_failure_waits_out_the_ci_ttl_and_a_rate_limit_does_not() {
             message: String::new(),
         };
         assert_eq!(checks_calls_over_two_sweeps(limited), 2);
+    });
+}
+
+#[test]
+fn a_pr_that_fails_again_after_passing_files_a_new_item_and_notifies() {
+    in_storage(|| {
+        let owner = owner(Some("me"));
+        let shown = counting(&owner, true);
+        let prefs = InboxConfig::default();
+        let mut pr = my_open_pr();
+        for (head, rollup) in [("aaa", "FAILURE"), ("bbb", "SUCCESS"), ("ccc", "FAILURE")] {
+            std::thread::sleep(Duration::from_millis(2));
+            pr.head_oid = head.into();
+            owner.cache_pr("acme/a", pr.clone());
+            let github = er_github::FakeGitHub::default()
+                .with_pr_check_rollups(Ok(vec![(7, Some(rollup.into()))]))
+                .with_pr_checks_remote(Ok(vec![failing_test_check()]));
+            owner.sweep_inbox(&github, &prefs, None);
+            owner.inbox.lock().unwrap().mark_all_read(1);
+        }
+
+        let inbox = owner.inbox.lock().unwrap();
+        let failures = kinds(&inbox)
+            .into_iter()
+            .filter(|kind| *kind == "ci_failed");
+        assert_eq!(failures.count(), 2, "{:?}", kinds(&inbox));
+        assert_eq!(shown.load(Ordering::SeqCst), 2);
     });
 }

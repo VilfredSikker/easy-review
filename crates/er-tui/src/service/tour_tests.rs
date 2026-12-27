@@ -1,7 +1,3 @@
-//! The tour (P72.2): the Tour key, the pillars and files from the service's
-//! tour builder, the tour's moves, and Space and `b` through the reviewed
-//! writes.
-
 use er_service::test_support::{er_core, er_store};
 use std::collections::HashMap;
 use std::path::Path;
@@ -66,7 +62,6 @@ fn wait_for_tour(shell: &mut Shell) {
 fn in_tour(flag_repo: &tempfile::TempDir, storage: &Path, hl: &mut Highlighter) -> Shell {
     let mut shell = both_on(flag_repo, storage);
     seed_tour(&mut shell);
-    // A line cursor the Tour drops, so leaving it shows where it went.
     for code in [KeyCode::Down, KeyCode::Down, KeyCode::Char('5')] {
         step(&mut shell, hl, key(code));
     }
@@ -198,8 +193,6 @@ fn frames_with_nothing_new_build_the_tour_once() {
     });
 }
 
-/// No TUI module orders or assigns the pillars itself, or builds a tour:
-/// the rows come from the service's tour builder.
 #[test]
 fn flag_on_modules_build_no_tour_of_their_own() {
     for (name, text) in &service_sources() {
@@ -209,12 +202,6 @@ fn flag_on_modules_build_no_tour_of_their_own() {
     }
 }
 
-/// A refresh whose diff moves the files under the tour puts the place on the
-/// pillar's first file. The load, the diff
-/// revision and the ranges each start it again. With `P1` naming `f000`
-/// and `f001`, and `P2` naming `f002` and `f003`, the diff going from
-/// `[f000, f002, f003]` to `[f000, f001, f003]` keeps the row count and the
-/// pillars, and the selected row would name a file of the other pillar.
 #[test]
 fn a_new_diff_puts_the_tour_on_its_pillars_first_file() {
     let repo = fixture(4);

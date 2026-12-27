@@ -1,7 +1,3 @@
-//! The review submission (P68.2, D3) against a scripted GitHub: the
-//! composer's review kind, the review hub's read, remove, refresh and
-//! submit, and the review draft in the session file.
-
 use er_service::test_support::{er_github, er_store};
 use std::sync::Arc;
 
@@ -272,8 +268,6 @@ fn ctrl(c: char) -> KeyEvent {
 fn the_review_kind_adds_to_the_pending_review() {
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
     er_store::root::with_process_test_storage_root(storage.path(), || {
-        // Four rows down is the deleted line 4, five the line added in its
-        // place; a draft restored with a range ends on line 5.
         let cases = [
             (4, "LEFT", None, false),
             (5, "RIGHT", None, false),

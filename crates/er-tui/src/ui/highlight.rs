@@ -19,9 +19,6 @@ impl Highlighter {
         self.0.bytes_parsed
     }
 
-    /// Highlight a single line of code, returning styled ratatui Spans.
-    /// `base_style` carries the diff row background (add/del colors) which
-    /// is preserved — only the foreground is overridden by syntax highlighting.
     pub fn highlight_line<'a>(
         &mut self,
         line: &'a str,
@@ -69,7 +66,6 @@ mod tests {
 
     #[test]
     fn parse_hex_color_survives_multibyte_input() {
-        // 7 bytes, but byte 3 falls inside 'é': slicing [1..3] used to panic.
         assert_eq!(parse_hex_color("#aé123"), Color::Rgb(204, 204, 0x23));
     }
 

@@ -16,11 +16,8 @@ describe("ChecklistCard", () => {
   });
 
   it("fires the toggle without waiting on the backend", () => {
-    // The optimistic op paints the checkbox; awaiting would put the round trip
-    // back in front of the click.
     expect(src).toContain('void app.cmd("toggle_checklist_item", { index });');
     expect(src).not.toContain('await app.cmd("toggle_checklist_item"');
-    // The address is the item's position in the flat list, not its row.
     expect(src).toContain("toggle(row.index)");
   });
 

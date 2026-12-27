@@ -1,10 +1,3 @@
-//! GitHub comment creates and promotes, run as actor effects.
-//!
-//! The create reuses the shared session (begin off-lock, execute through the
-//! poster, finish) and the shared sidecar writer. The promote
-//! effects post first and remove the source only once GitHub holds the comment,
-//! so a failure keeps the source and the next attempt adopts the post.
-
 use er_core::annotations::PrivateAnnotation;
 use er_core::annotations::WrittenPayload;
 use er_core::diff::{parse_diff, DiffFile};
@@ -25,9 +18,7 @@ use crate::protocol::{AnnotationTarget, Command, TabContext};
 
 pub(crate) struct PostedComment {
     id: String,
-    /// The request, so a failed source removal can be reconciled on retry.
     pub(crate) request: GitHubPostRequest,
-    /// A retry adopted an earlier post whose body differs from this one.
     kept_earlier_body: bool,
 }
 
@@ -78,8 +69,6 @@ pub(crate) fn post(
     intent: NewGitHubComment,
     client_id: Option<String>,
 ) -> Result<PostedComment, WorkspaceError> {
-    // Only a line comment anchors to the diff; a reply or a PR-wide comment
-    // posts even when the diff cannot be read.
     let files = match &intent {
         NewGitHubComment::Line { .. } => parse_diff(&fetch_raw(deps, ctx)?),
         NewGitHubComment::Reply { .. } | NewGitHubComment::General { .. } => Vec::new(),
@@ -151,8 +140,6 @@ fn post_pinned(
             .finish(ticket, execution)
             .map_err(|error| WorkspaceError::Failed(error.to_string()))?
     };
-    // The pull's cached comment list is stale whether or not a row was recorded;
-    // a warm cache would drop this comment from the sidecar on the next pull.
     deps.ports().github.invalidate_comments();
     let id = record
         .posted
@@ -167,13 +154,8 @@ fn post_pinned(
     })
 }
 
-/// The refusal of a create whose retry adopted an earlier post with another
-/// body. A front end drops its client id on it, so sending the edit again
-/// posts it as a new comment.
 pub const EARLIER_VERSION_POSTED: &str = "Your earlier version was posted; this edit was not";
 
-/// A create reports an adopted earlier body, so the composer keeps the edit.
-/// The promotes ignore it: GitHub holds the comment and the source must go.
 fn created_id(posted: PostedComment) -> Result<String, WorkspaceError> {
     if posted.kept_earlier_body {
         return Err(WorkspaceError::Failed(EARLIER_VERSION_POSTED.to_string()));
@@ -266,10 +248,6 @@ pub(crate) fn resolve_thread(deps: &WorkspaceDeps, ctx: &TabContext, id: &str) -
     }
 }
 
-/// Deletes a posted comment's posted replies on GitHub, then the comment,
-/// then the thread's local rows. A refused delete removes no row, and since
-/// the root goes last a failure leaves it on GitHub with the thread whole. A
-/// retry finds the already-deleted replies gone, which the port accepts.
 pub(crate) fn delete_github_comment(
     deps: &WorkspaceDeps,
     ctx: &TabContext,
@@ -307,13 +285,11 @@ pub(crate) fn delete_github_comment(
                 }
             }
         }
-        // The pull's cached list still holds whatever went.
         if deleted > 0 {
             github.invalidate_comments();
         }
         let replies = ids.len() - 1;
         match refused {
-            // Only the comment was posted, so its refusal says enough.
             Some(error) if replies == 0 => return Err(error.into()),
             Some(error) if deleted == replies => {
                 return Err(WorkspaceError::Failed(format!(
@@ -331,9 +307,6 @@ pub(crate) fn delete_github_comment(
     crate::annotations::delete_thread(ctx, id)
 }
 
-/// Edits a comment on GitHub first, and writes the local row only once GitHub
-/// took it; a row that was never posted, or has no PR recorded, is edited
-/// locally.
 pub(crate) fn update_github_comment(
     deps: &WorkspaceDeps,
     ctx: &TabContext,
@@ -351,7 +324,6 @@ pub(crate) fn update_github_comment(
         .iter()
         .find(|comment| comment.id == id)
         .ok_or_else(|| WorkspaceError::Failed(format!("Comment not found: {id}")))?;
-    // The local write's own refusals, checked before GitHub is touched.
     if row.author == "ai" {
         return Err(WorkspaceError::Failed(
             "Cannot edit AI-generated text".into(),
@@ -369,16 +341,11 @@ pub(crate) fn update_github_comment(
             .map_err(|error| {
                 WorkspaceError::Failed(format!("Failed to update comment: {error}"))
             })?;
-        // The pull's cached list still holds the old body.
         github.invalidate_comments();
     }
     crate::annotations::update_thread_message(ctx, id, text)
 }
 
-/// The edit of one thread message. A question or note is local; any other
-/// id is a comments-sidecar row, and its effect reads the stored row to
-/// decide whether GitHub is edited first, so a page or frame that has not
-/// loaded the row yet cannot skip GitHub.
 pub fn edit_message(context: TabContext, id: String, body: String) -> Command {
     if id.starts_with("q-") || id.starts_with("n-") {
         Command::UpdateThreadMessage { context, id, body }
@@ -432,8 +399,6 @@ pub(crate) fn promote_to_comment(
         NewGitHubComment::from(promoted),
         Some(format!("c-promote-{id}")),
     )?;
-    // The source is replaced only once GitHub holds the comment, so a failure
-    // keeps it and a retry adopts the post.
     let removed = match crate::annotations::delete_thread(ctx, id) {
         Ok((_, removed)) => removed,
         Err(error) => {
@@ -511,8 +476,6 @@ pub(crate) fn promote_finding_to_comment(
         &files,
         expected_head,
     )?;
-    // The finding is removed only once GitHub holds the comment, so a failure
-    // keeps it and a retry adopts the post.
     if let Err(error) =
         er_store::kinds::finding_cleanup::remove_finding_from_sidecars(&ctx.er_dir, finding_id)
     {
@@ -538,8 +501,6 @@ pub(crate) fn promote_finding_to_comment(
     {
         log::warn!("promote: could not mark the finding promoted in review-rounds.json: {error}");
     }
-    // The review the finding left merges several sidecars, so the actor reads
-    // each reader's AI state again rather than patching one file.
     Ok((posted.id, stored_threads(ctx)))
 }
 

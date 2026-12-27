@@ -9,8 +9,6 @@ use er_store::{Artifact, Loaded};
 pub type PrCacheMap = Arc<Mutex<HashMap<String, Vec<PrInfo>>>>;
 pub type PrCacheFetchedAtMap = Arc<Mutex<HashMap<String, u64>>>;
 
-/// If every configured remote was fetched within this window, skip the startup
-/// full multi-remote sweep (the active project's remote is still refreshed first).
 const PR_CACHE_STARTUP_MAX_AGE_MS: u64 = 10 * 60 * 1000;
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
@@ -77,10 +75,6 @@ pub fn save_persisted_pr_cache(cache: &PrCacheMap, fetched_at: &PrCacheFetchedAt
     }
 }
 
-/// Merge fresh fetch results into the existing cache.
-///
-/// Successful remotes replace their old entries; failed remotes keep stale data.
-/// This is a pure function — no I/O, no locks — making it straightforward to test.
 pub(crate) fn merge_pr_results(
     existing: &mut HashMap<String, Vec<PrInfo>>,
     results: Vec<(String, Option<Vec<PrInfo>>)>,
@@ -89,18 +83,9 @@ pub(crate) fn merge_pr_results(
         if let Some(prs) = prs {
             existing.insert(remote, prs);
         }
-        // On failure: leave the existing entry untouched (stale is better than gone)
     }
 }
 
-/// Patch a single PR's `head_oid` in place. Used by the 30s per-PR head probe
-/// (`main.rs`, through the app owner) so the stale pill can light without
-/// waiting for the 10-min `pr_cache` sweep. Returns `true` iff the oid
-/// actually changed (caller bumps the desktop revision only then, to avoid
-/// churning polls on every tick).
-///
-/// Does NOT persist to disk — the next full `refresh_pr_cache` sweep persists.
-/// Keeps the probe off the disk-write path so a 30s cadence is cheap.
 pub(crate) fn patch_pr_head_oid(
     cache: &PrCacheMap,
     remote: &str,
@@ -271,8 +256,6 @@ pub fn active_project_remote() -> Option<String> {
         .filter(|s| !s.is_empty())
 }
 
-/// Refresh a single remote and merge into the cache. Used at startup so the
-/// active project's PR list is hot before the full multi-remote sweep runs.
 pub(crate) fn refresh_pr_cache_for_remote(
     github: Arc<dyn er_github::GitHub>,
     remote: &str,
@@ -320,8 +303,6 @@ fn refreshable_remotes(file: &projects::ProjectsFile) -> Vec<String> {
         .collect()
 }
 
-/// Refresh PRs for every project with a remote, two remotes at a time.
-/// Preserves stale cache entries for remotes that fail.
 pub(crate) fn refresh_pr_cache(
     github: Arc<dyn er_github::GitHub>,
     cache: &PrCacheMap,
@@ -415,26 +396,13 @@ const PR_LIST_CONCURRENCY: usize = 2;
 
 type RemoteFetch = (usize, String, Result<Vec<PrInfo>, String>, u128);
 
-/// Every open PR is fetched, however old. A stack's lower layers are often
-/// the oldest open PRs, and a single `--state all` window of the newest PRs
-/// dropped them from My PRs.
 const OPEN_PR_LIMIT: usize = 200;
-/// Closed/merged PRs only feed Recently merged and the inbox transitions, so
-/// the newest few are enough.
 const CLOSED_PR_LIMIT: usize = 50;
-/// Upper bound on how stale the closed list may get when no open PR has left
-/// the open list (a PR closed elsewhere that was never cached as open).
 const CLOSED_PR_MAX_AGE_MS: u64 = 15 * 60 * 1000;
 
-/// When each remote's closed list was last fetched. In memory only: after a
-/// restart the first refresh fetches it again.
 static CLOSED_FETCHED_AT: std::sync::LazyLock<Mutex<HashMap<String, u64>>> =
     std::sync::LazyLock::new(|| Mutex::new(HashMap::new()));
 
-/// Refresh one remote's PR list. The open list is fetched every time; the
-/// closed list only when it can have changed, so a routine refresh costs one
-/// `gh` call. When the closed call is skipped or fails, the cached closed
-/// entries are kept, so only a failed open call fails the refresh.
 pub fn fetch_prs_for_remote(
     github: Arc<dyn er_github::GitHub>,
     remote: &str,
@@ -480,10 +448,6 @@ pub fn fetch_prs_for_remote(
     Ok(merge_open_and_closed(open, closed))
 }
 
-/// Whether the closed list must be re-fetched: never fetched, older than
-/// [`CLOSED_PR_MAX_AGE_MS`], or a PR cached as open has left the open list —
-/// it was merged or closed, and Recently merged and the inbox transition need
-/// its new state now rather than at the next timed fetch.
 fn closed_fetch_needed(
     previous: &[PrInfo],
     open: &[PrInfo],
@@ -509,9 +473,6 @@ fn cached_closed(previous: Vec<PrInfo>, open: &[PrInfo]) -> Vec<PrInfo> {
         .collect()
 }
 
-/// Union of the open and closed lists, one entry per PR number. A PR that
-/// changed state between the two calls shows up in both; keep the entry
-/// GitHub touched last.
 fn merge_open_and_closed(open: Vec<PrInfo>, closed: Vec<PrInfo>) -> Vec<PrInfo> {
     let mut out: Vec<PrInfo> = Vec::with_capacity(open.len() + closed.len());
     for pr in open.into_iter().chain(closed) {

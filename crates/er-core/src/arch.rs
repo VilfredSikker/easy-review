@@ -1,7 +1,7 @@
 mod central;
 mod compare;
 mod facts;
-mod glob;
+pub(crate) mod glob;
 mod graph;
 mod layering;
 mod ports;

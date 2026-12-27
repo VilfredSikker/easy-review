@@ -1,7 +1,3 @@
-//! Actor behaviour: the round trip, events, failures, the guard, and the
-//! bounded wait. Every test owns its deadline: a stuck actor fails the test
-//! instead of hanging the suite.
-
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -152,7 +148,6 @@ fn a_command_without_a_reply_times_out_within_its_own_deadline() -> anyhow::Resu
         "the caller hung"
     );
 
-    // The actor was not blocked by the stalled command.
     let reply = handle.send_and_wait_with(Command::Ping, Duration::from_secs(2))?;
     assert_eq!(reply, Reply::Pong);
     Ok(())
@@ -180,8 +175,6 @@ fn the_actor_refuses_a_port_call_on_its_own_thread() -> anyhow::Result<()> {
         let _ = done_tx.send(result);
     });
 
-    // The probe panics the actor thread on purpose; its panic is expected and
-    // printed by the default hook.
     let result = done_rx.recv_timeout(Duration::from_secs(5))?;
     assert_eq!(result, Err(WorkspaceError::Disconnected));
     assert_eq!(TRIPS.load(Ordering::SeqCst), trips + 1);
@@ -190,7 +183,6 @@ fn the_actor_refuses_a_port_call_on_its_own_thread() -> anyhow::Result<()> {
 
 #[test]
 fn the_actor_loop_never_dereferences_a_port() {
-    // The loop, its reload gate, and the content patches it applies.
     for (file, source) in [
         ("actor.rs", include_str!("actor.rs")),
         ("content.rs", include_str!("content.rs")),
@@ -212,9 +204,6 @@ fn the_actor_loop_never_dereferences_a_port() {
     );
 }
 
-/// Times the real routed open command: parse the target, fetch the PR state
-/// through the scripted port off-actor, apply the result, answer the caller.
-/// The baseline is the same effect called directly with the same port.
 #[test]
 #[ignore = "latency harness: run with --ignored --nocapture and paste the numbers in the PR; never a CI assertion"]
 fn the_actor_hop_stays_within_the_latency_budget() -> anyhow::Result<()> {
@@ -224,13 +213,10 @@ fn the_actor_hop_stays_within_the_latency_budget() -> anyhow::Result<()> {
     let deps = WorkspaceDeps::new(Ports::with_github(github_port));
     let target = remote_pr();
 
-    // Baseline: the same effect called directly, with the same scripted port.
     let direct = median_duration(RUNS, || Ok(resolve_target(&deps, &target).map(|_| ())?))?;
 
     let handle = spawn(deps);
     handle.send_and_wait_with(open_remote(), Duration::from_secs(5))?;
-    // Every timed command must do the real work — parse, the off-actor port
-    // call, the apply — or the comparison times an empty round trip.
     let calls_before = github.calls().len();
     let actor = median_duration(RUNS, || {
         Ok(handle
@@ -338,7 +324,6 @@ diff --git a/src/b.rs b/src/b.rs
         }
     }
 
-    /// A temp root and one bucket under it. The caller keeps the root alive.
     fn temp_bucket() -> anyhow::Result<(tempfile::TempDir, String)> {
         let dir = tempfile::tempdir()?;
         let bucket = dir.path().join("bucket");
@@ -346,10 +331,6 @@ diff --git a/src/b.rs b/src/b.rs
         Ok((dir, bucket.to_string_lossy().into_owned()))
     }
 
-    /// The two reply callers, pinned side by side (P80.1b, option B). For one
-    /// anchored parent on the old side across two lines, the workspace effect
-    /// re-reads the anchor from the diff it fetched, on the new side and one
-    /// line; MCP fetches nothing and copies the parent's row.
     #[test]
     fn a_service_reply_re_anchors_and_an_mcp_reply_copies_its_parent() -> anyhow::Result<()> {
         let (dir, bucket) = temp_bucket()?;
@@ -695,9 +676,6 @@ diff --git a/src/b.rs b/src/b.rs
         })
     }
 
-    /// A remote PR tab carries the directory it was opened from as its root.
-    /// Its write reaches the remote's actor, opened with no local root, and is
-    /// accepted there: both name the same workspace.
     #[test]
     fn a_remote_tab_write_matches_the_remote_workspace() -> anyhow::Result<()> {
         let dir = tempfile::tempdir()?;
@@ -791,8 +769,6 @@ diff --git a/src/b.rs b/src/b.rs
             let map = er_store::kinds::session::load_reviewed(&store, &scope)?;
             assert!(map.is_empty(), "a refused write changes nothing");
 
-            // Each GitHub comment command is refused before its effect reaches
-            // the poster.
             let stale = || context(&bucket_text, "/repo-b");
             let late = || "too late".to_string();
             let comments = [
@@ -1360,7 +1336,6 @@ index 1111111..a2f0ef4 100644
             is_remote: true,
             remote_repo: Some("acme/widgets".to_string()),
             pr_number: Some(7),
-            // A remote tab has no checkout to diff against.
             local_branch_view: None,
             ..context(bucket, "/repo")
         }
@@ -1674,7 +1649,6 @@ index 1111111..a2f0ef4 100644
             ..pr_context(&private)
         };
         let now = er_core::clock::now_rfc3339();
-        // The comment the first attempt landed, as the retry lists it.
         let on_github: er_github::GitHubComment = serde_json::from_value(serde_json::json!({
             "id": 77, "body": "retry me", "path": "src/b.rs", "line": 2, "original_line": 2,
             "side": "RIGHT", "in_reply_to_id": null, "user": { "login": "you" },
@@ -1693,15 +1667,12 @@ index 1111111..a2f0ef4 100644
                 id: "q-retry-1".to_string(),
                 body: body.map(str::to_string),
             };
-            // A read-only bucket makes the source removal fail after the post.
             std::fs::set_permissions(&private, std::fs::Permissions::from_mode(0o555))?;
             let first = handle.send_and_wait_with(promote(None), Duration::from_secs(5));
             std::fs::set_permissions(&private, std::fs::Permissions::from_mode(0o755))?;
             assert!(first.is_err(), "the removal failure is reported: {first:?}");
             assert_eq!(calls_to(&github, "post_line_comment("), 1);
 
-            // The dialog keeps an edit open after the error; sending it adopts
-            // the earlier post and still removes the source.
             let edited = promote(Some("retry me, edited"));
             let retried = handle.send_and_wait_with(edited, Duration::from_secs(5))?;
             let id = "gh-77".to_string();

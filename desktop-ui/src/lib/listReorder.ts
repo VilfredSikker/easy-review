@@ -1,11 +1,3 @@
-/**
- * Insertion-slot math for HTML5 list reorder (tabs, sidebar projects).
- *
- * `dropSlot` is the gap index in `0..=len` (before item 0 … after the last
- * item). Removing `from` before inserting means a slot past the source maps
- * to `slot - 1` as the destination index.
- */
-
 export function dropSlot(
   clientPos: number,
   start: number,

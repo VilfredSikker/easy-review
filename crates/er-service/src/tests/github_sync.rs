@@ -1,6 +1,3 @@
-//! Comment sync and the pending review through the actor, against a scripted
-//! GitHub. No test here runs `gh`: an unscripted call answers with an error.
-
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -153,8 +150,6 @@ fn comments_path(bucket: &str) -> anyhow::Result<String> {
     )
 }
 
-/// The guard sees only `deps.ports()`, so the bundle read is held and the
-/// actor must answer meanwhile: a fetch on the actor thread would block it.
 #[test]
 fn the_sync_fetch_runs_off_the_actor_thread() -> anyhow::Result<()> {
     let (dir, bucket) = seeded_bucket()?;
@@ -516,8 +511,6 @@ fn approving_your_own_pr_is_refused_before_the_submit() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// ADR 0055 through the service: the caller sees GitHub's classification, not
-/// a sentence it would have to read.
 #[test]
 fn a_github_error_crosses_the_service_typed() -> anyhow::Result<()> {
     let refused = GhError::Unprocessable {

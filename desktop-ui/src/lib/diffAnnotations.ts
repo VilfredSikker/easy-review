@@ -1,11 +1,3 @@
-/** Pure annotation placement helpers for the diff view.
- *
- * Extracted from DiffView.svelte so the same placement logic can be reused
- * by the flat cross-file virtualizer.
- *
- * All exports are pure functions of their inputs. No Svelte state is captured.
- */
-
 import {
   ALL_REVIEWERS,
   filterByAgent,
@@ -28,22 +20,14 @@ import {
 export { ALL_VISIBLE, type CommentVisibility };
 
 export interface AnnotationIndex {
-  /** `${file}:${line}` → findings anchored to that line. */
   findingsByFileLine: Map<string, FlatFinding[]>;
-  /** `${file}` → findings without a line anchor. */
   findingsByFile: Map<string, FlatFinding[]>;
-  /** finding id → finding. Fast lookup for flat model row dispatch. */
   findingMap: Map<string, FlatFinding>;
   findingFiles: Set<string>;
-  /** thread id → thread snapshot. Includes both ai.threads and per-hunk threads. */
   threadMap: Map<string, ThreadView>;
-  /** Thread IDs owned by a finding (rendered inside the finding card, not as standalone thread). */
   findingThreadIds: Set<string>;
-  /** `${path}#${hunkIdx}` → ThreadView[] from `file.hunks[].threads`. */
   threadsByHunk: Map<string, ThreadView[]>;
-  /** Per-file thread anchor ranges for persistent multi-line highlights. */
   threadRangesByFile: Map<string, ThreadAnchorRange[]>;
-  /** Stable hash; see annotationVersion. */
   version: number;
 }
 
@@ -63,8 +47,6 @@ export function threadReviewSide(t: ThreadView): "old" | "new" {
   return t.side === "LEFT" ? "old" : "new";
 }
 
-/** Split-view pane for a finding. New-side if the line has a new_num; old-side
- *  only when it is a del-only line. No line → new (matches unset thread side). */
 export function findingReviewSide(f: FlatFinding, hunkLines: Line[]): "old" | "new" {
   if (f.line === null) return "new";
   if (hunkLines.some((l) => l.new_num === f.line)) return "new";
@@ -93,12 +75,6 @@ export type FindingView = {
   minTrust: Confidence;
 };
 
-/**
- * Mirrors the engine's `Confidence::trust_rank`: lower is more trustworthy.
- *
- * Exported for the card that orders rows by grade — one ranking, so the sort
- * and the gate cannot disagree about which grade outranks which.
- */
 export const TRUST_RANK: Record<Confidence, number> = {
   confirmed: 0,
   tentative: 1,
@@ -135,29 +111,14 @@ const CONFIDENCE_GLYPH: Record<Confidence, string> = {
   dropped: "✗",
 };
 
-/** The one-letter glyph a grade draws as. Both front ends and every surface in
- *  this one use it, so a grade reads the same wherever it appears. */
 export function confidenceGlyph(confidence: Confidence): string {
   return CONFIDENCE_GLYPH[confidence];
 }
 
-/**
- * Escalations need human review even when their confidence is below the gate.
- *
- * Activity is not this function's business: the backend never sends a dropped
- * finding, and resolved ones arrive in their own array.
- */
 export function findingPassesTrust(f: FlatFinding, minTrust: Confidence): boolean {
   return f.arbiter_verdict === "escalated" || TRUST_RANK[f.confidence] <= TRUST_RANK[minTrust];
 }
 
-/**
- * The findings the diff should draw.
- *
- * Resolved findings travel in a separate array so nothing reading `findings`
- * changes meaning; this is the one place they merge back in, and only when the
- * viewer has asked. The gate then applies to both.
- */
 export function findingsForDiff(ai: AiWithResolved, view: FindingView): FlatFinding[] {
   const visible = view.showResolved
     ? [...ai.findings, ...(ai.resolved_findings ?? [])]
@@ -167,14 +128,11 @@ export function findingsForDiff(ai: AiWithResolved, view: FindingView): FlatFind
 
 export type FindingSeverityFilter = "all" | FlatFinding["severity"];
 
-/** The reviewer-side filters an index is built under; both default to showing everything. */
 export interface AnnotationFilters {
   agentFilter?: AgentFilter;
   severityFilter?: FindingSeverityFilter;
 }
 
-/** One hunk's lookup inputs. The row builders create it once per hunk, so the
- *  per-row queries below take only what varies by row. */
 export interface HunkQuery {
   idx: AnnotationIndex;
   filePath: string;
@@ -323,7 +281,6 @@ export function buildAnnotationIndex(
   };
 }
 
-/** Branch mode: match hunk_index when set. Other modes: line number only. */
 function findingMatchesHunk(f: FlatFinding, hunkIndex: number, mode: string): boolean {
   if (mode !== "branch") return true;
   return f.hunk_index === null || f.hunk_index === hunkIndex;
@@ -487,8 +444,6 @@ export function fallbackThreadsForHunk(
   });
 }
 
-/** Exposed for callers that need the visibility filter against a raw thread list
- *  (e.g. DiffView's current template that filters `hunk.threads` directly). */
 export function applyThreadVisibility(
   threads: ThreadView[],
   findingThreadIds: Set<string>,

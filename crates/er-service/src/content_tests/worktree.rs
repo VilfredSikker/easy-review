@@ -13,7 +13,6 @@ use crate::protocol::{Command, Reply};
 use crate::worktree::Write;
 use crate::{spawn, WorkspaceHandle};
 
-// The lint gate reads this file alone, without the module's `cfg(test)`.
 #[cfg(test)]
 fn run_git(dir: &str, args: &[&str]) -> String {
     let out = Git::new("git")
@@ -24,8 +23,6 @@ fn run_git(dir: &str, args: &[&str]) -> String {
     String::from_utf8_lossy(&out.stdout).into_owned()
 }
 
-/// A repo on `main` with `src/a.rs` committed, its identity set locally so a
-/// commit through the port needs no global config.
 fn repo_at(dir: &str) {
     run_git(dir, &["init", "-q", "-b", "main"]);
     for (key, value) in [
@@ -96,8 +93,6 @@ fn revision(handle: &WorkspaceHandle, key: TabKey) -> u64 {
     content.diff.revision
 }
 
-/// A commit run on the actor thread would trip the port guard there, and the
-/// reply would never come.
 #[test]
 fn a_commit_runs_off_the_actor_thread() -> anyhow::Result<()> {
     with_root(|repo| {
@@ -336,7 +331,6 @@ fn an_unreadable_parent_clears_the_committed_view() -> anyhow::Result<()> {
         let committed = || content_of(&handle.view(), key).map(|c| c.diff.meta.committed_unpushed);
         assert!(committed()?, "the commit did not mark the view");
 
-        // The same tree as a root commit, which has no parent.
         run_git(repo, &["checkout", "-q", "--orphan", "root"]);
         run_git(repo, &["commit", "-q", "-m", "root"]);
         send(&handle, super::refresh(key));

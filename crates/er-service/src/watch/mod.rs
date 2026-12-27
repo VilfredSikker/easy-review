@@ -1,7 +1,8 @@
 use anyhow::Result;
 use notify::{RecommendedWatcher, RecursiveMode};
 use notify_debouncer_mini::{new_debouncer, DebouncedEventKind};
-use std::path::Path;
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::Duration;
 
@@ -16,6 +17,7 @@ pub struct FileWatcher {
 
 impl FileWatcher {
     pub fn new(root: &Path, debounce_ms: u64, tx: mpsc::Sender<WatchEvent>) -> Result<Self> {
+        let repo = WatchedRepo::new(root);
         let mut debouncer = new_debouncer(
             Duration::from_millis(debounce_ms),
             move |result: std::result::Result<
@@ -29,6 +31,7 @@ impl FileWatcher {
                         .map(|e| e.path.to_string_lossy().to_string())
                         .filter(|p| is_reported(p))
                         .collect();
+                    let paths = repo.without_gitignored(&er_git::CliGit, paths);
 
                     if !paths.is_empty() {
                         let _ = tx.send(WatchEvent::FilesChanged(paths));
@@ -42,6 +45,49 @@ impl FileWatcher {
         Ok(Self {
             _watcher: debouncer,
         })
+    }
+}
+
+struct WatchedRepo {
+    root: String,
+    prefixes: Vec<PathBuf>,
+}
+
+impl WatchedRepo {
+    fn new(root: &Path) -> Self {
+        let mut prefixes = vec![root.to_path_buf()];
+        prefixes.extend(std::fs::canonicalize(root).ok().filter(|real| real != root));
+        Self {
+            root: root.to_string_lossy().into_owned(),
+            prefixes,
+        }
+    }
+
+    fn relative(&self, path: &str) -> Option<String> {
+        if path.contains("/.git/") {
+            return None;
+        }
+        let path = Path::new(path);
+        self.prefixes
+            .iter()
+            .find_map(|prefix| path.strip_prefix(prefix).ok())
+            .filter(|rel| !rel.as_os_str().is_empty())
+            .map(|rel| rel.to_string_lossy().into_owned())
+    }
+
+    fn without_gitignored(&self, git: &dyn er_git::Git, paths: Vec<String>) -> Vec<String> {
+        let relative: Vec<Option<String>> = paths.iter().map(|path| self.relative(path)).collect();
+        let checked: Vec<String> = relative.iter().flatten().cloned().collect();
+        if checked.is_empty() {
+            return paths;
+        }
+        let ignored: HashSet<String> = git.gitignored_paths(&self.root, &checked);
+        paths
+            .into_iter()
+            .zip(relative)
+            .filter(|(_, rel)| rel.as_ref().is_none_or(|rel| !ignored.contains(rel)))
+            .map(|(path, _)| path)
+            .collect()
     }
 }
 
@@ -143,12 +189,13 @@ fn push_event(
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
     use std::sync::mpsc;
     use std::time::Duration;
 
     use er_store::{ArtifactStore, BranchView, Pattern, Registry, RelPath, Scope, Slug};
 
-    use super::{collect_store_events, is_reported, StoreWatcher};
+    use super::{collect_store_events, is_reported, StoreWatcher, WatchedRepo};
 
     #[test]
     fn store_watcher_reports_a_bucket_write() {
@@ -173,6 +220,49 @@ mod tests {
         let event = rx.recv_timeout(Duration::from_secs(5)).unwrap();
         assert_eq!(event.scope, scope);
         assert_eq!(event.kind, "test");
+    }
+
+    #[test]
+    fn a_write_under_a_gitignored_path_is_not_reported() {
+        let root = tempfile::TempDir::new().unwrap();
+        let git = |args: &[&str]| {
+            let status = std::process::Command::new("git")
+                .args(args)
+                .current_dir(root.path())
+                .output()
+                .unwrap()
+                .status;
+            assert!(status.success(), "git {args:?}");
+        };
+        git(&["init", "-q"]);
+        std::fs::write(root.path().join(".gitignore"), "target/\n*.log\n").unwrap();
+        std::fs::create_dir_all(root.path().join("target/debug")).unwrap();
+        let repo = WatchedRepo::new(root.path());
+        let at = |rel: &str| root.path().join(rel).to_string_lossy().into_owned();
+        let written = vec![
+            at("src/main.rs"),
+            at("target/debug/build.o"),
+            at("target"),
+            at("run.log"),
+            at(".git/index"),
+        ];
+
+        let reported = repo.without_gitignored(&er_git::CliGit, written);
+
+        assert_eq!(reported, [at("src/main.rs"), at(".git/index")]);
+    }
+
+    #[test]
+    fn a_batch_with_nothing_to_check_asks_git_nothing() {
+        let repo = WatchedRepo::new(Path::new("/repo"));
+        let git = er_git::FakeGit::default();
+        let paths = vec![
+            "/repo/.git/index".to_string(),
+            "/elsewhere/a.rs".to_string(),
+        ];
+
+        assert_eq!(repo.without_gitignored(&git, paths.clone()), paths);
+        assert!(git.calls().is_empty());
     }
 
     #[test]

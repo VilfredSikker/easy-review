@@ -10,7 +10,6 @@ export type MarkdownNode =
   | { t: "code"; lang: string; v: string }
   | { t: "table"; align: CellAlign[]; header: string[]; rows: string[][] };
 
-/** Split a GFM table row into its cells, honoring escaped pipes (`\|`). */
 function splitRow(line: string): string[] {
   let s = line.trim();
   if (s.startsWith("|")) s = s.slice(1);
@@ -42,7 +41,6 @@ function cellAlign(left: boolean, right: boolean): CellAlign {
   return null;
 }
 
-/** A delimiter row is the second line of a GFM table, e.g. `| --- | :--: |`. */
 function parseDelimiterRow(line: string): CellAlign[] | null {
   if (!line.includes("-")) return null;
   const cells = splitRow(line);
@@ -55,7 +53,6 @@ function parseDelimiterRow(line: string): CellAlign[] | null {
   return align.length ? align : null;
 }
 
-/** A block parsed at `lines[i]`, and the index of the first line after it. */
 type BlockParse = { node: MarkdownNode; next: number } | null;
 
 function parseHeading(lines: string[], i: number): BlockParse {
@@ -75,8 +72,6 @@ function parseFence(lines: string[], start: number): BlockParse {
   return { node: { t: "code", lang, v: code.join("\n") }, next: i };
 }
 
-// GFM table: a row containing a pipe followed by a delimiter row whose
-// column count matches the header (else it's prose above a `---` rule).
 function parseTable(lines: string[], start: number, budget: TableBudget): BlockParse {
   const line = lines[start];
   if (!line.includes("|") || start + 1 >= lines.length) return null;
@@ -215,7 +210,6 @@ function takeSpans(escaped: string): { text: string; drawn: string[] } {
   return { text: text + escaped.slice(from), drawn };
 }
 
-/** Render inline markdown (bold, italic, code, links, bare URLs) to safe HTML. */
 export function renderInline(s: string): string {
   const escaped = s
     .replace(/&/g, "&amp;")

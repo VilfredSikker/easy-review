@@ -70,12 +70,6 @@ export function inboxCategoryLabel(category: string): string {
   return INBOX_CATEGORY_LABELS.other;
 }
 
-/** Which project an inbox item belongs to, for the per-project filter chips.
- *
- *  A stored id counts only while that project exists. Items outlive projects:
- *  one can be deleted, and older items name phantom projects that were
- *  registered from a subdirectory before roots were normalized to the
- *  repository root. Trusting a dead id hid those items behind every chip. */
 export function inboxItemProjectId(
   item: InboxItemView,
   projects: ProjectView[],
@@ -87,7 +81,6 @@ export function inboxItemProjectId(
     const match = projects.find((p) => p.root_path && p.root_path === root);
     if (match) return match.id;
   }
-  // GitHub hands back either spelling of an owner, so compare case-insensitively.
   const remote = item.target.remote?.toLowerCase();
   if (remote) {
     const match = projects.find((p) => p.remote?.toLowerCase() === remote);

@@ -1,62 +1,29 @@
 <script lang="ts">
-  import { listReviewRevisions, readReviewJson } from "$lib/stores/annotationReads";
+  import { readReviewJson } from "$lib/stores/annotationReads";
   import { app } from "$lib/stores/app.svelte";
   import { pageView } from "$lib/stores/pageView.svelte";
-  import { tabsResource } from "$lib/stores/tabsResource.svelte";
   import { copyToClipboard } from "$lib/clipboard";
-
-  interface RevisionSummary {
-    revision_id: string;
-    created_at: string;
-    scope: string;
-    diff_hash: string;
-    active: boolean;
-    agents: string[];
-  }
+  import { asErError } from "$lib/protocol/client";
 
   const { onBack }: { onBack?: () => void } = $props();
 
-  let revisions = $state<RevisionSummary[]>([]);
-  let selectedRevisionId = $state<string>("");
-  let lastRevisionsTab = $state(-1);
-
   const commands = $derived(pageView.current?.agent_commands ?? []);
   const log = $derived(pageView.current?.agent_log ?? []);
-
-  async function loadRevisions() {
-    revisions = await listReviewRevisions();
-    const preferred = revisions.find((r) => r.active) ?? revisions[0];
-    selectedRevisionId = preferred?.revision_id ?? "";
-  }
 
   async function copyReviewJson() {
     try {
       const content = await readReviewJson();
       await copyToClipboard(content);
       app.showToast("success", `Copied findings JSON (${content.length} bytes)`);
-    } catch {
-      app.showToast("error", "No review found for the selected revision");
+    } catch (e) {
+      app.showToast("error", `Copy failed: ${asErError(e).message}`);
     }
   }
-
-  $effect(() => {
-    const tab = tabsResource.tabs.length > 0 ? tabsResource.active : -1;
-    if (tab === lastRevisionsTab) return;
-    lastRevisionsTab = tab;
-    void loadRevisions();
-  });
 </script>
 
 <div class="flex-1 min-w-0 overflow-hidden flex flex-col">
   <div class="h-10 px-4 border-b border-hairline bg-ink-870 flex items-center gap-2 text-sm">
     <span class="text-fg-2">Agent Output</span>
-    {#if revisions.length > 0}
-      <select bind:value={selectedRevisionId} class="ml-2 bg-bg border border-border rounded px-2 py-1 text-xs">
-        {#each revisions as rev (rev.revision_id)}
-          <option value={rev.revision_id}>{rev.active ? "active · " : ""}{rev.revision_id}</option>
-        {/each}
-      </select>
-    {/if}
     <button type="button" class="ml-auto px-2 py-1 text-xs border border-border rounded hover:bg-hover" onclick={copyReviewJson}>
       Copy findings JSON
     </button>

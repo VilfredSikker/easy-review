@@ -4,7 +4,6 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { jumpToUnreviewed, nextFile, nextHunk, prevFile, prevHunk, type FileMove } from "./navigation";
 
-/** The fixture the core navigation functions answer too (`crates/er-core/tests/navigation_fixture.rs`). */
 const FIXTURE = join(dirname(fileURLToPath(import.meta.url)), "../../../crates/er-core/tests/fixtures/navigation_cases.json");
 
 interface Cases {
@@ -23,7 +22,6 @@ interface Cases {
 
 const cases = JSON.parse(readFileSync(FIXTURE, "utf8")) as Cases;
 
-/** A move as the fixture writes it. */
 const encoded = (move: FileMove) => ("idx" in move ? [move.kind, move.idx] : [move.kind]);
 
 describe("the shared navigation fixture", () => {

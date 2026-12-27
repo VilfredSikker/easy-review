@@ -14,10 +14,10 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 const openPr: GithubStatusRecord = {
-  owner: "reshape",
+  owner: "northwind",
   repo: "easy-review",
   number: 1756,
-  url: "https://github.com/reshape/easy-review/pull/1756",
+  url: "https://github.com/northwind/ledger/pull/1756",
   state: "OPEN",
   is_draft: false,
   title: "Reorder db migrations to unblock deployment",

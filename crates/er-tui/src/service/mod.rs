@@ -1,10 +1,3 @@
-//! The TUI: tabs open on the service, and each frame draws the published tab
-//! content beside the TUI's own view state.
-//!
-//! Keys pick their action from the key table; navigation runs on the
-//! `TuiView`, and anything that changes domain state goes to the service as a
-//! command, sent without waiting.
-
 mod agent_log;
 mod ai_picker;
 mod ai_runs;

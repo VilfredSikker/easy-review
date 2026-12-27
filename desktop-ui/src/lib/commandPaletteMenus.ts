@@ -1,7 +1,3 @@
-// The palette's non-AI menus: Actions, Navigate, View & Layout, PR and Files.
-// The AI menu stays in CommandPalette.svelte because it drives the palette's
-// own provider picker and reviewer view.
-
 import { app } from "$lib/stores/app.svelte";
 import { runPerfToggle, windowPerfHook } from "$lib/perf/monitor";
 import { pageView } from "$lib/stores/pageView.svelte";
@@ -45,14 +41,12 @@ export interface CommandItem {
   group: PaletteGroup;
   kbd?: string;
   run: () => void;
-  /** Files rows show the basename and keep the full path for matching. */
   file?: { path: string; additions: number; deletions: number };
   submenuItems?: CommandItem[];
   view?: "reviewers";
 }
 
 export interface PaletteRunners {
-  /** Close, let the palette paint away, then run an IPC-heavy action. */
   dismissAndRun: (fn: () => unknown) => void;
   dismissLocal: (fn: () => void) => void;
   activeDiff: () => DiffListState;
@@ -129,10 +123,8 @@ function exportItems(r: PaletteRunners): CommandItem[] {
   ];
 }
 
-/** Copy branch / worktree path / reveal: the branch context bar's quick actions. */
 function checkoutItems(snapshot: PageView | null, r: PaletteRunners): CommandItem[] {
   const branch = resolveContextIdentity(snapshot).branch;
-  // Remote PR tabs have no local checkout, so there is no path to offer.
   const worktree = resolveTabRoot(snapshot, activeTabOf()) || null;
   const items: CommandItem[] = [];
   if (branch) {
@@ -255,7 +247,6 @@ const PAGES: { page: ReviewPageName; key: string; label: string }[] = [
   { page: "diff", key: "3", label: "Go to Diff" },
 ];
 
-/** Only pages the shell can draw are listed: an unavailable page's key does nothing. */
 function pageItems(r: PaletteRunners): CommandItem[] {
   const shown = shownReviewPage(r.nav.current);
   return PAGES.filter(({ page }) => r.nav.pageAvailable(page)).map(({ page, key, label }) => ({
@@ -323,10 +314,6 @@ export function navigateMenu(snapshot: PageView | null, r: PaletteRunners): Comm
   ];
 }
 
-/**
- * The Local Branch | PR Diff switch as one row naming the side it goes to.
- * A tour attached to the PR diff counts as PR, as in the toggle (ADR 0025).
- */
 function sourceItem(snapshot: PageView | null, r: PaletteRunners): CommandItem | null {
   const tab = activeTabOf();
   if (!snapshot || !tab) return null;
@@ -471,7 +458,6 @@ export function filesMenu(snapshot: PageView | null, r: PaletteRunners): Command
     group: "Files in this diff" as const,
     file: { path: file.path, additions: file.additions, deletions: file.deletions },
     run: () => r.dismissAndRun(() => {
-      // Mirror FileTree.jumpToFile: select + scroll the flat diff to the file.
       void r.activeDiff().nav.scrollToFile(file.path);
       return app.cmd("select_file", { idx: file.source_index });
     }),

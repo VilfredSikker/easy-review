@@ -7,8 +7,6 @@
 
   const nav = getNavigator();
 
-  // Counted per PR, like the Inbox page's rows, so the badge matches what the
-  // reader finds when they click through.
   const unreadPrs = $derived(
     groupInboxThreads(inboxResource.items, projectsResource.projects).filter(isThreadUnread).length,
   );

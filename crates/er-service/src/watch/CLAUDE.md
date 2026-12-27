@@ -19,6 +19,11 @@ burst of edits produces one refresh.
 path containing `/.er/` — an `.er/` directory left in a repo by an older
 version or another tool must not refresh the diff.
 
+Paths the repo ignores are dropped too: each debounced batch asks
+`git check-ignore` once, so a build writing under `target/` or `node_modules/`
+does not reload the diff. The watch itself stays recursive, so an ignored tree
+still costs inotify watches.
+
 AI sidecars never arrive this way: they sit outside the repo root, under
 managed storage. They are polled instead, by `check_ai_files_changed()`
 comparing `er_dir()` mtimes.
