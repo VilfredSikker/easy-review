@@ -333,12 +333,9 @@ pub fn resolve_invocation(
 }
 
 fn inject_allowed_tools(args: &mut Vec<String>, tools: &[&str]) {
-    for tool in tools.iter().rev() {
-        if has_option_value(args, "--allowedTools", tool) {
-            continue;
-        }
-        args.insert(0, (*tool).to_string());
-        args.insert(0, "--allowedTools".to_string());
+    let approval = format!("--allowedTools={}", tools.join(","));
+    if !args.contains(&approval) {
+        args.insert(0, approval);
     }
 }
 
@@ -356,6 +353,7 @@ fn inject_stream_json(args: &mut Vec<String>, family: CliFamily) {
     }
 }
 
+#[cfg(test)]
 fn has_option_value(args: &[String], option: &str, value: &str) -> bool {
     args.windows(2)
         .any(|pair| pair[0] == option && pair[1] == value)
@@ -758,6 +756,12 @@ mod tests {
             (
                 "claude",
                 "claude",
+                &["--allowedTools", "Read", "Bash", "--print", "{prompt}"],
+            ),
+            ("claude", "claude", &["--allowed-tools", "Grep", "Edit"]),
+            (
+                "claude",
+                "claude",
                 &["--allowedTools=Read,Write", "--print", "{prompt}"],
             ),
             (
@@ -786,6 +790,16 @@ mod tests {
     }
 
     #[test]
+    fn a_read_only_run_accepts_several_read_only_claude_tool_approvals() {
+        let config = hub_with(
+            "claude",
+            "claude",
+            &["--allowedTools", "Read", "Grep", "--print", "{prompt}"],
+        );
+        assert!(provider_spec(&config.ai_hub, "probe", "m", None, Some("/run")).is_ok());
+    }
+
+    #[test]
     fn a_read_only_claude_run_denies_the_write_tools_and_pins_the_permission_mode() {
         let config = hub_with("claude", "claude", &["--print", "-p", "{prompt}"]);
         let card = resolved(&config, AgentAccessProfile::ReadOnly).args;
@@ -794,11 +808,8 @@ mod tests {
             .args;
         for args in [&card, &arena] {
             assert!(
-                has_option_value(
-                    args,
-                    "--disallowedTools",
-                    "Write,Edit,MultiEdit,NotebookEdit"
-                ),
+                args.iter()
+                    .any(|arg| arg == "--disallowedTools=Write,Edit,MultiEdit,NotebookEdit"),
                 "{args:?}"
             );
             assert!(
@@ -923,12 +934,11 @@ mod tests {
                     "{access:?} pre-approves {rule}"
                 );
             }
-            for tool in ["Read", "Grep", "Glob"] {
-                assert!(
-                    has_option_value(&args, "--allowedTools", tool),
-                    "{access:?} lost {tool}"
-                );
-            }
+            assert!(
+                args.iter()
+                    .any(|arg| arg == "--allowedTools=Read,Grep,Glob"),
+                "{access:?} lost the read-only tool approvals: {args:?}"
+            );
         }
     }
 

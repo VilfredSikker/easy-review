@@ -299,12 +299,14 @@ fn claude_invocation_injects_tools_effort_and_live_protocol() {
     .unwrap();
     assert_eq!(invocation.family, CliFamily::Claude);
     assert_eq!(invocation.output_protocol, OutputProtocol::ClaudeStreamJson);
-    assert!(has_option_value(&invocation.args, "--allowedTools", "Read"));
-    assert!(!has_option_value(
-        &invocation.args,
-        "--allowedTools",
-        "Write"
-    ));
+    assert!(invocation
+        .args
+        .iter()
+        .any(|arg| arg == "--allowedTools=Read,Grep,Glob"));
+    assert!(!invocation
+        .args
+        .iter()
+        .any(|arg| arg.starts_with("--allowedTools") && arg.contains("Write")));
     assert!(has_option_value(&invocation.args, "--effort", "high"));
     assert!(has_option_value(
         &invocation.args,
@@ -555,7 +557,7 @@ fn family_override_drives_opencode_and_claude_injection() {
     )
     .unwrap();
     assert_eq!(claude.family, CliFamily::Claude);
-    assert!(claude.args.iter().any(|a| a == "--allowedTools"));
+    assert!(claude.args.iter().any(|a| a.starts_with("--allowedTools=")));
     assert!(!claude.args.iter().any(|a| a == "--auto"));
 }
 

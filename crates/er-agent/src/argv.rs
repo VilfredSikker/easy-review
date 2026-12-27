@@ -295,6 +295,24 @@ fn flag_values<'a>(args: &'a [String], flag: &str) -> Vec<&'a str> {
         .collect()
 }
 
+fn variadic_flag_values<'a>(args: &'a [String], flag: &str) -> Vec<&'a str> {
+    let joined = format!("{flag}=");
+    let mut values = Vec::new();
+    for (index, arg) in args.iter().enumerate() {
+        if arg == flag {
+            values.extend(
+                args[index + 1..]
+                    .iter()
+                    .take_while(|value| !value.starts_with('-'))
+                    .map(String::as_str),
+            );
+        } else if let Some(value) = arg.strip_prefix(&joined) {
+            values.push(value);
+        }
+    }
+    values
+}
+
 pub fn enforce_read_only_launch(family: CliFamily, args: &mut Vec<String>) -> anyhow::Result<()> {
     match family {
         CliFamily::Claude => {
@@ -314,7 +332,7 @@ pub fn enforce_read_only_launch(family: CliFamily, args: &mut Vec<String>) -> an
                 );
             }
             for flag in ["--allowedTools", "--allowed-tools"] {
-                let widened = flag_values(args, flag).into_iter().any(|rule| {
+                let widened = variadic_flag_values(args, flag).into_iter().any(|rule| {
                     rule.split([',', ' '])
                         .filter(|tool| !tool.is_empty())
                         .any(|tool| !CLAUDE_READ_ONLY_TOOLS.contains(&tool))
@@ -325,10 +343,7 @@ pub fn enforce_read_only_launch(family: CliFamily, args: &mut Vec<String>) -> an
                     );
                 }
             }
-            let mut ceiling = vec![
-                "--disallowedTools".to_string(),
-                CLAUDE_WRITE_TOOLS.to_string(),
-            ];
+            let mut ceiling = vec![format!("--disallowedTools={CLAUDE_WRITE_TOOLS}")];
             if modes.is_empty() {
                 ceiling.extend(["--permission-mode".to_string(), "default".to_string()]);
             }

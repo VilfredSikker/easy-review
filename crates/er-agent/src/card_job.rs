@@ -411,9 +411,10 @@ mod tests {
         config.agent.command = "claude".into();
         config.agent.args = vec!["--print".into(), "-p".into(), "{prompt}".into()];
         let inv = plan_card_ai_invocation(&config, None, None, None, "/repo".into());
-        assert!(inv.args.iter().any(|a| a == "Read"));
-        assert!(inv.args.iter().any(|a| a == "Grep"));
-        assert!(inv.args.iter().any(|a| a == "Glob"));
+        assert!(inv
+            .args
+            .iter()
+            .any(|a| a == "--allowedTools=Read,Grep,Glob"));
         assert!(!inv.args.iter().any(|a| a.contains("--add-dir")));
     }
 
