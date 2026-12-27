@@ -1207,23 +1207,21 @@
               <!-- config file -->
               <div class="flex-1 p-3 border-r border-border text-xs font-mono space-y-0.5 overflow-hidden">
                 <div><span class="text-accent">[features]</span></div>
-                <div><span class="text-blue">watch_mode</span> <span class="text-text-muted">=</span> <span class="text-green">true</span></div>
-                <div><span class="text-blue">ai_review</span> <span class="text-text-muted">=</span> <span class="text-green">true</span></div>
-                <div><span class="text-blue">github_sync</span> <span class="text-text-muted">=</span> <span class="text-green">true</span></div>
+                <div><span class="text-blue">view_history</span> <span class="text-text-muted">=</span> <span class="text-green">true</span></div>
+                <div><span class="text-blue">view_tour</span> <span class="text-text-muted">=</span> <span class="text-green">true</span></div>
+                <div><span class="text-blue">arena</span> <span class="text-text-muted">=</span> <span class="text-green">true</span></div>
                 <div class="mt-1"><span class="text-accent">[display]</span></div>
                 <div><span class="text-blue">line_numbers</span> <span class="text-text-muted">=</span> <span class="text-orange">true</span></div>
                 <div><span class="text-blue">tab_width</span> <span class="text-text-muted">=</span> <span class="text-yellow">4</span></div>
-                <div class="mt-1"><span class="text-accent">[agent]</span></div>
-                <div><span class="text-blue">model</span> <span class="text-text-muted">=</span> <span class="text-green">"claude-opus-4"</span></div>
                 <div class="mt-1"><span class="text-accent">[watched]</span></div>
-                <div><span class="text-blue">globs</span> <span class="text-text-muted">=</span> <span class="text-text-muted">[</span></div>
+                <div><span class="text-blue">paths</span> <span class="text-text-muted">=</span> <span class="text-text-muted">[</span></div>
                 <div class="pl-3"><span class="text-green">".work/**"</span><span class="text-text-muted">,</span></div>
-                <div class="pl-3"><span class="text-green">".er/**"</span></div>
+                <div class="pl-3"><span class="text-green">"logs/**"</span></div>
                 <div><span class="text-text-muted">]</span></div>
               </div>
-              <!-- .er/ directory listing -->
+              <!-- sidecar listing -->
               <div class="w-36 p-3 text-xs overflow-hidden flex-shrink-0">
-                <div class="text-text-muted uppercase tracking-wider text-xs mb-2">.er/</div>
+                <div class="text-text-muted uppercase tracking-wider text-xs mb-2">view bucket</div>
                 <div class="space-y-1 font-mono">
                   <div class="flex items-start gap-1">
                     <span class="text-text-muted shrink-0">→</span>
@@ -1260,7 +1258,7 @@
           <span class="font-mono text-xs text-accent uppercase tracking-widest">Philosophy</span>
           <h2 class="text-3xl sm:text-4xl font-body font-500 mt-3 mb-5 leading-tight">Lightweight by design —<br>configure everything,<br>bundle nothing</h2>
           <p class="text-text-dim leading-relaxed mb-6">
-            <span class="font-mono text-accent text-sm">er</span> is a 4MB binary. It doesn't bundle an AI, a test runner, or a linter. It's a bridge: your tools write JSON to <span class="font-mono text-xs text-text">.er/</span>, <span class="font-mono text-accent text-sm">er</span> reads it and renders it inline. Claude Code writes review findings. You write comments. GitHub PR review state syncs both ways.
+            <span class="font-mono text-accent text-sm">er</span> is a 4MB binary. It doesn't bundle an AI, a test runner, or a linter. It's a bridge: your tools write JSON sidecars to its managed storage, outside the repo, <span class="font-mono text-accent text-sm">er</span> reads it and renders it inline. Claude Code writes review findings. You write comments. GitHub PR review state syncs both ways.
           </p>
           <ul class="space-y-3 text-sm text-text-dim mb-7">
             <li class="flex gap-3">

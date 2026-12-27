@@ -1,0 +1,174 @@
+# er — example agents.toml
+#
+# Copy it to agents.toml beside config.toml, on macOS
+#   ~/Library/Application Support/easy-review/v1/agents.toml
+# It holds the agent and provider settings. [agent] or [ai_hub] tables found in
+# config.toml are moved here when er loads it.
+
+# ── Agent ──────────────────────────────────────────────────────────────
+# The AI agent used for review commands. {prompt} is replaced with user input.
+[agent]
+command = "claude"
+args    = ["--print", "--output-format", "stream-json", "-p", "{prompt}"]
+
+# Optional AI Hub presets for choosing provider/model at runtime.
+# If omitted, AI Hub falls back to the single [agent] config above.
+[ai_hub]
+default_provider = "claude"
+default_model = "sonnet-5.5"
+# Optional global effort/reasoning override; omit or use Auto in the UI for provider default.
+# default_effort = "high"
+
+[ai_hub.providers.claude]
+label = "Claude"
+command = "claude"
+args = ["--print", "-p", "{prompt}"]
+
+[[ai_hub.providers.claude.models]]
+id = "fable-5.1"
+label = "Fable 5.1"
+description = "Most capable · maximum depth"
+args = ["--model", "claude-fable-5-1"]
+effort_levels = ["low", "medium", "high", "xhigh", "max"]
+cost_per_1k_in = 0.010
+cost_per_1k_out = 0.050
+avg_latency_ms = 24000
+
+[[ai_hub.providers.claude.models]]
+id = "opus-5.5"
+label = "Opus 5.5"
+description = "Latest Opus · 1M context"
+args = ["--model", "claude-opus-5-5"]
+effort_levels = ["low", "medium", "high", "xhigh", "max"]
+cost_per_1k_in = 0.004
+cost_per_1k_out = 0.020
+avg_latency_ms = 22000
+
+[[ai_hub.providers.claude.models]]
+id = "sonnet-5.5"
+label = "Sonnet 5.5"
+description = "Latest Sonnet · speed + intelligence · 1M context"
+args = ["--model", "claude-sonnet-5-5"]
+effort_levels = ["low", "medium", "high", "xhigh", "max"]
+cost_per_1k_in = 0.002
+cost_per_1k_out = 0.010
+avg_latency_ms = 12000
+
+[[ai_hub.providers.claude.models]]
+id = "haiku-5.5"
+label = "Haiku 5.5"
+description = "Fast & cheap · good for noise"
+args = ["--model", "claude-haiku-5-5"]
+effort_levels = []
+cost_per_1k_in = 0.001
+cost_per_1k_out = 0.005
+avg_latency_ms = 5000
+
+[ai_hub.providers.codex]
+label = "Codex"
+command = "codex"
+family = "codex"
+# Prints the CLI's own model catalog as JSON; hidden rows are filtered out.
+models_command = ["codex", "debug", "models"]
+args = ["exec", "--ignore-user-config", "--skip-git-repo-check", "--sandbox", "workspace-write", "{prompt}"]
+
+[[ai_hub.providers.codex.models]]
+id = "gpt-6-astra"
+label = "GPT-6 Astra"
+description = "Frontier intelligence · most demanding work"
+args = ["--model", "gpt-6-astra"]
+effort_levels = ["low", "medium", "high", "xhigh", "max"]
+cost_per_1k_in = 0.010
+cost_per_1k_out = 0.050
+avg_latency_ms = 22000
+
+[[ai_hub.providers.codex.models]]
+id = "gpt-6-sol"
+label = "GPT-6 Sol"
+description = "Workhorse · coding + everyday work"
+args = ["--model", "gpt-6-sol"]
+effort_levels = ["low", "medium", "high", "xhigh", "max"]
+cost_per_1k_in = 0.002
+cost_per_1k_out = 0.010
+avg_latency_ms = 16000
+
+[[ai_hub.providers.codex.models]]
+id = "gpt-6-luna"
+label = "GPT-6 Luna"
+description = "Fast & affordable · easier tasks"
+args = ["--model", "gpt-6-luna"]
+effort_levels = ["low", "medium", "high", "xhigh", "max"]
+cost_per_1k_in = 0.0001
+cost_per_1k_out = 0.0005
+avg_latency_ms = 8000
+
+[[ai_hub.providers.codex.models]]
+id = "gpt-5.6-sol"
+label = "GPT-5.6 Sol"
+description = "Previous generation · complex work"
+args = ["--model", "gpt-5.6-sol"]
+effort_levels = ["low", "medium", "high", "xhigh", "max"]
+cost_per_1k_in = 0.004
+cost_per_1k_out = 0.020
+avg_latency_ms = 20000
+
+[[ai_hub.providers.codex.models]]
+id = "gpt-5.6-terra"
+label = "GPT-5.6 Terra"
+description = "Previous generation · balanced coding"
+args = ["--model", "gpt-5.6-terra"]
+effort_levels = ["low", "medium", "high", "xhigh", "max"]
+cost_per_1k_in = 0.002
+cost_per_1k_out = 0.012
+avg_latency_ms = 14000
+
+[[ai_hub.providers.codex.models]]
+id = "gpt-5.6-luna"
+label = "GPT-5.6 Luna"
+description = "Previous generation · fast + cheap"
+args = ["--model", "gpt-5.6-luna"]
+effort_levels = ["low", "medium", "high", "xhigh", "max"]
+cost_per_1k_in = 0.0002
+cost_per_1k_out = 0.0012
+avg_latency_ms = 8000
+
+[[ai_hub.providers.codex.models]]
+id = "gpt-5.5"
+label = "GPT-5.5"
+description = "Legacy general coding"
+args = ["--model", "gpt-5.5"]
+effort_levels = ["low", "medium", "high", "xhigh"]
+cost_per_1k_in = 0.005
+cost_per_1k_out = 0.030
+avg_latency_ms = 18000
+
+[ai_hub.providers.cursor]
+label = "Cursor"
+command = "agent"
+args = [
+    "--print",
+    "--trust",
+    "--force",
+    "--output-format",
+    "stream-json",
+    "-p",
+    "{prompt}",
+]
+
+[[ai_hub.providers.cursor.models]]
+id = "grok-4.5"
+label = "Grok 4.5"
+description = "Long-running agentic · coding + knowledge work"
+args = ["--model", "cursor-grok-4.5-high"]
+cost_per_1k_in = 0.002
+cost_per_1k_out = 0.006
+avg_latency_ms = 18000
+
+[[ai_hub.providers.cursor.models]]
+id = "composer-2.5"
+label = "Composer 2.5"
+description = "Agentic coding · frontier quality at low cost"
+args = ["--model", "composer-2.5"]
+cost_per_1k_in = 0.0005
+cost_per_1k_out = 0.0025
+avg_latency_ms = 12000

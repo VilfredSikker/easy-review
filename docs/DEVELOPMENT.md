@@ -93,7 +93,7 @@ cargo check -p er-service
 cargo test -p er-service
 ./scripts/er-tui.sh test -p er-service
 
-# Debug logging (agent runs)
+# Debug logging (agent runs). Any value of ER_DEBUG turns it on, 0 and empty too.
 ER_DEBUG=1 ./scripts/er-tui.sh run -p er-tui   # keeps each agent run's full transcript in <er dir>/debug-agent.log
 ```
 
@@ -617,16 +617,4 @@ Run from a **git repo** (or repo root for path-relative tools):
 | [`scripts/er-tui.sh`](../scripts/er-tui.sh) | TUI-scoped `cargo` wrapper (`target/tui`, auto GC) |
 | [`scripts/tauri-dev.sh`](../scripts/tauri-dev.sh) | Desktop dev launcher (`target/desktop`, `ER_LOG`) |
 | [`scripts/cargo-gc.sh`](../scripts/cargo-gc.sh) | Prune bloated Cargo `target/` artifacts |
-| [`scripts/generate-test-fixtures.sh`](../scripts/generate-test-fixtures.sh) | Create sample `.er/` AI files from the current diff (for testing overlays) |
-| [`scripts/er-hash-files.sh`](../scripts/er-hash-files.sh) | Per-file SHA-256 hashes from a `git diff` (writes `.er/diff-tmp`) |
-| [`scripts/er-freshness-check.sh`](../scripts/er-freshness-check.sh) | Validate base branch + diff hash (used by skills) |
-| [`scripts/er-cleanup-reviews.sh`](../scripts/er-cleanup-reviews.sh) | Remove `.er/review.json`, checklist, summary, etc. |
-| [`scripts/er-cleanup-questions.sh`](../scripts/er-cleanup-questions.sh) | Remove `.er/questions.json` |
 | [`scripts/atomic-tmp-check.sh`](../scripts/atomic-tmp-check.sh) | Fail on a fixed atomic-write temporary name |
-
-Example:
-
-```bash
-cd your-repo
-bash /path/to/easy-review/scripts/generate-test-fixtures.sh
-```
