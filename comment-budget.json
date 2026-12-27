@@ -1,19 +1,4 @@
 {
-  "crates/er-agent/src/argv.rs": {
-    "comment": {
-      "count": 88
-    }
-  },
-  "crates/er-agent/src/card_job.rs": {
-    "comment": {
-      "count": 47
-    }
-  },
-  "crates/er-agent/src/jobs.rs": {
-    "comment": {
-      "count": 23
-    }
-  },
   "crates/er-core/src/accepted_findings.rs": {
     "comment": {
       "count": 6
@@ -537,21 +522,6 @@
   "crates/er-git/src/snapshot.rs": {
     "comment": {
       "count": 8
-    }
-  },
-  "crates/er-github/src/gh_stack.rs": {
-    "comment": {
-      "count": 92
-    }
-  },
-  "crates/er-mcp/src/server.rs": {
-    "comment": {
-      "count": 22
-    }
-  },
-  "crates/er-mcp/tests/ports.rs": {
-    "comment": {
-      "count": 21
     }
   },
   "crates/er-service/src/actor.rs": {
