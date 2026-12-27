@@ -1,15 +1,6 @@
-//! The read side of watched-file snapshots. er-store writes a snapshot; this
-//! module only diffs a file against one, so er-git owns nothing below a
-//! managed directory.
-
 use crate::error::{invalid, spawn_error, GitError};
 use crate::status::{join_within, patch_command, watched_regular_file};
 
-/// Diff a watched file against its snapshot using `git diff --no-index`.
-/// Writes nothing: with no snapshot yet it answers `None`.
-///
-/// `snapshots_dir` is the absolute path to the snapshots directory (e.g. from
-/// `tab.er_root.snapshots_dir()`).
 pub fn read_watched_snapshot_diff(
     repo_root: &str,
     rel_path: &str,

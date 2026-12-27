@@ -1,22 +1,7 @@
-//! Watched-file snapshots: the last-seen copy of a watched file, kept under a
-//! tab's `snapshots` directory so a later read can diff the file against it.
-//!
-//! A snapshot is a byte-for-byte copy of a file the user configured, with no
-//! envelope and no version, so it is no registered kind; the scope audit
-//! ignores `snapshots/**`. The store still owns the write, so no adapter
-//! writes below a managed directory. The save copies from a source path and
-//! takes no bytes, which keeps it clear of `er::store_bytes`.
-
 use std::io;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-/// Copy `rel_path` under `repo_root` to the same path under `snapshots_dir`.
-///
-/// The copy goes to a temporary and is renamed into place, so a crash
-/// mid-copy cannot leave a truncated snapshot that a later read would diff
-/// against. `rel_path` comes from user-configured glob patterns, so an
-/// absolute path or a `..` component is refused.
 pub fn save_snapshot(repo_root: &str, rel_path: &str, snapshots_dir: &str) -> io::Result<()> {
     let src = regular_file_within(repo_root, rel_path)?;
     let dst = join_within(snapshots_dir, rel_path)?;
@@ -32,8 +17,6 @@ pub fn save_snapshot(repo_root: &str, rel_path: &str, snapshots_dir: &str) -> io
     Ok(())
 }
 
-/// `<file>.tmp-snapshot.<pid>.<counter>` beside the destination: two saves of
-/// one file must not share a temporary.
 fn snapshot_tmp_path(dst: &Path) -> PathBuf {
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let nth = NEXT.fetch_add(1, Ordering::Relaxed);
@@ -69,7 +52,6 @@ fn regular_file_within(root: &str, rel_path: &str) -> io::Result<PathBuf> {
     Ok(file)
 }
 
-/// The same check er-git makes on the read side, with the same message.
 fn join_within(root: &str, rel_path: &str) -> io::Result<PathBuf> {
     let rel = Path::new(rel_path);
     if rel.is_absolute()
