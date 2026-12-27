@@ -513,20 +513,20 @@ async fn enrich_production_lines(
         .map(|pr| {
             let owner = owner.to_string();
             let repo = repo.to_string();
-            let number = pr.number;
+            let queued = pr.clone();
             let ports = ports.clone();
             (
-                number,
+                pr.number,
                 bounded_blocking(&gate, move || {
-                    gh_pr_prod_diff_stats(&ports, &owner, &repo, number)
+                    headless::summary_production_lines(&ports, &owner, &repo, &queued)
                 }),
             )
         })
         .collect();
     let mut by_number = std::collections::HashMap::new();
     for (number, handle) in jobs {
-        if let Ok(Some(Ok(stats))) = handle.await {
-            by_number.insert(number, stats.production.lines_changed() as u64);
+        if let Ok(Some(Ok(Some(lines)))) = handle.await {
+            by_number.insert(number, lines);
         }
     }
     for pr in prs.iter_mut().take(max_enrich) {
@@ -883,10 +883,12 @@ impl ErMcp {
         &self,
         Parameters(args): Parameters<PrsQueryArgs>,
     ) -> Result<CallToolResult, McpError> {
+        // ADR 0206
+        let background = self.ports.background();
         let body = if args.cross_repo.unwrap_or(false) {
-            query_cross_repo(&self.ports, &args).await?
+            query_cross_repo(&background, &args).await?
         } else {
-            query_single_repo(&self.ports, &args).await?
+            query_single_repo(&background, &args).await?
         };
         text_json(&body)
     }
@@ -907,11 +909,12 @@ impl ErMcp {
             let (repo, project_id) = query_repo_args(&args.target);
             let (owner, name, project_name) =
                 projects::resolve_repo(repo, project_id).map_err(|e| tool_err(e.to_string()))?;
+            let background = self.ports.background();
             let mut rows = Vec::new();
             for number in numbers {
                 let owner_c = owner.clone();
                 let name_c = name.clone();
-                let ports = self.ports.clone();
+                let ports = background.clone();
                 let stats = tokio::task::spawn_blocking(move || {
                     gh_pr_prod_diff_stats(&ports, &owner_c, &name_c, number)
                 })
@@ -1960,6 +1963,106 @@ mod tests {
             github.calls(),
             [r#"pr_list_queue(owner="acme", repo="widgets", state="open", limit=100)"#]
         );
+        assert_eq!(github.background_calls(), github.calls());
+    }
+
+    fn call_tool<F, T>(work: F) -> serde_json::Value
+    where
+        F: std::future::Future<Output = Result<CallToolResult, T>>,
+        T: std::fmt::Debug,
+    {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap();
+        let root = tempfile::tempdir().unwrap();
+        let result =
+            er_store::root::with_test_storage_root(root.path(), || runtime.block_on(work)).unwrap();
+        let reply = serde_json::to_value(&result).unwrap();
+        serde_json::from_str(reply["content"][0]["text"].as_str().unwrap()).unwrap()
+    }
+
+    #[test]
+    fn smallest_ranks_by_the_summary_file_counts_on_the_background_handle() {
+        let mut big = queue_pr(9, 900);
+        big.changed_files = 2;
+        let mut small = queue_pr(7, 5);
+        small.changed_files = 2;
+        let github = std::sync::Arc::new(
+            er_github::FakeGitHub::default()
+                .with_pr_list_queue(Ok(vec![big, small]))
+                .with_pr_file_changes_remote(Ok(vec![
+                    er_github::PrFileChange {
+                        path: "src/ledger.rs".into(),
+                        additions: 3,
+                        deletions: 1,
+                    },
+                    er_github::PrFileChange {
+                        path: "tests/ledger_test.rs".into(),
+                        additions: 80,
+                        deletions: 0,
+                    },
+                ])),
+        );
+        let server = ErMcp::with_ports(Ports::with_github(github.clone()));
+        let args: PrsQueryArgs = serde_json::from_value(
+            json!({ "repo": "acme/widgets", "sort": "smallest", "limit": 2 }),
+        )
+        .unwrap();
+
+        let body = call_tool(server.prs_query(Parameters(args)));
+
+        let lines: Vec<u64> = body["prs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|ranked| ranked["pr"]["production_lines"].as_u64().unwrap())
+            .collect();
+        assert_eq!(lines, [4, 4]);
+        let calls = github.calls();
+        assert!(
+            calls
+                .iter()
+                .filter(|call| call.starts_with("pr_file_changes_remote("))
+                .count()
+                == 2,
+            "{calls:?}"
+        );
+        assert!(
+            !calls.iter().any(|call| call.starts_with("pr_diff_remote(")),
+            "{calls:?}"
+        );
+        assert_eq!(github.background_calls(), calls);
+    }
+
+    #[test]
+    fn a_pr_stats_batch_reads_full_diffs_on_the_background_handle() {
+        let github = std::sync::Arc::new(er_github::FakeGitHub::default().with_pr_diff_remote(
+            Ok("diff --git a/src/ledger.rs b/src/ledger.rs\n--- a/src/ledger.rs\n+++ b/src/ledger.rs\n@@ -1 +1,2 @@\n a\n+b\n".into()),
+        ));
+        let server = ErMcp::with_ports(Ports::with_github(github.clone()));
+        let args: PrStatsArgs =
+            serde_json::from_value(json!({ "repo": "acme/widgets", "numbers": [3, 4] })).unwrap();
+
+        let body = call_tool(server.pr_stats(Parameters(args)));
+
+        let lines: Vec<u64> = body["prs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| row["production_lines"].as_u64().unwrap())
+            .collect();
+        assert_eq!(lines, [1, 1]);
+        let calls = github.calls();
+        assert_eq!(
+            calls,
+            [
+                r#"pr_diff_remote(owner="acme", repo="widgets", number=3)"#,
+                r#"pr_diff_remote(owner="acme", repo="widgets", number=4)"#,
+            ]
+        );
+        assert_eq!(github.background_calls(), calls);
     }
 
     fn resolve_on_pr(
