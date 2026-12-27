@@ -2,9 +2,9 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::{
-    Activity, Annotations, ArchMap, ArchOverlay, ArenaEstimate, ArenaPlan, ArenaRun, ArenaRuns,
-    AvailableBranches, AvailablePrs, Branches, BrowserAnnotationList, BrowserAsset, DiffPaths,
-    FileHunks, FilePreview, ImagePreview, Inbox, Jobs, Knowledge, Log, Memory, Panels,
+    Activity, Annotations, ArchFiles, ArchMap, ArchOverlay, ArenaEstimate, ArenaPlan, ArenaRun,
+    ArenaRuns, AvailableBranches, AvailablePrs, Branches, BrowserAnnotationList, BrowserAsset,
+    DiffPaths, FileHunks, FilePreview, ImagePreview, Inbox, Jobs, Knowledge, Log, Memory, Panels,
     PendingReview, PrStatus, Projects, Prs, RepoAnalytics, RepoFindings, RepoHead, RepoSetup,
     ReviewJson, ReviewRevisions, Risk, Session, Settings, TabDiff, TabPr, TabReviewed, TabRow,
     TabView, TaskLog, Worktrees,
@@ -151,6 +151,11 @@ pub enum ResourceKey {
         #[ts(type = "number")]
         pr: u64,
     },
+    ArchFiles {
+        remote: String,
+        root: String,
+        query: String,
+    },
     RepoFindings {
         remote: String,
     },
@@ -203,6 +208,7 @@ pub enum Resource {
     Activity(Box<Activity>),
     ArchMap(Box<ArchMap>),
     ArchOverlay(Box<ArchOverlay>),
+    ArchFiles(ArchFiles),
     RepoFindings(RepoFindings),
     RepoHead(RepoHead),
 }

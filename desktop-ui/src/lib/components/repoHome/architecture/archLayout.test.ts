@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { ledgerCompare, ledgerMap, ledgerOverlay } from "./archFixture";
+import { archEdge, archFinding, ledgerCompare, ledgerMap, ledgerOverlay } from "./archFixture";
 import { bypassKeys, layoutMap, OUTSIDE_ROW, outsideLabel, TILE_H, TILE_W } from "./archLayout";
 import { compareNote, joinNames, mapStatus, overlayNote, tileBadges } from "./archText";
 
@@ -44,7 +44,7 @@ describe("layoutMap", () => {
     const withPr = layoutMap({
       ...ledgerMap,
       addedEdges: ledgerOverlay.newEdges,
-      addedBypasses: [{ from: "cli", to: "x-disk", references: 1 }, { from: "web", to: "api", references: 1 }],
+      addedBypasses: [archEdge("cli", "x-disk", 1), archEdge("web", "api", 1)],
     });
     const added = withPr.lines.filter((line) => line.added).map((line) => `${line.from}>${line.to}`);
     expect(added.sort()).toEqual(["cli>x-disk", "payments>ledger-store", "web>api"]);
@@ -62,7 +62,7 @@ describe("layoutMap", () => {
   it("keeps row keys and part ids unique when a map repeats them", () => {
     const odd = layoutMap({
       parts: [{ ...ledgerMap.parts[0], layer: OUTSIDE_ROW }, { ...ledgerMap.parts[0], label: "again" }],
-      edges: [{ from: "web", to: "x-disk", references: 1 }],
+      edges: [archEdge("web", "x-disk", 1)],
       findings: [],
     });
     expect(odd.rows.map((row) => row.key)).toEqual([`layer:${OUTSIDE_ROW}`, "outside"]);
@@ -70,18 +70,23 @@ describe("layoutMap", () => {
   });
 
   it("skips an edge from a part to itself", () => {
-    const self = layoutMap({ parts: ledgerMap.parts, edges: [{ from: "api", to: "api", references: 3 }], findings: [] });
+    const self = layoutMap({ parts: ledgerMap.parts, edges: [archEdge("api", "api", 3)], findings: [] });
     expect(self.lines).toEqual([]);
   });
 });
 
 describe("bypassKeys", () => {
-  it("matches only the edge the finding names", () => {
-    const keys = bypassKeys(ledgerMap.findings, [
-      { from: "mobile", to: "x-svc-stripe", references: 2 },
-      { from: "mobile", to: "x-svc-postgres", references: 1 },
+  it("reads the call a port bypass names, not its wording", () => {
+    const keys = bypassKeys([
+      ...ledgerMap.findings,
+      archFinding({ kind: "port_bypass", summary: "Reaches x-svc-postgres without going through ledger-store", parts: ["api"] }),
     ]);
     expect([...keys]).toEqual(["mobile\u0000x-svc-stripe"]);
+  });
+
+  it("ignores an edge on a finding that is not a port bypass", () => {
+    const keys = bypassKeys([archFinding({ kind: "layering", summary: "The layers hold", edge: { from: "web", to: "api" } })]);
+    expect(keys.size).toBe(0);
   });
 });
 

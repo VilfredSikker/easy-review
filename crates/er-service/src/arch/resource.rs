@@ -3,7 +3,9 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use er_agent::script_run::RuntimeKind;
 use er_core::agent_text::shown;
-use er_core::arch::{self, ArchFacts, Findings, LayeringStatus, PartLink, UnreferencedFolder};
+use er_core::arch::{
+    self, ArchFacts, Direction, Findings, LayeringStatus, PartLink, UnreferencedFolder,
+};
 use er_core::knowledge::is_commit;
 use er_git::Git;
 use er_protocol as wire;
@@ -21,6 +23,7 @@ pub use compare::{
 pub const FETCH_IT: &str = "Open the PR to fetch it";
 pub const NOT_LISTED: &str = "This pull request is not in the list";
 pub const NO_RUNTIME: &str = "er Map needs node 18 or later, or bun, on PATH";
+pub const MAX_FILE_HITS: usize = 20;
 const MODELS: [&str; 2] = ["architecture.json", ".architecture.json"];
 const MAX_MODEL_BYTES: usize = 1_000_000;
 const EMPTY_MODEL: &[u8] = b"{}";
@@ -33,6 +36,7 @@ pub struct PartDoc {
     pub part: String,
     pub doc_id: String,
     pub freshness: wire::Freshness,
+    pub commits_since: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -89,7 +93,15 @@ pub fn map_in(store: &ArtifactStore, remote: &str, root: &str, docs: &[PartDoc])
         Ok(facts) => {
             map.parts = parts(&facts, docs);
             map.edges = arch::links(&facts).into_iter().map(edge).collect();
-            map.findings = findings(&arch::findings(&facts));
+            map.layers_declared = arch::layers_declared(&facts);
+            map.findings = findings(&arch::findings(&facts), map.layers_declared);
+            map.ports = arch::declared_ports(&facts)
+                .into_iter()
+                .map(|port| wire::ArchPort {
+                    system: port.system,
+                    part: port.part,
+                })
+                .collect();
         }
         Err(error) => map.error = Some(format!("The stored map can't be read: {error}")),
     }
@@ -104,9 +116,12 @@ fn parts(facts: &ArchFacts, docs: &[PartDoc]) -> Vec<wire::ArchPart> {
             wire::ArchPart {
                 label: part.name,
                 layer: part.layer,
+                rank: u64::try_from(part.rank).unwrap_or(u64::MAX),
                 files: part.files,
+                paths: part.paths,
                 doc_id: doc.map(|doc| doc.doc_id.clone()),
                 doc_freshness: doc.map(|doc| doc.freshness),
+                doc_commits_since: doc.and_then(|doc| doc.commits_since),
                 id: part.id,
             }
         })
@@ -118,7 +133,51 @@ fn edge(link: PartLink) -> wire::ArchEdge {
         from: link.from,
         to: link.to,
         references: link.references,
+        direction: link.direction.map(|direction| match direction {
+            Direction::Down => wire::ArchDirection::Down,
+            Direction::Skip => wire::ArchDirection::Skip,
+            Direction::Side => wire::ArchDirection::Side,
+            Direction::Up => wire::ArchDirection::Up,
+        }),
+        allowed: link.allowed,
+        sites: link
+            .sites
+            .into_iter()
+            .map(|site| wire::ArchSite {
+                path: site.path,
+                line: site.line,
+            })
+            .collect(),
     }
+}
+
+pub fn file_hits(remote: &str, query: &str) -> wire::ArchFiles {
+    file_hits_in(&er_store::layout::store(), remote, query)
+}
+
+pub fn file_hits_in(store: &ArtifactStore, remote: &str, query: &str) -> wire::ArchFiles {
+    let mut found = wire::ArchFiles {
+        query: query.to_string(),
+        ..wire::ArchFiles::default()
+    };
+    let Some(facts) = er_github::RepoSlug::parse(remote.trim())
+        .and_then(|slug| load_arch_map(&slug.owner, &slug.repo, store))
+        .and_then(|cache| cache.latest().cloned())
+        .and_then(|run| ArchFacts::parse(&run.map).ok())
+    else {
+        return found;
+    };
+    let hits = arch::find_files(&facts, query, MAX_FILE_HITS);
+    found.more = hits.more;
+    found.files = hits
+        .files
+        .into_iter()
+        .map(|hit| wire::ArchFileHit {
+            path: hit.path,
+            part: hit.part,
+        })
+        .collect();
+    found
 }
 
 fn percent(share: f64) -> String {
@@ -132,10 +191,13 @@ fn finding(kind: wire::ArchFindingKind, summary: String) -> wire::ArchFinding {
         parts: Vec::new(),
         paths: Vec::new(),
         check_first: false,
+        edge: None,
+        port: None,
+        declared: false,
     }
 }
 
-fn findings(found: &Findings) -> Vec<wire::ArchFinding> {
+fn findings(found: &Findings, layers_declared: bool) -> Vec<wire::ArchFinding> {
     let mut out = Vec::new();
     if let Some(layering) = &found.layering {
         let verdict = match layering.status {
@@ -143,15 +205,18 @@ fn findings(found: &Findings) -> Vec<wire::ArchFinding> {
             LayeringStatus::Partly => "The layers partly hold",
             LayeringStatus::Against => "The layers do not hold",
         };
-        out.push(finding(
-            wire::ArchFindingKind::Layering,
-            format!(
-                "{verdict}: of {} references, {} go up and {} sideways",
-                layering.references,
-                percent(layering.up_share),
-                percent(layering.side_share)
-            ),
-        ));
+        out.push(wire::ArchFinding {
+            declared: layers_declared,
+            ..finding(
+                wire::ArchFindingKind::Layering,
+                format!(
+                    "{verdict}: of {} references, {} go up and {} sideways",
+                    layering.references,
+                    percent(layering.up_share),
+                    percent(layering.side_share)
+                ),
+            )
+        });
     }
     for central in &found.central_parts {
         let mut summary = format!(
@@ -175,6 +240,12 @@ fn findings(found: &Findings) -> Vec<wire::ArchFinding> {
         out.push(wire::ArchFinding {
             parts: vec![bypass.from.clone(), bypass.port.clone()],
             paths: bypass.files.clone(),
+            edge: Some(wire::ArchCall {
+                from: bypass.from.clone(),
+                to: bypass.to.clone(),
+            }),
+            port: Some(bypass.port.clone()),
+            declared: true,
             ..finding(
                 wire::ArchFindingKind::PortBypass,
                 format!(

@@ -68,16 +68,10 @@ export function outsideLabel(id: string): string {
   return name;
 }
 
-export function bypassKeys(findings: readonly ArchFinding[], edges: readonly ArchEdge[]): Set<string> {
+export function bypassKeys(findings: readonly ArchFinding[]): Set<string> {
   const keys = new Set<string>();
   for (const finding of findings) {
-    if (finding.kind !== "port_bypass" || finding.parts.length < 2) continue;
-    const [from, port] = finding.parts;
-    for (const edge of edges) {
-      if (edge.from === from && finding.summary === `Reaches ${edge.to} without going through ${port}`) {
-        keys.add(edgeKey(edge.from, edge.to));
-      }
-    }
+    if (finding.kind === "port_bypass" && finding.edge) keys.add(edgeKey(finding.edge.from, finding.edge.to));
   }
   return keys;
 }
@@ -179,7 +173,7 @@ export function layoutMap(input: LayoutInput): MapLayout {
   const merged = mergedEdges(input);
   const rows = placeRows(input, merged.map(({ edge }) => edge));
   const tiles = new Map(rows.flatMap((row) => row.tiles).map((tile) => [tile.id, tile]));
-  const bypass = bypassKeys(input.findings, input.edges);
+  const bypass = bypassKeys(input.findings);
   for (const edge of input.addedBypasses ?? []) bypass.add(edgeKey(edge.from, edge.to));
   const lines: LineModel[] = [];
   for (const { edge, added } of merged) {

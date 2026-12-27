@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
 import { chromium, type Browser, type Page } from "playwright";
 import { builtDist, openApp, serveDist, type AppPage, type DistServer } from "./app/harness";
 import type { FakeScenario } from "./app/fakeBackend";
-import { LEDGER_ROOT, ledgerMap, ledgerOverlay } from "../src/lib/components/repoHome/architecture/archFixture";
+import { archEdge, archFinding, LEDGER_ROOT, ledgerMap, ledgerOverlay } from "../src/lib/components/repoHome/architecture/archFixture";
 
 let server: DistServer;
 let browser: Browser;
@@ -56,6 +56,26 @@ describe("repo architecture page", () => {
     expect(app.errors).toEqual([]);
   }, 60_000);
 
+  it("dashes the call a port bypass names by its edge, whatever its wording says", async () => {
+    await open({
+      ...ledgerMap,
+      findings: [
+        archFinding({
+          kind: "port_bypass",
+          summary: "Mobile app reaches Stripe without going through payments, its declared port.",
+          parts: ["mobile", "payments"],
+          edge: { from: "mobile", to: "x-svc-stripe" },
+          port: "payments",
+          declared: true,
+        }),
+      ],
+    });
+    const dashed = page.locator('[data-testid="arch-edge"][data-bypass="true"]');
+    expect(await dashed.count()).toBe(1);
+    expect(await dashed.locator("title").textContent()).toContain("around its port");
+    expect(app.errors).toEqual([]);
+  }, 60_000);
+
   it("turns the PR overlay on and off, offering only PRs whose head is here", async () => {
     await open();
     expect(await fetched("arch_overlay")).toBe(0);
@@ -104,8 +124,8 @@ describe("repo architecture page", () => {
     await open({
       ...ledgerMap,
       parts: [{ ...ledgerMap.parts[0], id: "<b>web</b>", label: hostile }, ...ledgerMap.parts.slice(1)],
-      edges: [{ from: "<b>web</b>", to: "api", references: 1 }],
-      findings: [{ kind: "central_part", summary: hostile, parts: ["<b>web</b>"], paths: [hostile], checkFirst: false }],
+      edges: [archEdge("<b>web</b>", "api", 1)],
+      findings: [archFinding({ kind: "central_part", summary: hostile, parts: ["<b>web</b>"], paths: [hostile] })],
     });
     const named = tile("<b>web</b>");
     expect((await named.locator("span").first().textContent())?.trim()).toBe(hostile);

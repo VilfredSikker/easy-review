@@ -42,15 +42,16 @@ fn only_in(side: &Keyed, other: &Keyed) -> Vec<PartLink> {
         .collect()
 }
 
-fn bypasses(facts: &ArchFacts) -> Keyed {
+fn bypasses(facts: &ArchFacts, links: &Keyed) -> Keyed {
     keyed(
         super::findings(facts)
             .port_bypasses
             .into_iter()
-            .map(|bypass| PartLink {
-                from: bypass.from,
-                to: bypass.to,
-                references: bypass.references,
+            .map(|bypass| {
+                links
+                    .get(&(bypass.from.clone(), bypass.to.clone()))
+                    .cloned()
+                    .unwrap_or_else(|| PartLink::bare(&bypass.from, &bypass.to, bypass.references))
             })
             .collect(),
     )
@@ -79,7 +80,7 @@ pub fn compare(base: &ArchFacts, head: &ArchFacts) -> Comparison {
         })
         .collect();
     let (base_links, head_links) = (keyed(links(base)), keyed(links(head)));
-    let (base_bypasses, head_bypasses) = (bypasses(base), bypasses(head));
+    let (base_bypasses, head_bypasses) = (bypasses(base, &base_links), bypasses(head, &head_links));
     Comparison {
         parts_added: after_ids.difference(&before_ids).cloned().collect(),
         parts_removed: before_ids.difference(&after_ids).cloned().collect(),

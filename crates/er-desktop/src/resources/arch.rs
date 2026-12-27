@@ -5,8 +5,8 @@ use er_protocol::{ArchPrChoice, ErError, ErErrorKind, Resource, ResourceKey};
 use er_service::app_records::sidebar::PrInfo;
 use er_service::app_records::SidebarOwner;
 use er_service::arch::resource::{
-    arch_map, overlay_point, overlay_target, release_here, CompareError, OverlayKey, PartDoc,
-    PrTip, PrTipOwned, Wake,
+    arch_map, file_hits, overlay_point, overlay_target, release_here, CompareError, OverlayKey,
+    PartDoc, PrTip, PrTipOwned, Wake,
 };
 use er_service::arch::ArchError;
 
@@ -50,6 +50,7 @@ fn docs(desktop: &DesktopState, remote: &str, root: &str) -> Vec<PartDoc> {
                 part: doc.part?,
                 doc_id: doc.id,
                 freshness: doc.freshness,
+                commits_since: doc.commits_since,
             })
         })
         .collect()
@@ -97,6 +98,16 @@ pub fn map(desktop: &DesktopState, remote: &str, root: &str) -> (u64, Resource) 
     value.prs = prs;
     (value.release, value.compare) = desktop.arch.release_held(remote, value.commit.as_deref());
     (version, Resource::ArchMap(Box::new(value)))
+}
+
+pub fn files(desktop: &DesktopState, remote: &str, root: &str, query: &str) -> (u64, Resource) {
+    let version = files_version(desktop, remote, root);
+    let found = file_hits(remote, query);
+    (version, Resource::ArchFiles(found))
+}
+
+pub fn files_version(desktop: &DesktopState, remote: &str, root: &str) -> u64 {
+    sidebar(desktop).arch_map_version(remote, root)
 }
 
 pub fn map_version(desktop: &DesktopState, remote: &str, root: &str) -> u64 {
