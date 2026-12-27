@@ -28,17 +28,13 @@
     if (previewPaths.has(row.filePath)) return "preview";
     return sidePaths.has(row.filePath) ? "side" : "raw";
   });
-  // Side by side only helps where rendering changes the text: markdown.
   const viewModes = $derived<[DocumentViewMode, string][]>(documentKind === "markdown"
     ? [["raw", "Raw"], ["preview", "Preview"], ["side", "Side by side"]]
     : [["raw", "Raw"], ["preview", "Preview"]]);
 
-  // Read reviewed live from the snapshot, not from the baked-in row: the diff
-  // render model intentionally ignores `reviewed` so toggling it is a cache hit.
   const file = $derived(fileAtPath(pageView.current?.files, row.filePath));
   const reviewed = $derived(file?.reviewed ?? false);
 
-  // Both chips read the attribution the diff view requested for its window.
   const attribution = $derived(file ? lineCommitStore.get(file.path, file.cache_key) : null);
   const commits = $derived(pageView.current?.commits ?? []);
   const commitChip = $derived(
@@ -61,8 +57,6 @@
   function toggleCollapse(e: MouseEvent) {
     e.stopPropagation();
     e.preventDefault();
-    // Snapshot the path: in the sticky overlay `row` is a reactive derived that
-    // re-points to another file once collapsing shifts the layout (read below).
     const path = row.filePath;
     const wasCollapsed = diffFileCollapse.isCollapsed(path);
     diffFileCollapse.toggle(path);
@@ -72,23 +66,20 @@
   async function toggleReviewed(e: MouseEvent) {
     e.stopPropagation();
     e.preventDefault();
-    // Snapshot the clicked file once. In the sticky overlay, `row` is the reactive
-    // `visibleFileHeaderRow` derived; collapsing the file shifts the layout, which
-    // re-points it to a different file — so re-reading `row.filePath` after the
-    // collapse would mark/scroll the wrong file.
     const path = row.filePath;
     const isReviewed = fileAtPath(pageView.current?.files, path)?.reviewed ?? false;
-    try {
-      if (isReviewed) {
-        await app.cmd("unmark_reviewed", { path });
-      } else {
-        diffFileCollapse.collapse(path);
-        await app.cmd("mark_reviewed", { path });
-        await afterCollapse(path);
-      }
-    } catch (err) {
-      app.showToast("error", String(err));
+    if (isReviewed) {
+      await app.cmd("unmark_reviewed", { path });
+      return;
     }
+    diffFileCollapse.collapse(path);
+    try {
+      await app.cmd("mark_reviewed", { path }, { throwOnError: true });
+    } catch {
+      diffFileCollapse.expand(path);
+      return;
+    }
+    await afterCollapse(path);
   }
 
   const pathParts = $derived.by(() => {
@@ -135,13 +126,9 @@
   </svg>
 </button>
 
-<!-- Language chip, then filename first: the name is what a reviewer scans for,
-     the directory trails dimmed and truncates from its start. -->
 {#if lang}
   <span class="lang-chip mono shrink-0 {reviewed ? 'opacity-60' : ''}">{lang}</span>
 {/if}
-<!-- The name may shrink (to its truncation) but keeps priority over the
-     directory, which gives up its width first. -->
 <span class="mono text-xs font-medium text-fg min-w-[4ch] max-w-[60%] truncate {reviewed ? 'opacity-60' : ''}" style="flex-shrink:0.25" {title}>
   {#if rename}
     <span class="text-fg-3">{rename.old[0]}<mark class="mark-old">{rename.old[1]}</mark>{rename.old[2]}</span><span class="text-fg-3 mx-1.5">→</span>{rename.new[0]}<mark class="mark-new">{rename.new[1]}</mark>{rename.new[2]}
@@ -187,7 +174,6 @@
   <span class="mono text-xs text-del-fg shrink-0">−{row.deletions}</span>
 {/if}
 
-<!-- Reviewed toggle, labelled: an icon-only box was easy to miss. -->
 <button
   type="button"
   role="checkbox"
@@ -232,8 +218,6 @@
   .sha-chip { flex: none; font-size: 10.5px; line-height: 16px; padding: 0 5px; border-radius: 4px; color: var(--cc); background: color-mix(in srgb, var(--cc) 15%, transparent); }
   .mark-old { background: color-mix(in srgb, var(--color-del-fg) 22%, transparent); color: inherit; border-radius: 2px; }
   .mark-new { background: color-mix(in srgb, var(--color-add-fg) 22%, transparent); color: inherit; border-radius: 2px; }
-  /* Narrow widths keep the controls, not their labels: the checkbox stays named
-     through aria-label, and the document view falls back to its current mode. */
   @media (max-width: 520px) { .rev-label { display: none; } }
   @media (max-width: 880px) { .doc-modes { display: none; } }
 </style>

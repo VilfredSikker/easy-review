@@ -11,20 +11,6 @@ import type { FileView, SpanView } from "./pageTypes";
 
 export { fileNeedsSyntaxSpans, lineNeedsSyntaxSpans } from "./highlightPlan";
 
-/** Convert flat worker spans (legacy single-buffer layout) into per-hunk layout. */
-export function spansToHunks(file: FileView, lineSpans: SpanView[][]): HunkHighlight[] {
-  let cursor = 0;
-  return file.hunks.map((hunk, hunk_index) => ({
-    hunk_index,
-    lines: hunk.lines.map((line) => {
-      if (line.kind === "fold") return [] as SpanView[];
-      const spans = lineSpans[cursor] ?? [];
-      cursor += 1;
-      return spans;
-    }),
-  }));
-}
-
 export async function highlightFile(
   file: FileView,
   theme: SyntaxTheme,

@@ -58,7 +58,7 @@ pub fn commit_proposals(
     store: &ArtifactStore,
 ) -> Result<CondenseCommit> {
     let groups = rule_input(&collect_feedback(store, owner, repo));
-    let outcome = validate_proposals(proposals, &cap_groups(groups));
+    let outcome = validate_proposals(proposals, &cap_groups(groups.clone()));
     let dropped = outcome.dropped;
     if outcome.rewordings.is_empty() {
         return Ok(CondenseCommit {
@@ -76,7 +76,6 @@ pub fn commit_proposals(
         crate::activity::user("condense_memory"),
         ActivityResult::Applied,
         |entries| {
-            let groups = rule_input(&collect_feedback(store, owner, repo));
             apply_rule(entries, &groups, &stamp);
             written = reword(entries, &outcome.rewordings);
             Ok(())

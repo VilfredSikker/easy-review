@@ -3,7 +3,6 @@
   import GithubMarkdown from "./GithubMarkdown.svelte";
 
   interface Props {
-    /** The PR body as written on GitHub (markdown with raw HTML). */
     body: string;
     owner?: string;
     repo?: string;

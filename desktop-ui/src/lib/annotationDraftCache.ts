@@ -7,12 +7,10 @@ function reviewKey(tab: TabSummary): string {
 export interface AnnotationDraft {
   replyText: string;
   showReply: boolean;
-  /** Client id of a GitHub reply create, so a retry reconciles. */
   replyClientId: string | null;
   replyError: string | null;
 }
 
-/** Review-owned drafts outlive virtualized annotation cards. */
 export class AnnotationDraftCache {
   private drafts = new Map<string, AnnotationDraft>();
 

@@ -30,7 +30,8 @@ fn learn(
     owner: &str,
     repo: &str,
 ) -> anyhow::Result<crate::activity::Journaled<RuleOutcome>> {
-    if rule_input(&collect_feedback(store, owner, repo)).is_empty() {
+    let groups = rule_input(&collect_feedback(store, owner, repo));
+    if groups.is_empty() {
         return Ok(crate::activity::Journaled::default());
     }
     let now = er_core::clock::now_rfc3339();
@@ -42,7 +43,6 @@ fn learn(
         crate::activity::user("dismiss_finding"),
         ActivityResult::Waiting,
         |entries| {
-            let groups = rule_input(&collect_feedback(store, owner, repo));
             outcome = apply_rule(entries, &groups, &now);
             Ok(())
         },

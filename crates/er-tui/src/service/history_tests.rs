@@ -53,8 +53,6 @@ fn step(shell: &mut Shell, hl: &mut Highlighter, code: KeyCode) {
     assert_frame(&format!("{code:?}"), &frame);
 }
 
-/// Dates the fixture's last commit in the past, so History's relative dates
-/// read the same on both paths whenever each frame draws.
 fn dated(root: &Path) {
     git(
         root,
@@ -113,7 +111,6 @@ fn history_draws_like_the_app() {
     let flag_repo = two_commits();
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
     er_store::root::with_process_test_storage_root(storage.path(), || {
-        // Unstaged lists `f002` alone, which Branch lists third.
         {
             let repo = &flag_repo;
             let file = repo.path().join("src/f002.rs");
@@ -190,7 +187,6 @@ fn history_lists_its_next_page_like_the_app() {
         let mut hl = Highlighter::new();
         step(&mut shell, &mut hl, KeyCode::Char('4'));
         two_k(&mut shell, &mut hl, "k k");
-        // The 50th commit, the first page's last.
         let held = content(&shell).history.clone();
         let sha = held.and_then(|h| h.commits.get(49).map(|c| c.hash.clone()));
         let tabs = shell.host().registry().tabs_view();
@@ -216,8 +212,6 @@ fn history_lists_its_next_page_like_the_app() {
     });
 }
 
-/// A tab in History on a long branch, the diff behind History large enough
-/// that a switch out of it loads slower than a commit.
 fn in_long_history(storage: &Path) -> (tempfile::TempDir, Shell) {
     let repo = fixture(80);
     for n in 0..40 {
@@ -252,8 +246,6 @@ fn a_mode_key_behind_queued_commit_moves_switches() {
     });
 }
 
-/// A commit move refused as moved every time is sent four times in all, as
-/// a reload is, then the refusal shows.
 #[test]
 fn a_moved_commit_load_is_resent_three_times_at_most() {
     let repo = two_commits();
@@ -434,8 +426,6 @@ fn sessions_saved_in_history_or_conflicts_restore_there() {
     }
 }
 
-/// History's pages and the merge flags come from the service: no TUI
-/// module lists commits or reads the merge itself.
 #[test]
 fn history_and_conflicts_come_from_the_service() {
     let banned = [

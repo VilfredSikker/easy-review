@@ -65,7 +65,7 @@ function minimalSnapshot(overrides: Partial<PageView>): PageView {
 describe("resolveTabRoot", () => {
   it("prefers the linked worktree path for the viewed branch", () => {
     const snapshot = minimalSnapshot({
-      branch: "vilfred+dev-6490-1-frontend-and-backend-mock",
+      branch: "dev+led-6490-1-frontend-and-backend-mock",
       worktrees: [
         {
           path: "/Users/me/Projects/discovery",
@@ -77,8 +77,8 @@ describe("resolveTabRoot", () => {
           remote: null,
         },
         {
-          path: "/Users/me/Projects/discovery/.claude/worktrees/vilfred+dev-6490-1-frontend-and-backend-mock",
-          branch: "vilfred+dev-6490-1-frontend-and-backend-mock",
+          path: "/Users/me/Projects/ledger/.claude/worktrees/dev+led-6490-1-frontend-and-backend-mock",
+          branch: "dev+led-6490-1-frontend-and-backend-mock",
           is_current: false,
           is_pr: true,
           pr_number: 6490,
@@ -88,12 +88,12 @@ describe("resolveTabRoot", () => {
       ],
     });
     const active = tab({
-      branch: "vilfred+dev-6490-1-frontend-and-backend-mock",
+      branch: "dev+led-6490-1-frontend-and-backend-mock",
       repo_root: "/Users/me/Projects/discovery",
     });
 
     expect(resolveTabRoot(snapshot, active)).toBe(
-      "/Users/me/Projects/discovery/.claude/worktrees/vilfred+dev-6490-1-frontend-and-backend-mock",
+      "/Users/me/Projects/ledger/.claude/worktrees/dev+led-6490-1-frontend-and-backend-mock",
     );
   });
 

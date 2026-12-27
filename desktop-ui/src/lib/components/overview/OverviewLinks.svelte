@@ -9,7 +9,6 @@
 
   interface Props {
     body: string;
-    /** Conversation comments; only bots' are read, for previews and issue links. */
     comments?: readonly GhCommentSummary[];
     owner?: string;
     repo?: string;
@@ -63,8 +62,6 @@
     }
   }
 
-  // Glyph and colour say what kind of place the link goes; the colour is a
-  // theme token (ADR 0030), tinted for the tile behind it.
   const KIND_ICON: Record<PrLinkKind, { glyph: string; tone: string }> = {
     preview: { glyph: "▲", tone: "var(--color-fg)" },
     linear: { glyph: "◐", tone: "var(--color-periwinkle)" },

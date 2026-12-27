@@ -8,13 +8,9 @@
   interface Props {
     commits: CommitSummary[];
     selectedSha: string | null;
-    /** False on remote PR tabs: no object DB to diff a single commit in. */
     selectable: boolean;
-    /** "All changes" in the PR diff view, "Branch" in the local branch view. */
     allLabel: string;
     allActive: boolean;
-    /** Totals for the "All changes" row; null when the files on screen are
-     *  not that view's (a commit, or a working-tree scope). */
     allStat: { additions: number; deletions: number } | null;
     scopeLabel: string;
     scopeTitle?: string;
@@ -24,8 +20,6 @@
     onAllChanges: () => void;
     open: boolean;
     onToggle: () => void;
-    /** Mark lines state and setter; default to the saved view preference, so
-     *  the host only passes them to override it (stories). */
     markLines?: boolean;
     onMarkLines?: (on: boolean) => void;
   }
@@ -60,9 +54,6 @@
   const ON = "bg-[color-mix(in_srgb,var(--color-accent)_9%,var(--color-hover))]";
 </script>
 
-<!-- Pinned under the file list, so the commit context stays in view while the
-     list scrolls. Colours are by position in the engine's list, the index the
-     line attribution uses too. -->
 <section class="shrink-0 border-t border-line bg-surface px-2.5 pt-2 pb-1.5 grid gap-[2px]" aria-label="Commits">
   {#if commits.length > 0}
     <button

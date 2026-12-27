@@ -13,6 +13,7 @@ import {
   estimateThreadHeight,
   estimateFindingHeight,
   diffLineCount,
+  fileAnnotationFingerprint,
   filesRenderFingerprint,
   getFileBlock,
   applyCollapsedFiles,
@@ -495,10 +496,6 @@ describe("getFileBlock — thread/finding injection", () => {
   });
 
   it("does not also fallback-render a thread already inline on an earlier hunk", () => {
-    // A lined comment must attach to one hunk — the one containing the
-    // new-side line, not also a later hunk whose old-side range happens to
-    // include that number. Attaching to both renders it inline on the real
-    // line and again as a fallback at end of file.
     const t = thread("t1", "pipeline.py", 222);
     const h0 = hunk({
       header: "@@ -140,20 +218,20 @@",
@@ -623,7 +620,6 @@ describe("getFileBlock — geometry & invariants", () => {
   });
 
   it("file-header sourceIndex matches FileView.source_index, not the display order", () => {
-    // Tree order: nested file first; backend path sort would put baz first.
     const nested = file({ path: "src/foo/bar.ts", hunks: [], source_index: 1 });
     const flat = file({ path: "src/baz.ts", hunks: [], source_index: 0 });
     const treeOrdered = [nested, flat];
@@ -1473,10 +1469,7 @@ describe("rowLineOnSide", () => {
 
   it("reads a context line on the new side, by its new number", () => {
     expect(rowLineOnSide(unified(0), f, undefined, "new")).toBe(10);
-    // Context lines are selected on the new side in unified view (that is the
-    // side their `+` button passes), so the old side finds nothing.
     expect(rowLineOnSide(unified(0), f, undefined, "old")).toBeNull();
-    // When the two numbers differ, the new one wins — matching the `+` button.
     expect(rowLineOnSide(unified(4), f, undefined, "new")).toBe(30);
   });
 
@@ -1672,5 +1665,46 @@ describe("getFileBlock — a very long line", () => {
     expect(heights("unified", "cu:dist/full.js:0:0", text, 1)).toBeGreaterThan(3_000 * LINE_HEIGHT);
     expect(heights("split", "cs:dist/full.js:0:0:new", text, 2)).toBeGreaterThan(3_000 * LINE_HEIGHT);
     expect(heights("unified", "cu:dist/full.js:0:0", "y".repeat(300_000), 3)).toBeLessThan(60 * LINE_HEIGHT);
+  });
+});
+
+describe("fileAnnotationFingerprint", () => {
+  const a = file({ path: "src/a.ts", hunks: [] });
+  const b = file({ path: "src/b.ts", hunks: [] });
+
+  it("changes with a finding on its own file and ignores the other files'", () => {
+    const base = buildAnnotationIndex(emptyAi([], [finding("fa", "src/a.ts", null)]), [a, b], "branch", VIS_DEFAULT);
+    const moreOnB = buildAnnotationIndex(
+      emptyAi([], [finding("fa", "src/a.ts", null), finding("fb", "src/b.ts", 3)]),
+      [a, b],
+      "branch",
+      VIS_DEFAULT,
+    );
+    const moreOnA = buildAnnotationIndex(
+      emptyAi([], [finding("fa", "src/a.ts", null), finding("fa2", "src/a.ts", 4)]),
+      [a, b],
+      "branch",
+      VIS_DEFAULT,
+    );
+    expect(fileAnnotationFingerprint(a, moreOnB)).toBe(fileAnnotationFingerprint(a, base));
+    expect(fileAnnotationFingerprint(a, moreOnA)).not.toBe(fileAnnotationFingerprint(a, base));
+  });
+
+  it("reads the review's findings once per index, not once per file", () => {
+    const files = Array.from({ length: 50 }, (_, i) => file({ path: `src/f${i}.ts`, hunks: [] }));
+    const index = buildAnnotationIndex(
+      emptyAi([], files.map((f, i) => finding(`f${i}`, f.path, null))),
+      files,
+      "branch",
+      VIS_DEFAULT,
+    );
+    let scans = 0;
+    const values = index.findingMap.values.bind(index.findingMap);
+    index.findingMap.values = () => {
+      scans++;
+      return values();
+    };
+    for (const f of files) fileAnnotationFingerprint(f, index);
+    expect(scans).toBe(1);
   });
 });

@@ -3,10 +3,6 @@ import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-// `app.cmd` sends only through a route; a name no route takes is an error at
-// run time. A route takes a command by naming it in its table: a `case` of its
-// switch, an `if (command === …)` or an entry of a `new Set([...])`, so every `cmd("…")` name must be
-// in the table of a module that defines a `route(command` method.
 const srcDir = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 function sources(): [string, string][] {

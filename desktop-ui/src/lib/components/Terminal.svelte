@@ -32,8 +32,9 @@
   let mountedSessionId = $state<string | null>(null);
   let shell = $state<{ folder: string; checkout: string | null } | null>(null);
   let endedSessionId: string | null = null;
-  /** After killSession, block remount until the drawer is hidden and reopened. */
   let sessionEnded = $state(false);
+  let spawnFailure = $state<{ sessionId: string; message: string } | null>(null);
+  let writeFailed = false;
 
   const sessionId = $derived(tabsResource.activeKey === null ? null : `tab-${tabsResource.activeKey}`);
   const branch = $derived(pageView.current?.branch ?? "");
@@ -45,15 +46,21 @@
 
   async function insertCheckoutCommand() {
     const sid = mountedSessionId;
-    if (!branch || !sid) return;
+    if (!branch || !sid || !shell) return;
     const bytes = Array.from(new TextEncoder().encode(checkoutCommand(branch)));
+    await writeToShell(sid, bytes);
+    term?.focus();
+  }
+
+  async function writeToShell(sid: string, bytes: number[]) {
     const { invoke } = await import("@tauri-apps/api/core");
     try {
       await invoke("terminal_write", { sessionId: sid, bytes });
     } catch {
-      /* ignore — PTY may have exited */
+      if (writeFailed || mountedSessionId !== sid) return;
+      writeFailed = true;
+      term?.write("\r\n\x1b[2m[session ended. Use End session, then reopen the terminal]\x1b[0m\r\n");
     }
-    term?.focus();
   }
 
   const PTY_DEBOUNCE_MS = 60;
@@ -82,6 +89,7 @@
     const superseded = () => term !== mounted;
     term = mounted;
     mountedSessionId = sid;
+    writeFailed = false;
     if (endedSessionId === sid) endedSessionId = null;
 
     mounted.attachCustomKeyEventHandler((e) => !isMenuOwnedKey(e));
@@ -117,7 +125,9 @@
     try {
       started = await invoke("terminal_spawn", { sessionId: sid });
     } catch (e) {
-      mounted.write(`\r\n\x1b[31mfailed to spawn shell: ${asErError(e).message}\x1b[0m\r\n`);
+      if (superseded()) return;
+      spawnFailure = { sessionId: sid, message: asErError(e).message };
+      disposeXterm();
       return;
     }
     if (superseded()) {
@@ -130,8 +140,7 @@
 
     const encoder = new TextEncoder();
     mounted.onData((data) => {
-      const bytes = Array.from(encoder.encode(data));
-      invoke("terminal_write", { sessionId: sid, bytes }).catch(() => {});
+      void writeToShell(sid, Array.from(encoder.encode(data)));
     });
 
     resizeObs = new ResizeObserver(() => applyResize());
@@ -188,18 +197,16 @@
     const sid = mountedSessionId ?? sessionId;
     endedSessionId = sid;
     disposeXterm();
-    try {
-      const { invoke } = await import("@tauri-apps/api/core");
-      await invoke("terminal_close", { sessionId: sid });
-    } catch {
-      /* ignore */
-    }
+    await import("@tauri-apps/api/core")
+      .then(({ invoke }) => invoke("terminal_close", { sessionId: sid }))
+      .catch(() => {});
     terminal.open = false;
   }
 
   $effect(() => {
-    if (!visible && sessionEnded) {
+    if (!visible) {
       sessionEnded = false;
+      spawnFailure = null;
     }
   });
 
@@ -208,7 +215,7 @@
     if (mountedSessionId && mountedSessionId !== sid && term) {
       void disposeXterm();
     }
-    if (sid && visible && containerEl && !term && !sessionEnded) {
+    if (sid && visible && containerEl && !term && !sessionEnded && spawnFailure?.sessionId !== sid) {
       void mountTerminal(sid);
     }
   });
@@ -255,7 +262,7 @@
     <button
       type="button"
       class="mono text-[11px] px-1.5 py-0.5 rounded-md text-fg-3 hover:bg-hover hover:text-fg disabled:opacity-40 disabled:hover:bg-transparent"
-      disabled={!branch}
+      disabled={!branch || !shell}
       onclick={insertCheckoutCommand}
       title="Type 'git checkout {branch}' into the terminal (you press Enter)"
     >
@@ -285,8 +292,14 @@
       </svg>
     </button>
   </div>
-  <div class="flex-1 min-h-0 overflow-hidden px-3.5 py-2">
+  <div class="relative flex-1 min-h-0 overflow-hidden px-3.5 py-2">
     <div bind:this={containerEl} class="w-full h-full overflow-hidden"></div>
+    {#if spawnFailure && spawnFailure.sessionId === sessionId}
+      <div class="absolute inset-0 flex flex-col items-center justify-center gap-2 px-6 text-center text-[12px]" role="alert">
+        <span class="text-del-fg [overflow-wrap:anywhere]">Failed to start the shell: {spawnFailure.message}</span>
+        <button type="button" class="rounded-md bg-card px-2.5 py-1 text-fg hover:bg-hover" onclick={() => (spawnFailure = null)}>Retry</button>
+      </div>
+    {/if}
   </div>
 </div>
 

@@ -1,15 +1,5 @@
 import type { ChecklistItemView } from "./pageTypes";
 
-/**
- * The categories the general-review prompt asks for, in the order an
- * outcome-shaped checklist reads best: what the schema now says, what proves
- * it, what callers see, whether the auth path moved, and whether this is the
- * change that was actually asked for.
- *
- * Anything else — a free-form category, or the empty string a checklist
- * generated before these existed carries — sorts after these, keeping the
- * order the file already has.
- */
 export const CHECKLIST_CATEGORY_ORDER: readonly string[] = [
   "schema",
   "tests",
@@ -26,7 +16,6 @@ const CATEGORY_LABELS: Record<string, string> = {
   plan: "Plan",
 };
 
-/** One category's rows. `index` is the item's position in the flat list. */
 export interface ChecklistGroup {
   category: string;
   label: string;
@@ -49,7 +38,6 @@ export function groupChecklistItems(items: ChecklistItemView[]): ChecklistGroup[
     const known = CHECKLIST_CATEGORY_ORDER.indexOf(category);
     return known === -1 ? CHECKLIST_CATEGORY_ORDER.length : known;
   };
-  // Stable sort: unknown categories keep the order the generator wrote them in.
   return [...byCategory.values()].sort((a, b) => rank(a.category) - rank(b.category));
 }
 

@@ -151,6 +151,17 @@ describe("terminal drawer", () => {
     expect(await typedIn("/a")).toEqual(["git checkout 'a;touch$IFS|x'"]);
   }, 30_000);
 
+  it("offers the checkout command only once the shell has started", async () => {
+    await call("holdSpawn");
+    await call("setTabs", [[10, "/a"], [11, "/b"]], 11);
+    await page.waitForTimeout(300);
+    const insert = page.getByRole("button", { name: /^Insert/ });
+    expect(await insert.isDisabled()).toBe(true);
+    await call("releaseSpawn");
+    await page.waitForTimeout(300);
+    expect(await insert.isDisabled()).toBe(false);
+  }, 30_000);
+
   it("acknowledges the output it has drawn and detaches when another tab shows", async () => {
     const chunk = Array.from({ length: 8192 }, () => 97);
     for (let sent = 0; sent < 8; sent++) await call("output", "tab-10", chunk);
@@ -162,5 +173,17 @@ describe("terminal drawer", () => {
     await call("setTabs", [[10, "/a"], [11, "/b"]], 11);
     await page.waitForTimeout(300);
     expect(await calls("terminal_detach")).toEqual([{ sessionId: "tab-10" }]);
+  }, 30_000);
+
+  it("shows a spawn failure and starts the shell on Retry", async () => {
+    await call("failSpawn");
+    await call("setTabs", [[10, "/a"], [11, "/b"]], 11);
+    await page.getByRole("alert").waitFor();
+    expect(await page.getByRole("alert").textContent()).toContain("no shell here");
+    await page.getByRole("button", { name: "Retry" }).click();
+    await page.waitForTimeout(500);
+    await type("again");
+    expect(await typedIn("/b")).toEqual(["again"]);
+    expect(await page.getByRole("alert").count()).toBe(0);
   }, 30_000);
 });

@@ -1,10 +1,3 @@
-//! The TUI's view file, `session.json`: a tab's view state
-//! saved beside the diff it was taken on, and restored only on that diff.
-//!
-//! The file is the TUI's own: the service never reads it (ADR 0068).
-//! It lives in the tab's bucket, where the old TUI kept it, so a session from
-//! before 1.0 restores.
-
 use er_service::front_end::ai::CommentType;
 use er_service::front_end::tab_identity::DiffMode;
 use er_service::front_end::view_file::{load_view_file, save_view_file, SessionState};
@@ -48,8 +41,6 @@ pub fn capture(content: &TabContent, state: &TabViewState) -> SessionState {
         comment_draft_file: draft.file.clone(),
         comment_draft_hunk: draft.hunk,
         comment_draft_line: draft.line,
-        // A "review" draft is saved as its own type, so a restore never
-        // posts it as a single comment.
         comment_draft_type: match draft.kind {
             CommentType::Question => "question",
             CommentType::Note => "note",
@@ -82,11 +73,6 @@ fn saved_mode(session: &SessionState) -> DiffMode {
     }
 }
 
-/// Puts `session` back on a new tab's `state` when it was saved on this
-/// diff; a session from another diff would select a file that moved.
-///
-/// The draft comes back at once (ADR 0053); a session from another view
-/// waits as a `Restore` for its switch.
 pub fn restore(state: &mut TabViewState, session: SessionState, content: &TabContent) {
     if session.diff_hash != content.diff.meta.branch_diff_hash {
         return;
@@ -104,9 +90,6 @@ pub fn restore(state: &mut TabViewState, session: SessionState, content: &TabCon
     restore_in_mode(state, session, content);
 }
 
-/// The rest of a session once the tab shows the view it was saved in. In
-/// History the position is the diff view's, whose files History does not
-/// hold: it comes back by place once History is left.
 pub fn restore_in_mode(state: &mut TabViewState, session: SessionState, content: &TabContent) {
     if content.tab.mode == DiffMode::History {
         state.selected_file = session.selected_file;
@@ -123,9 +106,6 @@ pub fn restore_in_view(state: &mut TabViewState, session: SessionState, content:
     restore_filter(state, session, content);
 }
 
-/// In order: a saved filter, which replaces `--filter` and snaps,
-/// then the history, which replaces `--filter`'s. The unreviewed-only
-/// toggle comes back last, with no snap of its own.
 fn restore_filter(state: &mut TabViewState, session: SessionState, content: &TabContent) {
     if !content.diff.files.is_empty() {
         if !session.filter_expr.is_empty() {

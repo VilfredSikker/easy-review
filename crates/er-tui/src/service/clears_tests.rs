@@ -1,8 +1,3 @@
-//! The clears (P72.3): `z` and `Z` ask and clear as their parity goldens
-//! hold; `Z` follows the service's rule and also takes the professor and expert
-//! results; a clear is refused while a review flow holds the bucket, holds
-//! the bucket's admission while it runs, and says so when the bucket is busy.
-
 use er_service::test_support::{er_core, er_store};
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -110,9 +105,6 @@ fn z_and_shift_z_ask_and_clear_like_the_app() {
     });
 }
 
-/// `Z` follows the service's review delete: the professor and expert
-/// results and the scoped overlays go, and only the triage stays. The old
-/// TUI's `Z` kept the professor and expert files.
 #[test]
 fn the_review_clear_takes_the_professor_and_expert_results() {
     let flag_repo = fixture(1);
@@ -197,10 +189,6 @@ fn clear_while_busy(shell: &mut Shell, code: char, said: &str) {
         .unwrap_or_else(|e| panic!("{e}"));
     shell.handle_key(key(KeyCode::Char(code)));
     shell.handle_key(key(KeyCode::Char('y')));
-    // The clear waits out the lock for seconds; the check only touches the
-    // lease, for less time than the clear's own admission waits. Until the
-    // clear has taken its lease, the check meets only this test's lock and
-    // answers as for a review flow, so it polls on until the clear answers.
     const HELD: &str = "A clear is already using this review bucket";
     let deadline = Instant::now() + Duration::from_secs(10);
     let mut refusal = None;
@@ -237,7 +225,6 @@ fn a_busy_bucket_refuses_the_clear_and_says_so() {
     });
 }
 
-/// The keys open no clear prompt on a remote tab; the hub rows do.
 #[test]
 fn the_keys_open_no_clear_prompt_on_a_remote_tab() {
     let repo = fixture(1);
@@ -275,7 +262,6 @@ fn the_hub_cleanup_rows_ask_before_their_clears() {
             .active_content()
             .map_or(0, |content| content.ai.state.local_draft_count());
         assert_eq!(drafts, 2);
-        // The row before last is "Cleanup questions & notes".
         shell.handle_key(key(KeyCode::Char('a')));
         for _ in 0..30 {
             shell.handle_key(key(KeyCode::Char('j')));
@@ -286,7 +272,6 @@ fn the_hub_cleanup_rows_ask_before_their_clears() {
         let asked = Ask::CleanupQuestions { count: drafts };
         assert_eq!(mode, super::tui_view::Mode::Confirm(asked));
         shell.handle_key(key(KeyCode::Char('n')));
-        // The last row is "Cleanup reviews".
         shell.handle_key(key(KeyCode::Char('a')));
         for _ in 0..30 {
             shell.handle_key(key(KeyCode::Char('j')));
@@ -308,8 +293,6 @@ fn the_hub_cleanup_rows_ask_before_their_clears() {
     });
 }
 
-/// No TUI module calls a clear helper or the admission check itself:
-/// every clear goes to the service as a command.
 #[test]
 fn flag_on_modules_send_every_clear_to_the_service() {
     let banned = [

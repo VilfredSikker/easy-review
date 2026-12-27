@@ -1,7 +1,3 @@
-//! Each tab's reviewed count, from er-service's reviewed builder. The builder
-//! runs again only when the version it answers at moves, so a frame with
-//! nothing new reads the count it already has.
-
 use std::collections::HashMap;
 
 use er_protocol::TabReviewed;

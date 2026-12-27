@@ -37,7 +37,6 @@ describe("staleBannerCopy", () => {
     expect(staleBannerCopy(stale({ commits_behind: 1 }), null).message).toContain("(1 new commit)");
   });
 
-  // The count needs the new commits locally; it is absent until they are fetched.
   test("leaves the count out when it is unknown", () => {
     expect(staleBannerCopy(stale(), null).message).toStartWith("The PR head moved to 9f3e1a2. ");
   });
@@ -48,7 +47,6 @@ describe("staleBannerCopy", () => {
     expect(c.message).toContain("built against 7be0d14");
   });
 
-  // ADR 0010: the artifacts still match the diff on screen until a Sync.
   test("never calls the artifacts stale", () => {
     expect(staleBannerCopy(stale(), null).message.toLowerCase()).not.toContain("stale");
   });
@@ -85,7 +83,6 @@ describe("localBranchBannerCopy", () => {
     );
   });
 
-  // ADR 0025: a tour is reused across views when the diffs hash the same.
   test("does not claim the tour stays behind", () => {
     const c = localBranchBannerCopy({ pr_head_oid: PR, ahead: 1, unstaged_files: 0 }) ?? "";
     expect(c).toContain("the tour is shared while both diffs match");
@@ -96,7 +93,6 @@ describe("localBranchBannerCopy", () => {
     expect(localBranchBannerCopy({ pr_head_oid: PR, ahead: 0, unstaged_files: 0 })).toBeNull();
   });
 
-  // A chrome-only snapshot omits the unstaged count; nothing known diverges.
   test("is null when only the unstaged count is missing and nothing is ahead", () => {
     expect(localBranchBannerCopy({ pr_head_oid: PR, ahead: 0 })).toBeNull();
   });

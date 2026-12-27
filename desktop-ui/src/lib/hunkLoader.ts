@@ -5,7 +5,6 @@ import type { TabKey } from "$lib/protocol/generated/TabKey";
 import type { Versioned } from "$lib/protocol/generated/Versioned";
 import type { HunkCache } from "./hunkCache";
 
-/** A file the view asks hunks for: its path and the hash its `diff(tab)` row names. */
 export interface HashedFile {
   path: string;
   hash: string;
@@ -14,18 +13,11 @@ export interface HashedFile {
 interface HunkLoaderDeps {
   cache: HunkCache;
   fetch: (keys: ResourceKey[]) => Promise<Versioned<Resource>[]>;
-  /** Asks for `diff(tab)` again, when a hash the page held named nothing. */
   refetchDiff: (tab: TabKey) => void;
   changed: () => void;
   report?: (e: ErError) => void;
 }
 
-/**
- * Fetches the hunks the view shows and does not hold, in one `er_fetch` per
- * call, so a scroll that reveals several files is one round trip. A `Stale`
- * answer means the diff moved under the page: the page fetches `diff(tab)`
- * again, and its new hashes come back through the view.
- */
 export class HunkLoader {
   private readonly inFlight = new Set<string>();
 
@@ -40,8 +32,6 @@ export class HunkLoader {
       const answers = await this.deps.fetch(keys);
       answers.forEach((answer, i) => {
         if (answer.value.kind !== "hunks") return;
-        // A lazy file was parsed to answer: keep it under the hash the next
-        // diff names as well as the one asked.
         this.deps.cache.put(asked[i].hash, answer.value.hunks);
         if (answer.value.hash !== asked[i].hash) this.deps.cache.put(answer.value.hash, answer.value.hunks);
       });

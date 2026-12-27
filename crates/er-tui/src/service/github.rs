@@ -1,9 +1,3 @@
-//! The GitHub writes (P68.1): the GitHub composer and the PR-wide
-//! comment, the pull, and the approval. Each goes to the actor of the tab it
-//! was written on; a refusal shows the service's message, and a refused post
-//! keeps its draft and its client id, so a resend finds the comment an
-//! unknown outcome may have made (ADR 0053).
-
 use er_service::front_end::ai::{annotation_store, CommentRef, CommentType};
 use er_service::front_end::github_post::NO_PR_FOR_COMMENT;
 use er_service::{
@@ -16,8 +10,6 @@ use super::threads;
 use super::tui_view::{PrKnown, TabViewState};
 use crate::screen::view::SplitSide;
 
-/// `c`: the composer on the cursor's line as a GitHub comment, refused on a
-/// tab known to have no PR. Answers whether it opened.
 pub fn start_line(
     state: &mut TabViewState,
     content: &TabContent,
@@ -35,7 +27,6 @@ pub fn start_line(
     ))
 }
 
-/// The Git hub's "Comment on PR": a draft on no file, which posts PR-wide.
 pub fn start_general(state: &mut TabViewState, known: PrKnown) -> Result<bool, String> {
     if known == PrKnown::Absent {
         return Err(NO_PR_FOR_COMMENT.to_string());
@@ -58,11 +49,6 @@ pub fn start_general(state: &mut TabViewState, known: PrKnown) -> Result<bool, S
     Ok(true)
 }
 
-/// The GitHub composer's post: a line of the pending review for the review
-/// kind, a reply under a posted comment, a PR-wide comment for a draft on no
-/// file, else a line comment. The client id is
-/// painted on the first send and kept until one lands. Answers `None` for a
-/// reply under a row that is not on GitHub, which is a thread write.
 pub fn submit(state: &mut TabViewState, content: &TabContent, body: String) -> Option<Command> {
     let draft = &mut state.draft;
     let context = content.context.clone();
@@ -81,7 +67,6 @@ pub fn submit(state: &mut TabViewState, content: &TabContent, body: String) -> O
     );
     let review_line = draft.line.filter(|_| draft.review);
     let command = if let Some(line_num) = review_line {
-        // GitHub holds the draft review, so this add takes no client id.
         Command::AddPendingReviewComment {
             context,
             target: ReviewLineTarget {
@@ -131,8 +116,6 @@ fn posted(content: &TabContent, id: &str) -> bool {
     )
 }
 
-/// The delete the prompt confirmed: a comment posted on GitHub goes there
-/// first, with its replies; any other row is a thread delete.
 pub fn delete(content: &TabContent, id: String) -> Command {
     let context = content.context.clone();
     if posted(content, &id) {
@@ -153,9 +136,6 @@ pub fn landed(state: &mut TabViewState) -> Option<&'static str> {
     })
 }
 
-/// The post in flight was refused: the draft keeps its text. When the retry
-/// adopted an earlier post with another body, the client id goes, so the
-/// next send posts this text as a new comment.
 pub fn refused(state: &mut TabViewState, message: &str) {
     state.sent = None;
     if message == EARLIER_VERSION_POSTED {
@@ -163,7 +143,6 @@ pub fn refused(state: &mut TabViewState, message: &str) {
     }
 }
 
-/// `G` and "Pull GitHub comments": a pull that always reads GitHub.
 pub fn sync(content: &TabContent) -> Command {
     Command::SyncGithubComments {
         context: content.context.clone(),
@@ -180,8 +159,6 @@ pub fn synced(github_count: usize, local_count: usize, refreshed: bool) -> Strin
     }
 }
 
-/// What a refused pull teaches about the tab's PR: only the no-PR refusal
-/// marks it absent.
 pub fn known_after_refusal(message: &str) -> Option<PrKnown> {
     (message == NO_PR_FOR_COMMENT).then_some(PrKnown::Absent)
 }

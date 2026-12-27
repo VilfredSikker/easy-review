@@ -34,13 +34,11 @@
   const exportCount = $derived(exportOptions.itemCount);
 
   const branch = $derived(resolveContextIdentity(snap).branch);
-  // A story passes its own snapshot; the page reads the tabs adapter.
   const activeTab = $derived(
     snapshotOverride !== undefined
       ? snapshotOverride?.tabs.find((t) => t.is_active)
       : (tabsResource.activeTab ?? undefined),
   );
-  // A remote PR tab has no checkout, so there is no path to offer.
   const worktree = $derived(resolveTabRoot(snap, activeTab) || null);
   const prUrl = $derived(resolveActivePrUrl(snap));
   const prNumber = $derived(resolveActivePrNumber(snap));

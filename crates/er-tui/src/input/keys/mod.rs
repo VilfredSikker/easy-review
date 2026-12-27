@@ -1,7 +1,3 @@
-//! The key table: each key becomes a `TuiAction`, chosen from the `Screen`
-//! alone. A step only picks the action; the executor in `input/` runs it, so
-//! nothing here reads a tab or writes anything.
-
 mod confirm;
 mod normal;
 mod overlay;
@@ -43,8 +39,6 @@ pub enum NormalAction {
     ToggleMtimeSort,
     Refresh,
     ToggleWatch,
-    /// Edits the focused comment when it is the user's own, else opens the
-    /// file in the editor.
     Edit,
     PrevHint,
     NextHint,
@@ -115,7 +109,6 @@ pub enum NormalAction {
     ScrollRight,
     ScrollLeft,
     ScrollHome,
-    /// Scrolls the focused panel, or the diff when no panel has focus.
     ScrollDown(u16),
     ScrollUp(u16),
 }
@@ -182,9 +175,7 @@ pub enum OverlayAction {
     DeleteSetting,
     SwitchSettingsTab(SettingsScope),
     CloseSettings,
-    /// Runs the selected row: a hub row's action, a directory, a worktree.
     SelectRow,
-    /// The selected row's second action; only a stacked-PR row has one.
     SecondaryRow,
     StartSetup,
     GoUp,
@@ -204,19 +195,16 @@ pub enum CommentAction {
     NewLine,
     Submit,
     Cancel,
-    /// Keeps the draft and returns to Normal mode.
     Pause,
     ToggleType,
     ScrollDown(u16),
     ScrollUp(u16),
-    /// Any other key goes to the text area.
     Type(KeyEvent),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConfirmKey {
     Cancel,
-    /// Runs the agent and keeps what its last run left.
     KeepAndRunReview,
     KeepAndRunQuestions,
     KeepAndRunNotes,
@@ -224,9 +212,6 @@ pub enum ConfirmKey {
     RememberReason(DispositionKind),
 }
 
-/// Every domain write a y/n prompt confirms. The push, the watched-file
-/// delete, the approve and the sidecar clears are the writes er-tui makes
-/// itself; only the executor runs them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Write {
     DeleteComment,
@@ -237,7 +222,6 @@ pub enum Write {
     ClearQuestionsAndNotes,
     DeleteWatchedFile,
     ClearReviews,
-    /// Clears the review, then runs a new one.
     ClearReviewAndRun,
     ClearAnswersAndRunQuestions,
     ClearRepliesAndRunNotes,
@@ -262,8 +246,6 @@ impl From<NormalAction> for TuiAction {
     }
 }
 
-/// The action for `key` on this screen: an open overlay takes the key first,
-/// then the input mode.
 pub fn key_action(key: KeyEvent, screen: &Screen) -> TuiAction {
     if let Some(overlay) = &screen.chrome.overlay {
         return overlay::action(key, overlay);
@@ -341,11 +323,6 @@ mod tests {
         }
     }
 
-    /// Asks the table for every probe key on `screen` and compares each
-    /// action with `tables`. A table line is `keys => action`; `*k` stands
-    /// for `k`, `S-k` and `C-k`. A key keeps the action of the first line
-    /// that names it, as the step tries its groups in order, and a key no line
-    /// names must be `Noop`.
     fn assert_table(context: &str, screen: &Screen, tables: &[&str]) {
         let mut expected = BTreeMap::new();
         for line in tables.iter().flat_map(|table| table.lines()) {
@@ -892,11 +869,6 @@ mod tests {
         );
     }
 
-    /// The key table reads only the Screen and writes nothing: no step names
-    /// app or tab state, and none calls a port, the GitHub CLI, a
-    /// sidecar clear or a file write. Test modules and comments are skipped.
-    /// Each file is scanned as one string with the whitespace beside `.` and
-    /// `:` dropped, so a call chain rustfmt splits across lines still matches.
     #[test]
     fn the_key_table_names_no_app_and_makes_no_write() {
         let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/src/input/keys");
@@ -915,7 +887,6 @@ mod tests {
                 }
                 code.push_str(part);
             }
-            // `line_of[i]` is the source line of `flat`'s byte `i`.
             let mut flat = String::new();
             let mut line_of = Vec::new();
             for (number, line) in code.lines().enumerate() {

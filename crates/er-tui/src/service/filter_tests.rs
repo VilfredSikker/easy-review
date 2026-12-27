@@ -128,8 +128,6 @@ fn a_kind_filter_reads_the_repo_tables() {
     });
 }
 
-/// `--filter` applies before the session: with no session it holds, and a
-/// saved filter from the same diff replaces it and its history.
 #[test]
 fn a_start_filter_yields_to_a_saved_one_like_the_app() {
     let _golden = super::parity::guard();
@@ -177,8 +175,6 @@ fn a_search_that_hides_a_watched_file_snaps_like_the_app() {
     });
 }
 
-/// The filter runs on the view state: no TUI module calls a tab's own
-/// filter or snap, or reads its rules.
 #[test]
 fn the_filter_runs_on_the_view_state() {
     let banned = [

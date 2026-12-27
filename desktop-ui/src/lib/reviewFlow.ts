@@ -35,7 +35,6 @@ const FLOW_STAGES: { stage: ReviewFlowProgressStage; label: string; goal: string
   { stage: "verifying", label: "Verification", goal: "Cross-checking the findings" },
 ];
 
-/** Project only captured task rows. Before triage completes, its plan may grow. */
 export function reviewFlowProgressView(
   flow: ReviewFlowRecord,
 ): ReviewFlowProgressView | null {
@@ -101,8 +100,6 @@ export function reviewFlowProgressView(
   };
 }
 
-/** Derive available actions from backend state. Draining keeps the bucket busy
- * even after the visible flow reached a terminal state. */
 export function reviewFlowControls(
   flow: ReviewFlowRecord | null | undefined,
 ): ReviewFlowControls {

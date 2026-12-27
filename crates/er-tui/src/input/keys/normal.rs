@@ -4,10 +4,6 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use er_service::front_end::ai::{AnnotationKind, PanelContent};
 use er_service::front_end::tab_identity::DiffMode;
 
-/// Normal mode tries its key groups in a fixed order: the global keys, the
-/// focused panel, the keys every diff mode shares, then History's, Tour's or
-/// the diff view's navigation. A group that owns the key ends the search,
-/// even when its guard leaves nothing to do.
 pub fn action(key: KeyEvent, screen: &Screen) -> TuiAction {
     global(key, screen)
         .or_else(|| panel(key, screen))
@@ -72,8 +68,6 @@ fn on_detached_comment(screen: &Screen) -> bool {
     })
 }
 
-/// A focused panel. The AI summary takes every key; the others take their
-/// navigation keys and leave the rest to the shared group.
 fn panel(key: KeyEvent, screen: &Screen) -> Option<TuiAction> {
     use NormalAction as A;
     let tab = &screen.tab;
@@ -113,7 +107,6 @@ fn shared(key: KeyEvent, screen: &Screen) -> Option<TuiAction> {
     let tab = &screen.tab;
     let plain = key.modifiers == KeyModifiers::NONE;
     let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
-    // History and Tour have no stage, review marks, copy or export.
     let diff = !matches!(tab.mode, DiffMode::History | DiffMode::Tour);
     let action = match key.code {
         KeyCode::Char('/') => A::StartSearch,
@@ -164,7 +157,6 @@ fn shared(key: KeyEvent, screen: &Screen) -> Option<TuiAction> {
     Some(action.into())
 }
 
-/// `d` and `u` scroll bare or with Ctrl; with Shift they do nothing.
 fn scrolls(key: KeyEvent) -> bool {
     key.modifiers == KeyModifiers::NONE || key.modifiers.contains(KeyModifiers::CONTROL)
 }
