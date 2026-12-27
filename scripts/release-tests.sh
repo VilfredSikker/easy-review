@@ -250,6 +250,53 @@ else
   echo "skip: no PlistBuddy for the plist test"
 fi
 
+mkdir -p "$work/notary/bin"
+cat >"$work/notary/bin/xcrun" <<'SH'
+#!/usr/bin/env bash
+printf '%s\n' "$@" >"$ER_TEST_ARGV"
+SH
+chmod +x "$work/notary/bin/xcrun"
+printf 'key' >"$work/notary/key.p8"
+for name in resolve_team_id choose_notarization_credentials notarytool_submit; do
+  sed -n "/^$name() {\$/,/^}\$/p" "$root/scripts/tauri-sign-release.sh"
+done >"$work/notary/functions.sh"
+
+notarize_with() {
+  env -i PATH="$work/notary/bin:/usr/bin:/bin" ER_TEST_ARGV="$work/notary/argv" \
+    ER_SKIP_NOTARIZE=0 APPLE_TEAM_ID=TEAM0000 "$@" "$shell" -c '
+      set -euo pipefail
+      source "$1"
+      choose_notarization_credentials
+      notarytool_submit /tmp/app.zip
+      printf "%s|%s|%s\n" "$NOTARIZE_WITH" "${APPLE_PASSWORD-unset}" "${APPLE_ID-unset}" >>"$ER_TEST_ARGV"
+    ' _ "$work/notary/functions.sh" 2>/dev/null
+}
+argv_has() { grep -qxF -- "$1" "$work/notary/argv"; }
+argv_lacks() { ! grep -qF -- "$1" "$work/notary/argv"; }
+
+check "a keychain profile notarizes" notarize_with APPLE_KEYCHAIN_PROFILE=er-notary \
+  APPLE_ID=dev@northwind.test APPLE_PASSWORD=app-specific-secret
+check "a keychain profile is passed by name" argv_has er-notary
+check "a keychain profile keeps the password off argv" argv_lacks app-specific-secret
+check "a keychain profile hides the Apple ID from the build" argv_has "keychain-profile|unset|unset"
+
+check "an API key notarizes" notarize_with APPLE_API_KEY=KEY0000 APPLE_API_ISSUER=issuer-0 \
+  APPLE_API_KEY_PATH="$work/notary/key.p8" APPLE_ID=dev@northwind.test APPLE_PASSWORD=app-specific-secret
+check "an API key is passed as its file" argv_has "$work/notary/key.p8"
+check "an API key keeps the password off argv" argv_lacks app-specific-secret
+check "an API key hides the Apple ID from the build" argv_has "api-key|unset|unset"
+
+if notarize_with APPLE_API_KEY=KEY0000 APPLE_API_ISSUER=issuer-0 APPLE_API_KEY_PATH="$work/notary/empty.p8"; then
+  flunk "an API key with no key file notarized"
+else
+  pass "an API key with no key file is refused"
+fi
+if notarize_with; then
+  flunk "a build with no notarization credentials went ahead"
+else
+  pass "a build with no notarization credentials is refused"
+fi
+
 if command -v ruby >/dev/null 2>&1; then
   cat >"$work/workflow.rb" <<'RB'
 require "yaml"
@@ -275,6 +322,9 @@ workflow["jobs"].each do |name, job|
     next unless step["uses"]
     faults << "#{name} gives #{step["uses"]} a secret" if step.to_s.include?("secrets.")
   end
+end
+workflow["jobs"]["build-desktop"].fetch("steps", []).each do |step|
+  faults << "build-desktop hands #{step["name"]} the Apple ID password" if step.fetch("env", {}).key?("APPLE_PASSWORD")
 end
 { "release" => "contents", "npm" => "id-token" }.each do |job, scope|
   given = workflow["jobs"][job].fetch("permissions", workflow.fetch("permissions", {}))

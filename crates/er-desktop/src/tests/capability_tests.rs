@@ -184,24 +184,53 @@ fn a_review_page_has_no_custom_scheme_to_fetch_through() {
     assert_eq!(proxied, Vec::<&str>::new());
 }
 
-#[test]
-fn the_main_webview_loads_remote_images_only_from_githubs_hosts() {
+fn csp_sources(directive: &str) -> Vec<String> {
     let conf = read_json(&crate_dir().join("tauri.conf.json"));
     let csp = conf
         .pointer("/app/security/csp")
         .and_then(Value::as_str)
         .expect("tauri.conf.json carries a csp");
-    let img_src = csp
-        .split(';')
+    let prefix = format!("{directive} ");
+    csp.split(';')
         .map(str::trim)
-        .find_map(|directive| directive.strip_prefix("img-src "))
-        .expect("the csp names img-src");
-    let remote: Vec<&str> = img_src
+        .find_map(|entry| entry.strip_prefix(prefix.as_str()))
+        .unwrap_or_else(|| panic!("the csp names {directive}"))
         .split_whitespace()
-        .filter(|source| source.starts_with("https"))
-        .collect();
+        .map(String::from)
+        .collect()
+}
+
+fn remote_sources(directive: &str) -> Vec<String> {
+    csp_sources(directive)
+        .into_iter()
+        .filter(|source| source.starts_with("https") || source.starts_with("wss"))
+        .collect()
+}
+
+#[test]
+fn the_main_webview_loads_remote_images_only_from_githubs_hosts() {
     assert_eq!(
-        remote,
+        remote_sources("img-src"),
         ["https://github.com", "https://*.githubusercontent.com"]
     );
+}
+
+#[test]
+fn the_main_webview_connects_only_to_the_app_its_ipc_and_the_dev_server() {
+    assert_eq!(
+        csp_sources("connect-src"),
+        [
+            "'self'",
+            "tauri:",
+            "ipc:",
+            "http://ipc.localhost",
+            "http://localhost:*",
+            "http://127.0.0.1:*"
+        ]
+    );
+}
+
+#[test]
+fn the_main_webview_frames_nothing() {
+    assert_eq!(csp_sources("frame-src"), ["'none'"]);
 }
