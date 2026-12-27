@@ -29,6 +29,7 @@
   import { isDocumentAnchored, ownReplyCount } from "$lib/threadAnchor";
   import { pendingReview } from "$lib/stores/pendingReview.svelte";
   import { newCommentClientId } from "$lib/optimisticComment";
+  import { sentPromoteBody } from "$lib/findingFix";
 
   const diffLists = getDiffLists();
 
@@ -177,7 +178,11 @@
   async function submitPromote(body: string) {
     promoteError = null;
     try {
-      await app.cmd("promote_to_comment", { id: thread.id, body }, { throwOnError: true });
+      await app.cmd(
+        "promote_to_comment",
+        { id: thread.id, body: sentPromoteBody(body, buildPromoteBody()) },
+        { throwOnError: true },
+      );
       showPromote = false;
     } catch (e) {
       promoteError = asErError(e).message;

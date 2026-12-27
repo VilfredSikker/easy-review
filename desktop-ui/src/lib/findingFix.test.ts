@@ -60,4 +60,9 @@ describe("finding fix", () => {
       expect(src).not.toMatch(/function (build)?[pP]romoteBody/);
     }
   });
+
+  it("sends no body for an unedited thread promote, so the service builds its own escaped one", () => {
+    const thread = readFileSync(join(here, "components", "InlineThread.svelte"), "utf8");
+    expect(thread).toContain("sentPromoteBody(body, buildPromoteBody())");
+  });
 });

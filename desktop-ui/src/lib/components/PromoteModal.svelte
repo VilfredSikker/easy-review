@@ -28,13 +28,17 @@
   let body = $state(untrack(() => initialBody));
   let submitting = $state(false);
   let textareaEl: HTMLTextAreaElement | null = $state(null);
-  let lastSourceId = $state("");
+  let lastSourceId = "";
+  let seededBody = untrack(() => initialBody);
 
   $effect(() => {
-    if (sourceId !== lastSourceId) {
-      body = initialBody;
-      lastSourceId = sourceId;
-    }
+    const id = sourceId;
+    const next = initialBody;
+    untrack(() => {
+      if (id !== lastSourceId || body === seededBody) body = next;
+      seededBody = next;
+      lastSourceId = id;
+    });
   });
 
   $effect(() => {
