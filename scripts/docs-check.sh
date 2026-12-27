@@ -299,7 +299,7 @@ while IFS= read -r hit; do
   code_refs=$((code_refs + 1))
   n="$(printf '%s' "$hit" | grep -oE '[0-9]{4}$')"
   ls docs/adr/"$n"-*.md >/dev/null 2>&1 || note "${hit%%:*} cites ADR $n — no such ADR"
-done < <(grep -rnoE 'ADR [0-9]{4}' crates desktop-ui/src scripts tools \
+done < <(grep -rnoE 'ADR [0-9]{4}' crates desktop-ui/src scripts tools npm install.sh action.yml .github justfile Cargo.toml \
            --exclude-dir=node_modules --exclude-dir=target 2>/dev/null | sed -E 's/:[0-9]+:/:/' | sort -u)
 echo "  $code_refs ADR citations in code checked"
 echo

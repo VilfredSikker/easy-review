@@ -31,5 +31,5 @@ if [[ -n "$workspace_id" ]]; then
   extra+=(--workspace "$workspace_id")
 fi
 
-open_review_pane "$focus_flag" "${extra[@]}"
+open_review_pane "$focus_flag" ${extra[@]+"${extra[@]}"}
 exit 0
