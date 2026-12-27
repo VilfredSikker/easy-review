@@ -10,7 +10,7 @@ pub(super) struct SupervisorCtx<'a> {
     pub(super) config: &'a ErConfig,
     pub(super) repo_root: &'a str,
     pub(super) er_dir: &'a str,
-    pub(super) reviewed_ref_note: Option<&'a str>,
+    pub(super) reviewed_ref_note: Option<&'a er_agent::prompts::ReviewedRef>,
     pub(super) paths: &'a ArenaPaths,
 }
 

@@ -46,7 +46,7 @@ pub struct ReviewFlowInputs {
     pub target: BackgroundTaskTarget,
     pub arena_scope: ArenaScope,
     pub repo_root: String,
-    pub reviewed_ref_note: Option<String>,
+    pub reviewed_ref_note: Option<er_agent::prompts::ReviewedRef>,
     pub branch_ref: String,
     pub base_branch: String,
     pub raw_diff: String,

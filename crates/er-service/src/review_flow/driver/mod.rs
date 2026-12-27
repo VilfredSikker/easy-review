@@ -64,7 +64,7 @@ pub struct ReviewFlowContext {
     scope: String,
     arena_scope: ArenaScope,
     repo_root: String,
-    reviewed_ref_note: Option<String>,
+    reviewed_ref_note: Option<er_agent::prompts::ReviewedRef>,
     branch_ref: String,
     base_branch: String,
     raw_diff: String,
@@ -404,7 +404,9 @@ impl ReviewFlows {
             &target.er_dir,
             &diff_hash,
             repo_sections.sections(),
-            reviewed_ref_note.as_deref(),
+            reviewed_ref_note
+                .as_ref()
+                .map(er_agent::prompts::ReviewedRef::note),
         );
         let id = match host.enqueue_with_selection(
             er_core::triage::TRIAGE_ID.to_string(),
@@ -1036,7 +1038,10 @@ impl ReviewFlows {
                     branch_ref: &context.branch_ref,
                     diff_hash: changes_only
                         .map_or(flow.diff_hash.as_str(), |run| run.inputs.diff_hash()),
-                    reviewed_ref_note: context.reviewed_ref_note.as_deref(),
+                    reviewed_ref_note: context
+                        .reviewed_ref_note
+                        .as_ref()
+                        .map(er_agent::prompts::ReviewedRef::note),
                     context: context.repo_sections.sections(),
                     changes_only: overlay
                         .as_deref()

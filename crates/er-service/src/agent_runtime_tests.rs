@@ -49,6 +49,7 @@ fn card_ai_equivalent(
             work_dir: work_dir.clone(),
             access: AgentAccessProfile::ReadOnly,
             live_logs: false,
+            revision: None,
         },
     )
     .map(|inv| {
@@ -64,6 +65,7 @@ fn card_ai_equivalent(
         Some(model),
         None,
         work_dir,
+        None,
     );
     let mut argv = vec![card.command];
     argv.extend(card.args);
@@ -122,6 +124,7 @@ fn a_card_ask_on_the_stock_cursor_and_codex_providers_cannot_write() {
             None,
             None,
             "/repo".into(),
+            None,
         )
         .args
     };
@@ -164,6 +167,7 @@ fn codex_invocation_injects_reasoning_effort() {
             work_dir: "/repo".into(),
             access: AgentAccessProfile::ReadOnly,
             live_logs: false,
+            revision: None,
         },
     )
     .unwrap();
@@ -197,6 +201,7 @@ fn codex_invocation_skips_effort_for_unsupported_model() {
             work_dir: "/repo".into(),
             access: AgentAccessProfile::ReadOnly,
             live_logs: false,
+            revision: None,
         },
     )
     .unwrap();
@@ -231,6 +236,7 @@ fn ordinary_tour_and_triage_use_the_configured_default_model() {
                 work_dir: "/repo".into(),
                 access: AgentAccessProfile::ReadOnly,
                 live_logs: false,
+                revision: None,
             },
         )
         .unwrap();
@@ -265,6 +271,7 @@ fn explicit_runtime_model_overrides_the_default_for_one_invocation() {
             work_dir: "/repo".into(),
             access: AgentAccessProfile::ReadOnly,
             live_logs: false,
+            revision: None,
         },
     )
     .unwrap();
@@ -294,6 +301,7 @@ fn claude_invocation_injects_tools_effort_and_live_protocol() {
             work_dir: "/repo".into(),
             access: AgentAccessProfile::ReadOnly,
             live_logs: true,
+            revision: None,
         },
     )
     .unwrap();
@@ -333,6 +341,7 @@ fn claude_invocation_trims_startup_once_and_other_families_do_not() {
                 work_dir: "/repo".into(),
                 access: AgentAccessProfile::ReadOnly,
                 live_logs: false,
+                revision: None,
             },
         )
         .unwrap();
@@ -383,6 +392,7 @@ fn exact_selection_uses_requested_arena_model() {
             work_dir: "/repo".into(),
             access: AgentAccessProfile::ReadOnly,
             live_logs: false,
+            revision: None,
         },
     )
     .unwrap();
@@ -438,6 +448,7 @@ fn opencode_invocation_orders_model_and_variant_before_prompt() {
             work_dir: "/repo".into(),
             access: AgentAccessProfile::ReadOnly,
             live_logs: false,
+            revision: None,
         },
     )
     .unwrap();
@@ -490,6 +501,7 @@ fn opencode_readonly_uses_readonly_permission_env() {
             work_dir: "/repo".into(),
             access: AgentAccessProfile::ReadOnly,
             live_logs: true,
+            revision: None,
         },
     )
     .unwrap();
@@ -532,6 +544,7 @@ fn family_override_drives_opencode_and_claude_injection() {
             work_dir: "/repo".into(),
             access: AgentAccessProfile::ReadOnly,
             live_logs: false,
+            revision: None,
         },
     )
     .unwrap();
@@ -553,6 +566,7 @@ fn family_override_drives_opencode_and_claude_injection() {
             work_dir: "/repo".into(),
             access: AgentAccessProfile::ReadOnly,
             live_logs: false,
+            revision: None,
         },
     )
     .unwrap();
@@ -578,6 +592,7 @@ fn provider_spec_carries_program_args_env_protocol_and_timeout() {
             work_dir: "/repo".into(),
             access: AgentAccessProfile::ReadOnly,
             live_logs: false,
+            revision: None,
         },
     )
     .unwrap();
@@ -640,6 +655,7 @@ fn plan_ensures_opencode_auto_for_hub_provider() {
         Some("default"),
         None,
         "/repo".into(),
+        None,
     );
     assert!(inv.args.iter().any(|a| a == "--auto"));
     assert!(!inv.args.iter().any(|a| a.contains("--add-dir")));

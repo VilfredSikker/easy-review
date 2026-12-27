@@ -390,7 +390,10 @@ fn validate_inputs(run: &RunTab<'_>, scope: &str, accepted_only: bool) -> Result
             .map(|held| held.outcomes)
             .unwrap_or_default(),
         );
-        let prompt = prompts::with_reviewed_ref_note(prompt, reviewed_ref.as_deref());
+        let prompt = prompts::with_reviewed_ref_note(
+            prompt,
+            reviewed_ref.as_ref().map(prompts::ReviewedRef::note),
+        );
         let asked: Vec<AskedRow> = (to_check.iter())
             .map(|row| AskedRow {
                 id: row.id.clone(),

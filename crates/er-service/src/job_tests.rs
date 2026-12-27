@@ -212,6 +212,7 @@ pub(crate) fn arena_context(bucket: &str) -> ArenaContext {
         "fake".to_string(),
         AiProviderConfig {
             command: "fake-provider".to_string(),
+            family: Some("claude".to_string()),
             args: vec!["{prompt}".to_string()],
             models: vec![AiModelConfig {
                 id: "fake-1".to_string(),

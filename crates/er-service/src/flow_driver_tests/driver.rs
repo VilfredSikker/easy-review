@@ -112,8 +112,8 @@ pub(super) fn fake_config_with(
 
 pub(super) fn with_script(script: String) -> ErConfig {
     let provider = AiProviderConfig {
-        command: "/bin/sh".into(),
-        args: vec!["-c".into(), script, "fake-flow".into(), "{prompt}".into()],
+        command: er_agent::test_support::claude_shell("fake-flow", &script).unwrap(),
+        args: vec!["{prompt}".into()],
         models: vec![AiModelConfig {
             id: "fake-model".into(),
             ..Default::default()

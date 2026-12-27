@@ -5,7 +5,9 @@ use super::supervisor_ctx::{
     record_reviewer_failure, Round1ParallelOutcome, Round2ParallelOutcome, SupervisorCtx,
 };
 use anyhow::{bail, Context, Result};
-use er_agent::prompts::{arena_arbiter_prompt, arena_cross_prompt, arena_propose_prompt};
+use er_agent::prompts::{
+    arena_arbiter_prompt, arena_cross_prompt, arena_propose_prompt, ReviewedRef,
+};
 use er_core::arena::agents::agent_meta;
 use er_core::arena::merge::findings_from_round1;
 use er_core::arena::progress::ProgressEvent;
@@ -432,7 +434,7 @@ pub struct ArenaRunInputs {
     pub base_branch: String,
     pub raw_diff: String,
     pub view_diff_hash: String,
-    pub reviewed_ref_note: Option<String>,
+    pub reviewed_ref_note: Option<er_agent::prompts::ReviewedRef>,
     pub review_md: Option<String>,
 }
 
@@ -605,7 +607,7 @@ fn start_arena_run_with_kind(
             config: &config,
             repo_root: &repo_root,
             er_dir: &er_dir,
-            reviewed_ref_note: reviewed_ref_note.as_deref(),
+            reviewed_ref_note: reviewed_ref_note.as_ref(),
             paths: &paths_clone,
         };
         let result = run_supervisor(&ctx, &patch_path, run_id_thread.clone(), reviewers);
@@ -661,7 +663,7 @@ pub struct SeededStartParams {
     pub include_general: bool,
     pub source_lenses: Option<Vec<String>>,
     pub lens_providers: std::collections::BTreeMap<String, ReviewerRef>,
-    pub reviewed_ref_note: Option<String>,
+    pub reviewed_ref_note: Option<er_agent::prompts::ReviewedRef>,
     pub review_md: Option<String>,
     pub changes_only: Option<ChangesOnlyVerdicts>,
 }
@@ -781,7 +783,7 @@ pub fn start_seeded_run(
             config: &config,
             repo_root: &repo_root,
             er_dir: &er_dir,
-            reviewed_ref_note: reviewed_ref_note.as_deref(),
+            reviewed_ref_note: reviewed_ref_note.as_ref(),
             paths: &paths_clone,
         };
         let mut run = match load_run(&paths_clone) {
@@ -1111,7 +1113,7 @@ pub(super) fn run_round1_parallel(
     let config = Arc::new(config.clone());
     let effort = effort.map(|s| s.to_string());
     let repo_root = repo_root.to_string();
-    let reviewed_ref_note = reviewed_ref_note.map(str::to_owned);
+    let reviewed_ref_note = reviewed_ref_note.cloned();
     let annotated_path = paths.diff_annotated().display().to_string();
     let review_md = std::fs::read_to_string(paths.review_md()).ok();
     let cancel = control.cancel_flag();
@@ -1162,20 +1164,23 @@ pub(super) fn run_round1_parallel(
                 &reviewer.name,
                 reviewer.agent_kind.as_deref(),
                 review_md.as_deref(),
-                reviewed_ref_note.as_deref(),
+                reviewed_ref_note.as_ref().map(ReviewedRef::note),
             );
             let spec = match super::jobs::arena_job(
                 &config,
                 &reviewer.provider_id,
                 &reviewer.model_id,
                 effort.as_deref(),
-                &storage_dir,
                 &prompt,
-                &repo_root,
+                &super::jobs::ArenaWorkspace {
+                    storage_dir: &storage_dir,
+                    work_dir: &repo_root,
+                    revision: reviewed_ref_note.as_ref().map(ReviewedRef::revision),
+                },
             ) {
                 Ok(spec) => spec,
                 Err(e) => {
-                    record_reviewer_failure(&control, &failed, &reviewer.id, 1, e.to_string());
+                    record_reviewer_failure(&control, &failed, &reviewer.id, 1, format!("{e:#}"));
                     continue;
                 }
             };
@@ -1250,7 +1255,7 @@ pub(super) fn run_round2_parallel(
     let config = Arc::new(config.clone());
     let effort = effort.map(|s| s.to_string());
     let repo_root = repo_root.to_string();
-    let reviewed_ref_note = reviewed_ref_note.map(str::to_owned);
+    let reviewed_ref_note = reviewed_ref_note.cloned();
     let patch_path = patch_path.to_string();
     let findings_json = Arc::new(findings_json.to_string());
     let cancel = control.cancel_flag();
@@ -1301,20 +1306,29 @@ pub(super) fn run_round2_parallel(
                 &reviewer.id,
                 round,
                 findings_json.as_str(),
-                reviewed_ref_note.as_deref(),
+                reviewed_ref_note.as_ref().map(ReviewedRef::note),
             );
             let spec = match super::jobs::arena_job(
                 &config,
                 &reviewer.provider_id,
                 &reviewer.model_id,
                 effort.as_deref(),
-                &storage_dir,
                 &prompt,
-                &repo_root,
+                &super::jobs::ArenaWorkspace {
+                    storage_dir: &storage_dir,
+                    work_dir: &repo_root,
+                    revision: reviewed_ref_note.as_ref().map(ReviewedRef::revision),
+                },
             ) {
                 Ok(spec) => spec,
                 Err(e) => {
-                    record_reviewer_failure(&control, &failed, &reviewer.id, round, e.to_string());
+                    record_reviewer_failure(
+                        &control,
+                        &failed,
+                        &reviewer.id,
+                        round,
+                        format!("{e:#}"),
+                    );
                     continue;
                 }
             };
@@ -1652,7 +1666,7 @@ fn run_arbiter(
         &summary.to_string(),
         &anchored,
         review_md.as_deref(),
-        reviewed_ref_note,
+        reviewed_ref_note.map(ReviewedRef::note),
     );
     let storage_dir = paths.root.to_string_lossy().into_owned();
     let spec = match super::jobs::arena_job(
@@ -1660,9 +1674,12 @@ fn run_arbiter(
         &arbiter_ref.provider_id,
         &arbiter_ref.model_id,
         run_effort,
-        &storage_dir,
         &prompt,
-        repo_root,
+        &super::jobs::ArenaWorkspace {
+            storage_dir: &storage_dir,
+            work_dir: repo_root,
+            revision: reviewed_ref_note.map(ReviewedRef::revision),
+        },
     ) {
         Ok(spec) => spec,
         Err(e) => {
@@ -1671,7 +1688,7 @@ fn run_arbiter(
                 &ProgressEvent::ReviewerFailed {
                     reviewer_id: ARBITER_REVIEWER_ID.to_string(),
                     round,
-                    reason: e.to_string(),
+                    reason: format!("{e:#}"),
                 },
             );
             return Err(e);

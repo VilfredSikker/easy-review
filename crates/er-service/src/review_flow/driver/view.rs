@@ -43,12 +43,14 @@ fn checkout_root<'a>(id: &TabIdentity<'a>) -> Option<&'a str> {
     Some(id.repo_root)
 }
 
-pub(crate) fn branch_execution_root(id: &TabIdentity<'_>) -> (String, Option<String>) {
+pub(crate) fn branch_execution_root(
+    id: &TabIdentity<'_>,
+) -> (String, Option<er_agent::prompts::ReviewedRef>) {
     match checkout_root(id) {
         Some(root) => (root.to_owned(), None),
         None => (
             id.repo_root.to_owned(),
-            Some(er_agent::prompts::reviewed_ref_section(
+            Some(er_agent::prompts::ReviewedRef::new(
                 id.pr_head_ref.unwrap_or(id.branch_ref()),
                 id.pr_number,
             )),

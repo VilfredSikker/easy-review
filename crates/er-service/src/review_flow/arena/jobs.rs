@@ -22,21 +22,27 @@ pub(super) enum JobFailure {
     Failed(String),
 }
 
+pub(crate) struct ArenaWorkspace<'a> {
+    pub(crate) storage_dir: &'a str,
+    pub(crate) work_dir: &'a str,
+    pub(crate) revision: Option<&'a str>,
+}
+
 pub(crate) fn arena_job(
     config: &ErConfig,
     provider_id: &str,
     model_id: &str,
     effort: Option<&str>,
-    storage_dir: &str,
     prompt: &str,
-    work_dir: &str,
+    workspace: &ArenaWorkspace<'_>,
 ) -> Result<JobSpec> {
     let command = provider_spec(
         &config.ai_hub,
         provider_id,
         model_id,
         effort,
-        Some(storage_dir),
+        Some(workspace.storage_dir),
+        workspace.revision,
     )?;
     Ok(JobSpec {
         kind: JobKind::ArenaRound,
@@ -49,7 +55,7 @@ pub(crate) fn arena_job(
         .with_env(command.env)
         .for_family(command.family),
         prompt: prompt.to_string(),
-        work_dir: work_dir.to_string(),
+        work_dir: workspace.work_dir.to_string(),
         workload: Workload::Arena,
         output: OutputContract::Stdout,
     })
@@ -222,13 +228,26 @@ mod tests {
             "fake".to_string(),
             er_core::config::AiProviderConfig {
                 command: "fake-provider".to_string(),
+                family: Some("claude".to_string()),
                 args: vec!["{prompt}".to_string()],
                 ..Default::default()
             },
         );
         let dir = tempfile::tempdir().unwrap();
         let dir = dir.path().to_string_lossy();
-        let spec = arena_job(&config, "fake", "fake-1", None, &dir, "p", &dir).unwrap();
+        let spec = arena_job(
+            &config,
+            "fake",
+            "fake-1",
+            None,
+            "p",
+            &ArenaWorkspace {
+                storage_dir: &dir,
+                work_dir: &dir,
+                revision: None,
+            },
+        )
+        .unwrap();
         assert!(spec.provider.strips_github_token());
     }
 

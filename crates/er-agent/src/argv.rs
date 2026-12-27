@@ -267,7 +267,9 @@ pub fn apply_readonly_spawn(family: CliFamily, args: &mut Vec<String>) {
 }
 
 pub const CLAUDE_READ_ONLY_TOOLS: &[&str] = &["Read", "Grep", "Glob"];
+pub const CLAUDE_READ_ONLY_TOOL_CEILING: &[&str] = &["Read", "Glob", "Grep", "Bash"];
 const CLAUDE_WRITE_TOOLS: &str = "Write,Edit,MultiEdit,NotebookEdit";
+const CLAUDE_SHOW_DENY_RULE: &str = "Bash(git show *--output*)";
 const CLAUDE_APPROVAL_OVERRIDES: &[&str] = &[
     "--dangerously-skip-permissions",
     "--allow-dangerously-skip-permissions",
@@ -315,8 +317,40 @@ fn variadic_flag_values<'a>(args: &'a [String], flag: &str) -> Vec<&'a str> {
     values
 }
 
-// ADR 0200
-pub fn enforce_read_only_launch(family: CliFamily, args: &mut Vec<String>) -> anyhow::Result<()> {
+pub const CUSTOM_CLI_READ_ONLY_REFUSAL: &str =
+    "card AI and Arena cannot use a custom CLI provider, because er does not know how to keep it read-only";
+
+// ADR 0204
+pub fn claude_revision_read_rules(revision: &str) -> Option<[String; 2]> {
+    crate::card_ai_context::is_plain_ref_name(revision).then(|| {
+        [
+            format!("Bash(git show {revision}:*)"),
+            format!("Bash(git grep * {revision})"),
+        ]
+    })
+}
+
+fn claude_revision_deny_rules(revision: &str) -> [String; 2] {
+    [
+        format!("Bash(git grep *-*O* {revision})"),
+        format!("Bash(git grep *--op* {revision})"),
+    ]
+}
+
+fn split_tool_list<'a>(values: impl IntoIterator<Item = &'a str>) -> Vec<&'a str> {
+    values
+        .into_iter()
+        .flat_map(|rule| rule.split([',', ' ']))
+        .filter(|tool| !tool.is_empty())
+        .collect()
+}
+
+// ADR 0204
+pub fn enforce_read_only_launch(
+    family: CliFamily,
+    args: &mut Vec<String>,
+    revision: Option<&str>,
+) -> anyhow::Result<()> {
     match family {
         CliFamily::Claude => {
             if let Some(flag) = CLAUDE_APPROVAL_OVERRIDES
@@ -335,18 +369,57 @@ pub fn enforce_read_only_launch(family: CliFamily, args: &mut Vec<String>) -> an
                 );
             }
             for flag in ["--allowedTools", "--allowed-tools"] {
-                let widened = variadic_flag_values(args, flag).into_iter().any(|rule| {
-                    rule.split([',', ' '])
-                        .filter(|tool| !tool.is_empty())
-                        .any(|tool| !CLAUDE_READ_ONLY_TOOLS.contains(&tool))
-                });
+                let widened = split_tool_list(variadic_flag_values(args, flag))
+                    .into_iter()
+                    .any(|tool| !CLAUDE_READ_ONLY_TOOLS.contains(&tool));
                 if widened {
                     anyhow::bail!(
                         "a read-only run refuses Claude tool approvals beyond Read, Grep and Glob"
                     );
                 }
             }
-            let mut ceiling = vec![format!("--disallowedTools={CLAUDE_WRITE_TOOLS}")];
+            let tools_configured = has_flag(args, "--tools");
+            let widened = split_tool_list(variadic_flag_values(args, "--tools"))
+                .into_iter()
+                .any(|tool| !CLAUDE_READ_ONLY_TOOL_CEILING.contains(&tool));
+            if widened {
+                anyhow::bail!(
+                    "a read-only run refuses Claude tools beyond Read, Glob, Grep and Bash"
+                );
+            }
+            let read_revision =
+                revision.filter(|revision| claude_revision_read_rules(revision).is_some());
+            let approved: Vec<String> = CLAUDE_READ_ONLY_TOOLS
+                .iter()
+                .map(|tool| (*tool).to_string())
+                .chain(
+                    read_revision
+                        .and_then(claude_revision_read_rules)
+                        .into_iter()
+                        .flatten(),
+                )
+                .collect();
+            let denied: Vec<String> = [CLAUDE_WRITE_TOOLS, CLAUDE_SHOW_DENY_RULE]
+                .into_iter()
+                .map(str::to_string)
+                .chain(
+                    read_revision
+                        .map(claude_revision_deny_rules)
+                        .into_iter()
+                        .flatten(),
+                )
+                .collect();
+            let mut ceiling = Vec::new();
+            if !tools_configured {
+                ceiling.push(format!(
+                    "--tools={}",
+                    CLAUDE_READ_ONLY_TOOL_CEILING.join(",")
+                ));
+            }
+            ceiling.extend([
+                format!("--allowedTools={}", approved.join(",")),
+                format!("--disallowedTools={}", denied.join(",")),
+            ]);
             if modes.is_empty() {
                 ceiling.extend(["--permission-mode".to_string(), "default".to_string()]);
             }
@@ -368,7 +441,7 @@ pub fn enforce_read_only_launch(family: CliFamily, args: &mut Vec<String>) -> an
                 anyhow::bail!("a read-only run refuses the configured OpenCode option {flag}");
             }
         }
-        CliFamily::Other => {}
+        CliFamily::Other => anyhow::bail!(CUSTOM_CLI_READ_ONLY_REFUSAL),
     }
     Ok(())
 }

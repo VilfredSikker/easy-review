@@ -2,7 +2,9 @@
 
 _Area: agents-jobs._
 
-With `summary.push_to_pr` on, the summary job's `summary.md` replaces the pull request's description on GitHub, which may be public. The agent that writes it reads untrusted diff text, and its pre-approved `Read` is not limited to the checkout and the staging folder (ADR 0143). A diff that asks it to quote a credentials file or the GitHub CLI's hosts file in the summary would have er publish them under the reviewer's login.
+_Amended by ADR 0204: the summary job's `Read` is limited to its checkout and staging folder, while its `Grep`, `Glob` and `cp` are not._
+
+With `summary.push_to_pr` on, the summary job's `summary.md` replaces the pull request's description on GitHub, which may be public. The agent that writes it reads untrusted diff text, and its pre-approved `Read` was not limited to the checkout and the staging folder (ADR 0143) until ADR 0204. A diff that asks it to quote a credentials file or the GitHub CLI's hosts file in the summary would have er publish them under the reviewer's login.
 
 ## Decision
 
@@ -12,5 +14,5 @@ With `summary.push_to_pr` on, the summary job's `summary.md` replaces the pull r
 
 ## Consequences
 
-- The scan is a backstop, not a boundary: a secret with no known shape gets through, and so does a home path written as `~`. The boundary would be a narrower `Read` for the summary job, limited to the checkout and its staging folder, and that is still open.
+- The scan is a backstop, not a boundary: a secret with no known shape gets through, and so does a home path written as `~`. The narrower `Read` of ADR 0204 cuts down what the agent can read, but it is not a boundary either, because the job's unscoped `Grep` and `Bash(cp *)` still reach files outside the checkout.
 - A summary that names a path in the person's home directory for a good reason is not pushed until it is edited.

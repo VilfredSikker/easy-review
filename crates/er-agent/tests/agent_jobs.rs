@@ -48,6 +48,7 @@ fn a_job_runs_a_scripted_provider_and_decodes_its_text() {
             work_dir: dir.path().to_string_lossy().into_owned(),
             access: AgentAccessProfile::ReadOnly,
             live_logs: true,
+            revision: None,
         },
     )
     .expect("the fake provider resolves");

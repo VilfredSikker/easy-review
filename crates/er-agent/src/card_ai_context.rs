@@ -56,6 +56,11 @@ impl<'a> ReviewedHead<'a> {
         }
     }
 
+    pub fn readable_revision(&self) -> Option<&'a str> {
+        self.oid()
+            .filter(|_| self.on_disk == HeadOnDisk::InRepository)
+    }
+
     fn synced_only(&self) -> bool {
         matches!(self.kind, HeadKind::PrHead { synced_only: true })
     }
@@ -197,11 +202,11 @@ fn revision_guidance(head: ReviewedHead<'_>, checkout: &str) -> String {
         "The working directory is the checkout at `{checkout}`. It is **not** {what}, so files on disk do not show the changes under review.\n\
          The diff excerpt below is authoritative for the changed lines.\n"
     ));
-    match (head.on_disk, oid) {
-        (HeadOnDisk::InRepository, Some(oid)) => out.push_str(&format!(
+    match head.readable_revision() {
+        Some(oid) => out.push_str(&format!(
             "{subject}{named} is in the local repository: read its version of a file with `git show {oid}:<path>` (and `git grep <pattern> {oid}`), not from disk.\n"
         )),
-        _ => out.push_str(&format!(
+        None => out.push_str(&format!(
             "{subject}{named} is not in the local repository. Files on disk show `{checkout}` (often the base) without these changes: judge the changed lines from the diff excerpt, and read disk only for code the diff does not touch.\n"
         )),
     }
