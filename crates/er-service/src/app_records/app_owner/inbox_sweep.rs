@@ -392,7 +392,7 @@ impl AppOwner {
                         },
                         created_at_ms: now,
                         read_at_ms: None,
-                        dedupe_key: format!("github:{remote}:{pr_number}:ci_failed"),
+                        dedupe_key: format!("github:{remote}:{pr_number}:ci_failed:{now}"),
                     });
                 }
                 let mut inbox = lock(&self.inbox);
