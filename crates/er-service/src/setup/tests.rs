@@ -22,6 +22,8 @@ pub(super) const REPO: &str = "widgets";
 pub(super) struct Agent {
     pub(super) digest: Mutex<serde_json::Value>,
     pub(super) importance: Mutex<Option<serde_json::Value>>,
+    pub(super) replies: Mutex<String>,
+    pub(super) replies_prompt: Mutex<Option<String>>,
     kinds: Mutex<Vec<String>>,
     staged: Mutex<BTreeMap<String, String>>,
 }
@@ -36,6 +38,8 @@ impl Agent {
                 "rules": {"docs/**": {"tier": "low", "label": "Docs"}},
                 "report": "ranked",
             }))),
+            replies: Mutex::new(String::new()),
+            replies_prompt: Mutex::new(None),
             kinds: Mutex::new(Vec::new()),
             staged: Mutex::new(BTreeMap::new()),
         }
@@ -54,6 +58,10 @@ impl Agent {
             }
             let body = self.digest.lock().unwrap().clone();
             return format!("{SETUP_DIGEST_JSON_BEGIN}\n{body}\n{SETUP_DIGEST_JSON_END}");
+        }
+        if kind == er_agent::feedback_condense_prompt::FEEDBACK_CONDENSE_TASK_KIND {
+            *self.replies_prompt.lock().unwrap() = Some(spec.prompt.clone());
+            return self.replies.lock().unwrap().clone();
         }
         match self.importance.lock().unwrap().clone() {
             Some(table) => format!("{IMPORTANCE_JSON_BEGIN}\n{table}\n{IMPORTANCE_JSON_END}"),

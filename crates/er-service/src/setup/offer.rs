@@ -581,6 +581,13 @@ fn step_offer(
             step.note.as_deref().and_then(note_text).map(str::to_string),
             Some(READ_AGAIN_ACTION.to_string()),
         ),
+        super::STEP_GITHUB_REPLIES => (
+            step.note
+                .as_deref()
+                .and_then(crate::agent_jobs::feedback_condense::note_text)
+                .map(str::to_string),
+            None,
+        ),
         _ => (None, None),
     }
 }

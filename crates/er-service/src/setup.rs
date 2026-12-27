@@ -34,6 +34,7 @@ use crate::activity::{
 };
 use crate::agent_jobs::agent_prompt::AgentPromptRun;
 use crate::agent_jobs::cost::estimate_prompt_cost_usd;
+use crate::agent_jobs::feedback_condense::Admitted;
 use crate::agent_jobs::job_staging::JobStaging;
 use crate::agent_jobs::stage_job::{StageJob, StageJobRequest};
 use crate::arch::{ArchRunner, Extracted};
@@ -59,6 +60,7 @@ pub const STEP_RANK: &str = "rank_risk_rules";
 pub const STEP_WRITE: &str = "write_results";
 pub const STEP_CLEAR: &str = "clear_not_now";
 pub const STEP_GITHUB_FEEDBACK: &str = "read_github_feedback";
+pub const STEP_GITHUB_REPLIES: &str = "condense_github_replies";
 pub const MAP_SUBJECT: &str = "arch_map";
 pub const MAP_RUNTIME_NOTE: &str = "needs Node 18+ or Bun";
 
@@ -94,7 +96,7 @@ fn changed_or_not(wrote: &[&str]) -> StepResult {
     }
 }
 
-fn agent_name(run: &SetupRun<'_>) -> String {
+pub(crate) fn agent_name(run: &SetupRun<'_>) -> String {
     let raw = run.selection.provider_id.clone().unwrap_or_else(|| {
         let command = &run.config.agent.command;
         command.rsplit('/').next().unwrap_or(command).to_string()
@@ -793,6 +795,9 @@ fn write_setup(
             github_feedback::Read::turned_off()
         }
     });
+    let condensed = feedback
+        .as_ref()
+        .and_then(|read| read.condense(run, run_id));
     stop_if_cancelled(run)?;
     let (entries, dropped) = (digest.entries.len(), digest.dropped);
     let started = std::time::Instant::now();
@@ -801,14 +806,21 @@ fn write_setup(
         let profile_was = undo::profile_value(run.store, &request.owner, &request.repo);
         let docs_was = undo::knowledge_docs(txn);
         let mut learned = github_feedback::Applied::default();
+        let mut admitted: Admitted = Ok(0);
         let memory = txn.update_memory(|held| {
             replace_source(held, &MemorySource::Setup, digest.entries);
             if let Some(read) = &feedback {
                 learned = read.apply(held, run.store, request);
             }
+            if let Some(condensed) = &condensed {
+                admitted = condensed.apply(held);
+            }
         })?;
         if let Some(read) = &feedback {
             steps.push(read.row(learned.wrote()));
+        }
+        if let Some(condensed) = &condensed {
+            steps.push(condensed.row(&admitted));
         }
         let profile = txn.store_repo_profile(profile)?;
         let docs = write_docs(run, txn, drafted.docs);
@@ -859,7 +871,7 @@ fn write_setup(
             docs: docs_drafted,
             memory,
             profile,
-            feedback: learned.count(),
+            feedback: learned.count() + admitted.as_ref().copied().unwrap_or(0),
             before: Box::new(before),
         }))
     });
@@ -892,14 +904,23 @@ pub fn run_feedback_again(run: &SetupRun<'_>) -> anyhow::Result<SetupOutcome> {
     let run_id = format!("setup-{}", er_core::clock::now_epoch_ms());
     status(run.log, "setup: reading GitHub feedback again".to_string());
     let read = github_feedback::read(run, &run_id);
+    let condensed = read.condense(run, &run_id);
     stop_if_cancelled(run)?;
     let started = std::time::Instant::now();
     let writes = with_repo_lock(run.store, &request.owner, &request.repo, |txn| {
         let memory_was = undo::memory_entries(txn)?;
         let mut learned = github_feedback::Applied::default();
-        let memory = read.proposes()
+        let mut admitted: Admitted = Ok(0);
+        let proposes = read.proposes()
+            || condensed
+                .as_ref()
+                .is_some_and(|condensed| !condensed.proposed().is_empty());
+        let memory = proposes
             && txn.update_memory(|held| {
                 learned = read.apply(held, run.store, request);
+                if let Some(condensed) = &condensed {
+                    admitted = condensed.apply(held);
+                }
             })?;
         let before = SetupBefore {
             memory: undo::diff(
@@ -911,7 +932,10 @@ pub fn run_feedback_again(run: &SetupRun<'_>) -> anyhow::Result<SetupOutcome> {
         };
         let wrote: Vec<&str> = memory.then_some(MEMORY_SUBJECT).into_iter().collect();
         let mut steps = Steps::default();
-        steps.push(read.row(memory));
+        steps.push(read.row(memory && learned.wrote()));
+        if let Some(condensed) = &condensed {
+            steps.push(condensed.row(&admitted));
+        }
         steps.add(STEP_WRITE, None, started, changed_or_not(&wrote), &wrote);
         journal_setup(run, txn, &run_id, wrote, steps.0, &before);
         anyhow::Ok(SetupWrites {
@@ -920,7 +944,7 @@ pub fn run_feedback_again(run: &SetupRun<'_>) -> anyhow::Result<SetupOutcome> {
             docs: 0,
             memory,
             profile: false,
-            feedback: learned.count(),
+            feedback: learned.count() + admitted.as_ref().copied().unwrap_or(0),
             before: Box::new(before),
         })
     })?;
@@ -1077,7 +1101,7 @@ fn write_docs(run: &SetupRun<'_>, txn: &RepoTxn<'_>, docs: Vec<KnowledgeDoc>) ->
     })
 }
 
-fn prepare(
+pub(crate) fn prepare(
     run: &SetupRun<'_>,
     kind: &str,
     prompt: String,
@@ -1104,7 +1128,7 @@ fn prepare(
     )
 }
 
-fn execute(run: &SetupRun<'_>, kind: &str, job: StageJob) -> anyhow::Result<String> {
+pub(crate) fn execute(run: &SetupRun<'_>, kind: &str, job: StageJob) -> anyhow::Result<String> {
     let limits = JobLimits {
         slot_cap: run.config.ai_hub.effective_max_concurrent_reviews(),
         ceiling: run.config.ai_hub.effective_max_concurrent_agents(),

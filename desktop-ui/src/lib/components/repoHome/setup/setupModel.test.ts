@@ -31,6 +31,7 @@ describe("setup model", () => {
 
   it("names the GitHub feedback step and the reads the plan expects", () => {
     expect(stepLabel("read_github_feedback")).toBe("GitHub feedback");
+    expect(stepLabel("condense_github_replies")).toBe("Condense GitHub replies");
     expect(githubReads(plan({ githubCalls: 111 }))).toBe("GitHub reads: about 111");
     expect(githubReads(plan())).toBeNull();
   });
