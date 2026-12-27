@@ -35,8 +35,6 @@ diff --git a/src/b.rs b/src/b.rs
 +b-new
 ";
 
-/// A git port whose `read_blob`, which a review's planning reads the base's
-/// `REVIEW.md` with, waits while `closed` is set.
 fn gated_ports(closed: Arc<AtomicBool>) -> Ports {
     let git = FakeGit::default()
         .with_is_merge_in_progress(false)
@@ -125,7 +123,6 @@ fn planning_that_reads_git_does_not_hold_the_caller() -> anyhow::Result<()> {
         let host = ServiceHost::new(gated_ports(Arc::clone(&closed)), dir.join("config.toml"));
         let (key, _) = loaded(&host, repo)?;
         closed.store(true, Ordering::Release);
-        // Git answers after a few ticks whether or not the caller waits.
         let opener = Arc::clone(&closed);
         let open = std::thread::spawn(move || {
             std::thread::sleep(Duration::from_secs(2));
@@ -157,7 +154,6 @@ fn a_questions_run_points_the_agent_at_the_new_question() -> anyhow::Result<()> 
     with_repo(|dir, repo| {
         let closed = Arc::new(AtomicBool::new(false));
         let agent = Agent::in_dir(dir);
-        // Cats the questions file its prompt names, as the agent would read it.
         let script = r#"f=$(printf '%s' "$1" | grep -o "'[^']*'/questions.json" | head -n 1 | tr -d "'"); cat "$f""#;
         let host = ServiceHost::new(gated_ports(closed), agent.write_script_config(script));
         let (key, content) = loaded(&host, repo)?;
@@ -181,7 +177,6 @@ fn a_questions_run_points_the_agent_at_the_new_question() -> anyhow::Result<()> 
             matches!(written, Reply::AnnotationWritten { .. }),
             "the question was not written: {written:?}"
         );
-        // The actor writes the tab's bucket; the question must be there.
         let bucket = content.context.er_dir.clone();
         let path = std::path::Path::new(&bucket).join("questions.json");
         assert!(std::fs::read_to_string(&path)?.contains("why-a-new"));
@@ -804,9 +799,6 @@ fn a_branch_view_checks_its_accepted_findings_and_leaves_the_pr_comments() -> an
     Ok(())
 }
 
-/// Validate tells its start before it launches the agent, so a validation
-/// that fails at once tells its failure after the start, never under it.
-/// The only config read in `validate` is the launch's own.
 #[test]
 fn a_validation_tells_its_start_before_the_launch() -> anyhow::Result<()> {
     with_repo(|dir, repo| {
@@ -1367,4 +1359,133 @@ fn a_check_on_a_branch_that_is_not_checked_out_reads_that_branch() -> anyhow::Re
         }
         Ok(())
     })
+}
+
+fn ignore_in_repo(repo: &str, globs: &[&str]) {
+    let file = er_core::projects_pins::ProjectsFile {
+        projects: vec![er_core::projects_pins::ProjectRecord {
+            id: "local-ledger".to_string(),
+            name: "northwind/ledger".to_string(),
+            root_path: repo.to_string(),
+            remote: None,
+            review_ignore_globs: globs.iter().map(|glob| glob.to_string()).collect(),
+            ..Default::default()
+        }],
+        active_id: None,
+    };
+    let key = er_store::layout::app_key::<er_core::projects_pins::ProjectsFile>()
+        .unwrap_or_else(|e| panic!("{e}"));
+    er_store::layout::store()
+        .write_durable(&key, &file)
+        .unwrap_or_else(|e| panic!("{e}"));
+}
+
+fn refused_with_ignored(request: RunRequest, globs: &[&str]) -> anyhow::Result<(String, usize)> {
+    let mut seen = (String::new(), 0);
+    with_repo(|dir, repo| {
+        ignore_in_repo(repo, globs);
+        let agent = Agent::in_dir(dir);
+        let host = ServiceHost::new(gated_ports(Arc::default()), agent.write_config(50));
+        let (key, _) = loaded(&host, repo)?;
+        seen.0 = match host.run(key, request).recv_timeout(WAIT)? {
+            Ok(()) => String::new(),
+            Err(error) => error.message,
+        };
+        seen.1 = host.tasks().rows().len();
+        for row in host.tasks().rows() {
+            host.tasks().stop(&row.id);
+        }
+        crate::test_support::open_gate(&agent.first);
+        crate::test_support::open_gate(&agent.second);
+        Ok(())
+    })?;
+    Ok(seen)
+}
+
+#[test]
+fn an_expert_run_over_only_ignored_files_is_refused() -> anyhow::Result<()> {
+    let (refused, queued) = refused_with_ignored(
+        RunRequest::Expert {
+            scope: "current".into(),
+            expert_id: "security".into(),
+        },
+        &["src/**"],
+    )?;
+    assert_eq!(refused, "Nothing to review after ignored files are removed");
+    assert_eq!(queued, 0);
+    Ok(())
+}
+
+#[test]
+fn a_validation_keeps_the_ignored_files_out_of_the_bucket_diff() -> anyhow::Result<()> {
+    let hash = er_core::hash::compute_diff_hash(RAW);
+    let mut seen = None;
+    with_repo(|dir, repo| {
+        ignore_in_repo(repo, &["src/b.rs"]);
+        let agent = Agent::in_dir(dir);
+        let host = ServiceHost::new(gated_ports(Arc::default()), agent.write_config(50));
+        let (key, content) = loaded(&host, repo)?;
+        let bucket = std::path::Path::new(&content.context.er_dir);
+        er_store::sidecar_fixtures::write_sidecar_json::<er_core::review::ErReview>(
+            bucket,
+            serde_json::json!({
+                "version": 1, "diff_hash": hash, "created_at": "t0",
+                "files": { "src/a.rs": { "risk": "low", "findings": [] } }
+            }),
+        );
+        let ran = host
+            .run(
+                key,
+                RunRequest::Validate {
+                    scope: "current".into(),
+                },
+            )
+            .recv_timeout(WAIT)?;
+        seen = std::fs::read_to_string(bucket.join("diff-tmp")).ok();
+        for row in host.tasks().rows() {
+            host.tasks().stop(&row.id);
+        }
+        crate::test_support::open_gate(&agent.first);
+        crate::test_support::open_gate(&agent.second);
+        ran.map_err(|error| anyhow::anyhow!(error.message))
+    })?;
+    let diff = seen.ok_or_else(|| anyhow::anyhow!("no diff-tmp in the bucket"))?;
+    assert!(diff.contains("src/a.rs"), "{diff}");
+    assert!(!diff.contains("src/b.rs"), "{diff}");
+    Ok(())
+}
+
+#[test]
+fn a_scoped_run_on_an_ignored_file_is_refused() -> anyhow::Result<()> {
+    let mut refused = String::new();
+    with_repo(|dir, repo| {
+        ignore_in_repo(repo, &["src/b.rs"]);
+        let agent = Agent::in_dir(dir);
+        let host = ServiceHost::new(gated_ports(Arc::default()), agent.write_config(50));
+        let (_, content) = loaded(&host, repo)?;
+        let hooks = host.task_hooks();
+        let run = crate::runs::RunTab {
+            host: host.tasks(),
+            hooks: &hooks,
+            content: &content,
+        };
+        let ask = crate::runs::scoped::ScopedAsk::new(
+            "branch".to_string(),
+            vec!["src/b.rs".to_string()],
+            vec!["general".to_string()],
+            None,
+        )
+        .map_err(|error| anyhow::anyhow!(error.message))?;
+        if let Err(error) = crate::runs::scoped::scoped(&run, ask) {
+            refused = error.message;
+        }
+        for row in host.tasks().rows() {
+            host.tasks().stop(&row.id);
+        }
+        crate::test_support::open_gate(&agent.first);
+        crate::test_support::open_gate(&agent.second);
+        Ok(())
+    })?;
+    assert_eq!(refused, "No diff for selected files");
+    Ok(())
 }

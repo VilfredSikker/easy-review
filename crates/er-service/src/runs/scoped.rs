@@ -1,7 +1,3 @@
-//! The scoped review: the chosen lenses over the chosen files, or over the
-//! whole diff, told to the person once. Planned here as every other run is
-//! (ADR 0074).
-
 use er_protocol::ErError;
 
 use std::sync::Arc;
@@ -11,12 +7,11 @@ use er_store::kinds::scoped_stamp::{advance_unmoved_overlays, scope_stamps};
 use er_store::scratch::bucket_dir;
 
 use super::{
-    admit, review_inputs, review_raw, review_scope, spawn_reviewer, target, RunTab, ScopedLaunch,
+    admit, review_inputs, review_scope, reviewable_raw, spawn_reviewer, target, RunTab,
+    ScopedLaunch,
 };
 use crate::tasks::refused;
 
-/// A scoped review request with at least one reviewer. A front end builds
-/// it before it looks up the tab, so an empty pick is refused first.
 #[derive(Debug)]
 pub struct ScopedAsk {
     scope: String,
@@ -57,15 +52,8 @@ pub fn scoped(run: &RunTab<'_>, ask: ScopedAsk) -> Result<(), ErError> {
     admit(&er_dir)?;
     bucket_dir(&er_dir, None)
         .map_err(|e| refused(format!("Failed to create branch managed directory: {e}")))?;
-    let raw = review_raw(&run.hooks.ports, content, &scope)?;
-    if raw.trim().is_empty() {
-        return Err(refused("Nothing to review"));
-    }
-    let mut scope_paths = paths;
-    scope_paths.sort();
-    scope_paths.dedup();
-    let inputs = scoped_inputs(&er_dir, &raw, &scope_paths).map_err(refused)?;
-    let full = super::filtered(raw, content);
+    let full = reviewable_raw(&run.hooks.ports, content, &scope, "Nothing to review")?;
+    let (inputs, scope_paths) = scoped_inputs(&er_dir, &full, paths).map_err(refused)?;
     let config = (run.hooks.config)();
     let full_hash = review_inputs(&run.hooks.ports, content, &config, &er_dir, &full)?;
     let diff_hash = inputs.as_ref().map_or_else(
@@ -101,7 +89,6 @@ pub fn scoped(run: &RunTab<'_>, ask: ScopedAsk) -> Result<(), ErError> {
                 stamp,
                 inputs: inputs.clone(),
             };
-            // The run's own message below is its one notice.
             spawn_reviewer(run.host, run.hooks, reviewer, target, prompt, scoped, true)
         },
         target,
@@ -133,20 +120,20 @@ pub fn scoped(run: &RunTab<'_>, ask: ScopedAsk) -> Result<(), ErError> {
 fn scoped_inputs(
     er_dir: &str,
     raw: &str,
-    scope_paths: &[String],
-) -> Result<Option<Arc<ScopedInputs>>, String> {
-    if scope_paths.is_empty() {
-        return Ok(None);
+    selected: Vec<String>,
+) -> Result<(Option<Arc<ScopedInputs>>, Vec<String>), String> {
+    if selected.is_empty() {
+        return Ok((None, selected));
     }
-    let filtered = er_core::diff::filter_raw_diff_by_paths(raw, scope_paths);
+    let filtered = er_core::diff::filter_raw_diff_by_paths(raw, &selected);
     if filtered.trim().is_empty() {
         return Err("No diff for selected files".to_string());
     }
-    // The agent writes only its lens's overlay; the host stamps the
-    // scope and the base identity on exit.
+    let in_diff = crate::knowledge_prompt::diff_paths(&filtered);
     bucket_dir(er_dir, Some(std::path::Path::new("scoped/experts")))
         .map_err(|e| format!("Failed to create scoped output directory: {e}"))?;
-    Ok(Some(Arc::new(ScopedInputs::new(&filtered, scope_paths))))
+    let inputs = Arc::new(ScopedInputs::new(&filtered, &in_diff));
+    Ok((Some(inputs), in_diff))
 }
 
 fn scoped_message(started: &[String], skipped: &[String], file_count: Option<usize>) -> String {
@@ -275,4 +262,38 @@ fn spawn_scoped_reviewers(
     }
 
     Ok((started, skipped))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::scoped_inputs;
+
+    const RAW: &str = "diff --git a/src/a.rs b/src/a.rs\n--- a/src/a.rs\n+++ b/src/a.rs\n@@ -1 +1 @@\n-old\n+new\n";
+
+    #[test]
+    fn a_selected_path_the_reviewed_diff_lacks_is_neither_staged_nor_stamped() {
+        let dir = tempfile::tempdir().unwrap();
+        let er_dir = dir.path().join("bucket");
+        let selected = vec!["src/a.rs".to_string(), "Cargo.lock".to_string()];
+        let (inputs, scope_paths) = er_store::root::with_test_storage_root(dir.path(), || {
+            scoped_inputs(er_dir.to_str().unwrap(), RAW, selected)
+        })
+        .unwrap();
+        assert_eq!(scope_paths, vec!["src/a.rs".to_string()]);
+        let inputs = inputs.unwrap();
+        let manifest = inputs
+            .files()
+            .iter()
+            .find(|(name, _)| *name == "review-files.txt")
+            .map(|(_, text)| text.as_str());
+        assert_eq!(manifest, Some("src/a.rs\n"));
+    }
+
+    #[test]
+    fn a_selection_the_reviewed_diff_wholly_lacks_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let er_dir = dir.path().to_str().unwrap();
+        let error = scoped_inputs(er_dir, RAW, vec!["Cargo.lock".to_string()]).unwrap_err();
+        assert_eq!(error, "No diff for selected files");
+    }
 }

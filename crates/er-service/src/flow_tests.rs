@@ -1,8 +1,3 @@
-//! Review flows on the actor: a Deep flow runs its stages as actor jobs, shows
-//! its arena run's live progress, announces its record changes as events and
-//! accepts only against a fresh diff of the target it captured; a load shows
-//! interrupted flows and starts nothing. Every test owns its deadline.
-
 use std::path::Path;
 use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex};
@@ -26,8 +21,6 @@ use crate::deps::WorkspaceDeps;
 use crate::protocol::{AcceptanceDiff, Command, Event, FlowCommand, FlowContext, Reply};
 use crate::{spawn, WorkspaceHandle, WorkspaceView};
 
-/// Generous: a Deep flow runs triage, two reviewers over three rounds and an
-/// arbiter as real processes.
 const DEADLINE: Duration = Duration::from_secs(60);
 
 const RAW: &str = "\
@@ -51,10 +44,6 @@ fn ports() -> Ports {
     Ports { git, github }
 }
 
-/// Two fake providers. Triage picks Deep; every arena call waits for `gate`,
-/// so a test can look at a run while its reviewers are mid-round. The wait
-/// ends when the gate's directory goes or after 30 s, so a failed test leaves
-/// no provider behind.
 fn deep_config(bucket: &str, gate: &Path) -> ErConfig {
     let script = format!(
         "case \"$1\" in\n\
@@ -498,7 +487,6 @@ fn write_record(bucket: &Path, kind: Option<&str>, outcome: Option<&str>) {
     er_store::sidecar_fixtures::write_sidecar_json::<er_core::workflow::WorkflowRecord>(
         bucket, record,
     );
-    // The prepared diff the record was planned against is still in place.
     std::fs::write(bucket.join(".diff-tmp.sha256"), "hash").unwrap();
 }
 
@@ -575,10 +563,6 @@ fn a_load_shows_interrupted_flows_and_starts_nothing() {
     });
 }
 
-/// Triage picks Standard with the security lens, so two finders follow it.
-/// Each launch appends its lens to `launches`; each finder then waits for
-/// `gate`, but never past its directory's removal or 30 s, so a failed test
-/// leaves no provider behind.
 fn gated_standard_config(bucket: &str, dir: &Path) -> ErConfig {
     let script = "wait_gate() { i=0; while [ ! -f '__DIR__/gate' ] && [ -d '__DIR__' ] && [ $i -lt 600 ]; do sleep 0.05; i=$((i+1)); done; }\n\
          case \"$1\" in\n\
@@ -594,7 +578,6 @@ fn gated_standard_config(bucket: &str, dir: &Path) -> ErConfig {
     for provider in config.ai_hub.providers.values_mut() {
         provider.args[1] = er_agent::test_support::staged_script(&script, bucket);
     }
-    // One slot: the second finder waits for the first.
     config.ai_hub.max_concurrent_reviews = 1;
     config
 }
@@ -711,11 +694,6 @@ fn a_cancel_stops_a_finder_waiting_for_its_slot() {
     });
 }
 
-/// A host task in the bucket when the flow finishes holds back its release,
-/// so the flow drains. When that task ends, the task host's wake, with
-/// nothing else to tick the flow, lets the lease go (#764). The task is put
-/// in past its admission: under the fix none can start while a flow holds
-/// the bucket, so this is the state a task that slipped in would leave.
 #[test]
 fn a_release_held_back_by_a_host_task_goes_through_when_it_ends() {
     let _serial = er_agent::agent_slots::test_serial();

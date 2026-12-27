@@ -1,8 +1,3 @@
-//! Heuristic PR review-queue ranking and status labels.
-//!
-//! Pure scoring — no network I/O. Callers supply GitHub metadata (and optionally
-//! production-only line counts) from `gh` / diff stats.
-
 use serde::{Deserialize, Serialize};
 
 use er_github::parse_github_updated_at;
@@ -11,7 +6,6 @@ pub use er_github::QueuePr;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RankedPr {
     pub pr: QueuePr,
-    /// Higher = review sooner.
     pub priority_score: i32,
     pub status: ReviewStatus,
     pub reasons: Vec<String>,
@@ -32,23 +26,14 @@ pub enum SizeBucket {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ReviewStatus {
-    /// Open, not draft, looks reviewable.
     ReadyToReview,
-    /// Author marked draft.
     Draft,
-    /// Needs rebase onto base (`mergeStateStatus == BEHIND`).
     Outdated,
-    /// Merge conflicts (`CONFLICTING` / `DIRTY`).
     BlockedConflicts,
-    /// Reviewer requested changes — waiting on author.
     WaitingOnAuthor,
-    /// Already approved (less urgent for reviewers).
     Approved,
-    /// Approved + clean merge state.
     MergeReady,
-    /// Closed / merged — usually filtered out of active queues.
     Inactive,
-    /// Catch-all when signals conflict or are incomplete.
     Unknown,
 }
 
@@ -174,7 +159,6 @@ pub fn score_pr(pr: &QueuePr) -> RankedPr {
         reasons.push("has pending reviewers".into());
     }
 
-    // Smaller production surface → higher priority (low-hanging fruit).
     let size_bonus = match size_bucket {
         SizeBucket::Xsmall => 45,
         SizeBucket::Small => 30,
@@ -227,7 +211,6 @@ pub fn rank_priority(prs: &[QueuePr], limit: usize) -> Vec<RankedPr> {
     ranked
 }
 
-/// Smallest reviewable PRs (skips drafts / inactive by default).
 pub fn rank_low_hanging(prs: &[QueuePr], limit: usize, include_drafts: bool) -> Vec<RankedPr> {
     let mut ranked: Vec<_> = prs
         .iter()
@@ -314,7 +297,6 @@ pub fn filter_stale(
         .map(score_pr)
         .collect();
     ranked.sort_by(|a, b| {
-        // Oldest first.
         let age_a = age_days(&a.pr, now_epoch_secs).unwrap_or(0);
         let age_b = age_days(&b.pr, now_epoch_secs).unwrap_or(0);
         age_b
@@ -335,7 +317,6 @@ fn has_merge_conflicts(pr: &QueuePr) -> bool {
     mergeable == "CONFLICTING" || mss == "DIRTY"
 }
 
-/// GitHub reports merge state blocked (often CI / review gates).
 fn is_merge_state_blocked(pr: &QueuePr) -> bool {
     pr.merge_state_status
         .as_deref()

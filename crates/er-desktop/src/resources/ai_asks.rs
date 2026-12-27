@@ -172,9 +172,7 @@ pub fn ask_on_finding(
     client_id: Option<String>,
 ) -> Result<String, ErError> {
     let tab = crate::arena_service::tab(desktop, wire)?;
-    let context::FindingFields {
-        title, description, ..
-    } = context::lookup_finding_fields(&tab.content.ai.state, &finding_id).map_err(refused)?;
+    context::lookup_finding_fields(&tab.content.ai.state, &finding_id).map_err(refused)?;
     let thread = finding_id.clone();
     let (reply, _) = content_routes::write_on_key(desktop, tab.entry.key, view, |content| {
         Ok(er_service::Command::ReplyToFinding {
@@ -195,7 +193,6 @@ pub fn ask_on_finding(
         &desktop.pending_ai_replies,
         &asked(&tab),
         root_id.clone(),
-        (&title, &description),
         &body,
     )
     .map_err(refused)?;

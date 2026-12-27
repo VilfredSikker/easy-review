@@ -1,18 +1,3 @@
-//! Review flows on the workspace actor.
-//!
-//! The stage sequence is the engine's [`ReviewFlows`] driver; this module is
-//! its host. Every driver call does
-//! disk work and may reach a port, so none runs on the actor thread: each flow
-//! command, each advance and the load-time recovery run as effects and take
-//! the flows' lock there. The actor reads the flows only from the projection
-//! each call sends back, which it publishes as the view's flow section.
-//!
-//! A stage task runs [`StageJob`] on its own worker thread through the
-//! actor's job sink, so its job takes an agent slot and its progress reaches
-//! subscribers as `JobProgress`. When the job and its commit finish, the
-//! worker wakes the actor, which advances the flows. Arena stages run on the
-//! actor's own run controls, so their live progress is published too.
-
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -50,8 +35,6 @@ mod driver_tests;
 pub(crate) struct FlowsUpdate {
     pub(crate) flows: Vec<LiveReviewFlow>,
     pub(crate) earlier_deep_runs: Vec<EarlierDeepRun>,
-    /// Panel runs whose `panel-run.json` appeared since the last update, as
-    /// `(bucket, run id)`.
     pub(crate) panel_runs: Vec<(String, String)>,
 }
 
@@ -113,8 +96,6 @@ impl FlowRunner {
             panel_runs_seen: HashSet::new(),
             task_host: deps.tasks().cloned().unwrap_or_default(),
         };
-        // A flow whose release a host task held back advances when that
-        // task moves; the watcher goes when the actor does.
         let wake = tx.clone();
         host.task_host
             .watch(move |_| wake.send(ActorMsg::TasksChanged).is_ok());
@@ -129,13 +110,10 @@ impl FlowRunner {
         }
     }
 
-    /// A driver panic must not strand the leases the flows hold, so a
-    /// poisoned lock still hands out the flows it guards.
     fn lock(&self) -> MutexGuard<'_, SharedFlows> {
         self.shared.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Runs one flow command. Called on an effect thread.
     pub(crate) fn run(&self, command: FlowCommand) -> Result<Reply, WorkspaceError> {
         let mut guard = self.lock();
         let SharedFlows { flows, host, .. } = &mut *guard;
@@ -221,28 +199,22 @@ impl FlowRunner {
         })
     }
 
-    /// Queues one advance of every flow. Ticks that land while one is queued
-    /// fold into it; a tick during a running advance queues the next.
     pub(crate) fn request_advance(&self) {
         if self.advance_pending.swap(true, Ordering::AcqRel) {
             return;
         }
         let runner = self.clone();
-        // Unnamed on purpose: the storage guard lets only unnamed worker
-        // threads use a process-wide test root.
-        let _ = thread::Builder::new().spawn(move || {
+        let pending = Arc::clone(&self.advance_pending);
+        let spawned = thread::Builder::new().spawn(move || {
             runner.advance_pending.store(false, Ordering::Release);
             let mut guard = runner.lock();
             let SharedFlows { flows, host, .. } = &mut *guard;
             flows.advance_review_flows(host);
             runner.send_update(&mut guard);
         });
+        release_if_not_spawned(&pending, spawned);
     }
 
-    /// Load-time recovery of the named buckets. Stale arena runs and a dead
-    /// owner's running stages are marked, and each record that can be re-run
-    /// is shown as an interrupted flow with the plan a re-run would follow.
-    /// Nothing is started: resuming is an explicit `Rerun`.
     pub(crate) fn reconcile(&self, buckets: &[String]) -> Reply {
         let mut guard = self.lock();
         for bucket in buckets {
@@ -291,9 +263,6 @@ impl FlowRunner {
     }
 }
 
-/// Every flow as the view shows it, by bucket. A record shown after a load
-/// carries the plan a re-run would follow, read from the prepared diff the
-/// bucket holds; no diff is fetched for it.
 fn project(flows: &ReviewFlows) -> Vec<LiveReviewFlow> {
     let mut live: Vec<LiveReviewFlow> = flows
         .buckets()
@@ -331,7 +300,6 @@ fn resume_plan(er_dir: &str, flow: &ReviewFlow) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// The completion error the driver keeps a cancelled row on.
 const CANCELLED_BEFORE_LAUNCH: &str = "cancelled before launch";
 
 struct StageTask {
@@ -355,7 +323,6 @@ struct ServiceFlowHost {
     tasks: HashMap<String, StageTask>,
     finished: Arc<Mutex<HashMap<String, StageCompletion>>>,
     panel_runs_seen: HashSet<(String, String)>,
-    /// The app's task host, whose tasks write into the same buckets.
     task_host: crate::tasks::TaskHost,
 }
 
@@ -383,8 +350,6 @@ impl ServiceFlowHost {
         self.tasks.contains_key(id) && !self.finished().contains_key(id)
     }
 
-    /// A stage of this host, or a task on the app's task host, still writes
-    /// into the bucket (#764).
     fn has_producers(&self, er_dir: &str) -> bool {
         self.tasks
             .iter()
@@ -441,7 +406,6 @@ impl ServiceFlowHost {
     }
 }
 
-/// Numbers stage tasks across every actor, so an id never repeats.
 static NEXT_TASK: AtomicU64 = AtomicU64::new(1);
 
 impl ReviewFlowHost for ServiceFlowHost {
@@ -457,8 +421,6 @@ impl ReviewFlowHost for ServiceFlowHost {
         self.deps.ports()
     }
 
-    // The flag-path desktop shows flows from the published view; it has no
-    // toast for these yet.
     fn notify(&mut self, _message: &str) {}
 
     fn notify_long(&mut self, _message: &str) {}
@@ -494,9 +456,6 @@ impl ReviewFlowHost for ServiceFlowHost {
                 &format!("flow-{sequence}"),
             )
             .with_context(|| format!("take the review flow lease for {er_dir}"))?;
-        // Read after the lease is held: a task queued from here on is refused
-        // by the task host's own admission, so none slips in unseen. Lock
-        // order: this host's lock, the lease, then the task host's lock.
         if self.has_producers(er_dir) {
             bail!("Review work is already queued or running in this review bucket");
         }
@@ -520,8 +479,6 @@ impl ReviewFlowHost for ServiceFlowHost {
         self.leases.get(er_dir).map(holder_of)
     }
 
-    /// Prepares the stage's argv here, so a refused launch fails before the
-    /// task has an id, then runs it on a worker that blocks on the job.
     fn enqueue_with_selection(
         &mut self,
         kind: String,
@@ -587,7 +544,6 @@ impl ReviewFlowHost for ServiceFlowHost {
         let task_id = id.clone();
         let run = er_agent::agent_run::AgentRunHandle::new();
         let handle = Arc::clone(&run);
-        // Unnamed on purpose, like every effect thread.
         thread::Builder::new()
             .spawn(move || {
                 let result = job.run(&*sink, limits, handle, None);
@@ -619,7 +575,6 @@ impl ReviewFlowHost for ServiceFlowHost {
         Ok(id)
     }
 
-    /// Every task this host launches belongs to a flow.
     fn register_review_flow_task(&mut self, _id: String) {}
 
     fn take_review_flow_task_completion(&mut self, id: &str) -> Option<StageCompletion> {
@@ -631,14 +586,10 @@ impl ReviewFlowHost for ServiceFlowHost {
         Some(completion)
     }
 
-    /// A launched task waits for its agent slot inside the runner, so the
-    /// host only ever sees it running.
     fn stage_status(&self, id: &str) -> Option<FlowTaskStatus> {
         self.is_running(id).then_some(FlowTaskStatus::Running)
     }
 
-    /// A stage still waiting for its agent slot is stopped there and never
-    /// launches. A launched stage is left to drain on its own.
     fn cancel_queued_background_task(&mut self, id: &str) -> bool {
         if !self.is_running(id) {
             return false;
@@ -712,9 +663,6 @@ pub fn acceptance_target(
     crate::review_flow::driver::run_target(published, er_dir, run_id).ok()
 }
 
-/// One flow run's snapshot for a reader: checked against the flow and the
-/// target the view published, then read from the store with the live status.
-/// Reads the published view and the store only (ADR 0067).
 pub fn read_flow_run(
     view: &crate::workspace::WorkspaceView,
     config: &ErConfig,
@@ -737,4 +685,11 @@ pub fn read_flow_run(
         run.status = live.status.clone();
     }
     Ok(arena::build_snapshot_with_config(config, run))
+}
+
+fn release_if_not_spawned<T>(pending: &AtomicBool, spawned: std::io::Result<T>) {
+    if let Err(error) = spawned {
+        pending.store(false, Ordering::Release);
+        log::warn!("review flow advance not started: {error}");
+    }
 }

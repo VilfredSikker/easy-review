@@ -37,7 +37,6 @@ pub type RunReceiver = Receiver<Result<(), ErError>>;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FlowRequest {
-    /// `scope` resolved as a review resolves it on the tab's view.
     Start {
         scope: String,
         full: bool,
@@ -69,7 +68,6 @@ pub enum FlowRequest {
 }
 
 impl FlowRequest {
-    /// The bucket a control names, which must still be the tab's.
     pub(crate) fn controlled_bucket(&self) -> Option<&str> {
         match self {
             Self::Confirm { er_dir }
@@ -89,9 +87,6 @@ thread_local! {
     static CATCHING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// Whether a panic on this thread now is one the planning worker catches
-/// and answers as an error. A front end's panic hook stands down for it, so
-/// a caught planning panic leaves the terminal as it was.
 pub fn catching_panics() -> bool {
     CATCHING.get()
 }
@@ -129,7 +124,6 @@ pub(crate) struct Worker(Sender<Job>);
 impl Worker {
     pub(crate) fn start() -> Self {
         let (tx, jobs) = mpsc::channel::<Job>();
-        // Unnamed, like every thread that reaches the storage root.
         let _ = std::thread::Builder::new().spawn(move || {
             for job in jobs {
                 job();
@@ -143,9 +137,6 @@ impl Worker {
     }
 }
 
-/// Runs `job` on the worker with `reply`. A panic in it, or a worker that is
-/// gone, answers `failed` with the reason, and the worker stays up for the
-/// next job.
 fn submit<T: Send + 'static>(
     worker: &Worker,
     reply: Sender<T>,
@@ -213,9 +204,7 @@ pub(crate) struct FlowInputs {
     pub ports: Ports,
     pub config: Arc<ErConfig>,
     pub content: Arc<TabContent>,
-    /// The actor that runs the flow.
     pub handle: WorkspaceHandle,
-    /// Every loaded tab's content, which an acceptance looks its target up in.
     pub contents: Vec<Arc<TabContent>>,
 }
 

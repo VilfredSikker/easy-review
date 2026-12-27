@@ -1,16 +1,10 @@
-//! The diagram run: one diagram, whose JSON from the agent the task host
-//! writes into the bucket's `diagrams/`. Planned here as every other run is
-//! (ADR 0074).
-
 use er_agent::prompts;
 use er_protocol::ErError;
 use er_store::scratch::bucket_dir;
 
-use super::{admit, filtered, launch, review_raw, target, RunTab};
+use super::{admit, launch, reviewable_raw, target, RunTab};
 use crate::tasks::{self, refused};
 
-/// A diagram request whose kind and prompt were checked. A front end builds
-/// it before it looks up the tab, so a bad kind is refused first.
 #[derive(Debug)]
 pub struct DiagramAsk {
     kind: String,
@@ -45,10 +39,7 @@ pub fn diagram(run: &RunTab<'_>, ask: DiagramAsk) -> Result<(), ErError> {
     admit(&er_dir)?;
     bucket_dir(&er_dir, Some(std::path::Path::new("diagrams")))
         .map_err(|e| refused(format!("Failed to create diagrams directory: {e}")))?;
-    let raw = filtered(review_raw(&run.hooks.ports, content, "branch")?, content);
-    if raw.trim().is_empty() {
-        return Err(refused("Nothing to diagram"));
-    }
+    let raw = reviewable_raw(&run.hooks.ports, content, "branch", "Nothing to diagram")?;
     let diff_hash =
         er_store::kinds::prepared_inputs::ensure_diff_artifacts(&er_dir, &raw).map_err(refused)?;
     let output_file = er_core::diagram::diagram_output_file(&kind);
