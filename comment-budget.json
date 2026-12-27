@@ -679,41 +679,6 @@
       "count": 70
     }
   },
-  "crates/er-service/src/arena.rs": {
-    "comment": {
-      "count": 16
-    }
-  },
-  "crates/er-service/src/ask_context.rs": {
-    "comment": {
-      "count": 8
-    }
-  },
-  "crates/er-service/src/card_asks.rs": {
-    "comment": {
-      "count": 29
-    }
-  },
-  "crates/er-service/src/card_asks/context.rs": {
-    "comment": {
-      "count": 6
-    }
-  },
-  "crates/er-service/src/card_asks/context_tests.rs": {
-    "comment": {
-      "count": 10
-    }
-  },
-  "crates/er-service/src/card_asks/run.rs": {
-    "comment": {
-      "count": 26
-    }
-  },
-  "crates/er-service/src/card_asks/tests.rs": {
-    "comment": {
-      "count": 4
-    }
-  },
   "crates/er-service/src/content.rs": {
     "comment": {
       "count": 117
@@ -779,46 +744,6 @@
       "count": 11
     }
   },
-  "crates/er-service/src/flow_driver_tests/driver.rs": {
-    "comment": {
-      "count": 27
-    }
-  },
-  "crates/er-service/src/flow_driver_tests/producers.rs": {
-    "comment": {
-      "count": 9
-    }
-  },
-  "crates/er-service/src/flow_driver_tests/record.rs": {
-    "comment": {
-      "count": 8
-    }
-  },
-  "crates/er-service/src/flow_driver_tests/results.rs": {
-    "comment": {
-      "count": 14
-    }
-  },
-  "crates/er-service/src/flow_driver_tests/views.rs": {
-    "comment": {
-      "count": 8
-    }
-  },
-  "crates/er-service/src/flow_tests.rs": {
-    "comment": {
-      "count": 21
-    }
-  },
-  "crates/er-service/src/flow_view.rs": {
-    "comment": {
-      "count": 11
-    }
-  },
-  "crates/er-service/src/flows.rs": {
-    "comment": {
-      "count": 53
-    }
-  },
   "crates/er-service/src/freshness.rs": {
     "comment": {
       "count": 7
@@ -852,36 +777,6 @@
   "crates/er-service/src/handle.rs": {
     "comment": {
       "count": 20
-    }
-  },
-  "crates/er-service/src/headless.rs": {
-    "comment": {
-      "count": 5
-    }
-  },
-  "crates/er-service/src/headless/diagram_upload.rs": {
-    "comment": {
-      "count": 21
-    }
-  },
-  "crates/er-service/src/headless/pr_resolve.rs": {
-    "comment": {
-      "count": 6
-    }
-  },
-  "crates/er-service/src/headless/pr_review_feedback.rs": {
-    "comment": {
-      "count": 30
-    }
-  },
-  "crates/er-service/src/headless/review_queue.rs": {
-    "comment": {
-      "count": 18
-    }
-  },
-  "crates/er-service/src/headless/sidecar_summary.rs": {
-    "comment": {
-      "count": 5
     }
   },
   "crates/er-service/src/history.rs": {
@@ -962,31 +857,6 @@
   "crates/er-service/src/reviewed_resource.rs": {
     "comment": {
       "count": 10
-    }
-  },
-  "crates/er-service/src/run_tests.rs": {
-    "comment": {
-      "count": 8
-    }
-  },
-  "crates/er-service/src/run_worker.rs": {
-    "comment": {
-      "count": 11
-    }
-  },
-  "crates/er-service/src/runs.rs": {
-    "comment": {
-      "count": 14
-    }
-  },
-  "crates/er-service/src/runs/diagram.rs": {
-    "comment": {
-      "count": 5
-    }
-  },
-  "crates/er-service/src/runs/scoped.rs": {
-    "comment": {
-      "count": 8
     }
   },
   "crates/er-service/src/settings.rs": {
@@ -1072,11 +942,6 @@
   "crates/er-service/src/worktree.rs": {
     "comment": {
       "count": 27
-    }
-  },
-  "crates/er-service/tests/headless.rs": {
-    "comment": {
-      "count": 7
     }
   },
   "crates/er-service/tests/manifest.rs": {

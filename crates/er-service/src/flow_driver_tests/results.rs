@@ -25,7 +25,6 @@ struct Fixture {
     run_id: String,
 }
 
-// The lint gate reads this file alone, without the module's `cfg(test)`.
 #[cfg(test)]
 fn git(root: &Path, args: &[&str]) {
     let output = Command::new("git")
@@ -40,8 +39,6 @@ fn git(root: &Path, args: &[&str]) {
     );
 }
 
-/// The diff the open view of the target shows now, read by the rules the
-/// desktop reads it by before it sends an acceptance (`current_review_diff`).
 fn fresh_diff(target: &BackgroundTaskTarget) -> String {
     let id = TabIdentity {
         repo_root: &target.repo_root,
@@ -153,8 +150,6 @@ fn fixture(repo: TempDir) -> Fixture {
 }
 
 impl Fixture {
-    /// Accepts `ids` from the flow's run with the fresh diff of its target,
-    /// as `FlowCommand::AcceptFindings` does.
     fn accept(&self, ids: &[&str]) -> anyhow::Result<usize> {
         let current = AcceptanceDiff {
             target: self.target.clone(),
@@ -302,7 +297,6 @@ fn recovery_preserves_registered_running_and_terminal_writers() {
             let before = std::fs::read(paths.run_json()).unwrap();
             let arena = fixture.harness.flows().host.arena.clone();
             arena.insert_for_test("owned", &fixture.er_dir, status);
-            // The control map is authoritative for live writers.
             fixture
                 .harness
                 .reconcile(std::slice::from_ref(&fixture.er_dir));
@@ -442,8 +436,6 @@ fn recovery_never_writes_through_manifest_or_temporary_symlinks() {
             let before = std::fs::read(paths.run_json()).unwrap();
             std::fs::write(&external, &before).unwrap();
             let destination = if temporary {
-                // The historical fixed name: `run.json` with its extension
-                // replaced, as `with_extension("tmp")` produced.
                 paths.run_json().with_file_name("run.tmp")
             } else {
                 std::fs::remove_file(paths.run_json()).unwrap();
@@ -692,9 +684,6 @@ fn a_mixed_overlay_names_a_source_run_that_is_gone() {
     });
 }
 
-/// Make the run's own save fail: its directory becomes read-only, so
-/// `save_run` cannot create its temporary file. The bucket stays writable
-/// for the review and arbiter sidecars the rollback restores.
 fn fail_run_save(paths: &ArenaPaths) -> RestoreRunDirPermissions {
     let permissions = std::fs::metadata(&paths.root).unwrap().permissions();
     let mut read_only = permissions.clone();
@@ -819,9 +808,6 @@ fn acceptance_stamps_nothing_from_a_run_diff_whose_hash_moved() {
     });
 }
 
-/// Acceptance used to re-stamp the general review's diff hash with the
-/// run's, marking a review from another generation as matching this diff
-/// (ADR 0035). The accepted row is visible and the review stays stale.
 #[test]
 fn acceptance_does_not_restamp_the_general_review() {
     with_fixture(|fixture| {

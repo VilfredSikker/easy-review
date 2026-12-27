@@ -17,7 +17,6 @@ pub struct AskTab<'a> {
     pub repo_root: &'a str,
     pub base_branch: &'a str,
     pub current_branch: &'a str,
-    /// Where the provider runs: the checkout, or a remote tab's bucket.
     pub work_dir: String,
     pub shown_root: String,
     pub head: Option<AskHead>,
@@ -453,8 +452,6 @@ pub fn thread_exists(ai: &AiState, thread_id: &str) -> Result<(), String> {
 pub fn thread_ask(tab: AskTab<'_>, thread_id: &str) -> Result<(AskContext, AnswerTarget), String> {
     let ai = tab.ai;
     if thread_id.starts_with("q-") || thread_id.starts_with("n-") {
-        // Questions and notes share the `PrivateAnnotation` shape; pick the
-        // collection (and resulting CommentType) by id prefix.
         let is_note = thread_id.starts_with("n-");
         let items: &[PrivateAnnotation] = if is_note {
             ai.notes
@@ -529,9 +526,6 @@ pub fn thread_ask(tab: AskTab<'_>, thread_id: &str) -> Result<(AskContext, Answe
     Ok((context, target))
 }
 
-/// The context of an ask about a finding, whose answer lands in its
-/// responses. The line content is read from the finding's file in
-/// `tab.files`, so that file must be parsed.
 pub fn finding_ask(tab: AskTab<'_>, finding_id: &str) -> Result<AskContext, String> {
     let ai = tab.ai;
     let FindingFields {

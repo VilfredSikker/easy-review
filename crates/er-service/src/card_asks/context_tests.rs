@@ -29,7 +29,6 @@ diff --git a/src/a.rs b/src/a.rs
  a-three
 ";
 
-/// The newest commit's diff, which History shows first.
 const COMMIT: &str = "\
 diff --git a/src/c.rs b/src/c.rs
 --- a/src/c.rs
@@ -185,8 +184,6 @@ fn shown(tab: &AskTab<'_>) -> (String, String, String, String, Option<String>) {
     )
 }
 
-/// On a plain local tab in History, with the newest commit shown, the ask
-/// reads that commit's diff and says which commit it is.
 #[test]
 fn a_history_ask_reads_the_selected_commits_diff() {
     with_storage(|dir| {
@@ -219,9 +216,6 @@ fn a_history_ask_reads_the_selected_commits_diff() {
     });
 }
 
-/// A branch view whose branch is checked out nowhere matches the review rule
-/// in every view, so in History the ask reads the commit's diff the content
-/// holds, never the branch's.
 #[test]
 fn a_history_ask_on_an_unchecked_out_branch_reads_no_diff() {
     with_storage(|dir| {
@@ -345,9 +339,6 @@ fn a_panic_while_an_answer_lands_clears_its_pending_entry() {
     });
 }
 
-/// A working tab loaded straight into its unstaged view, with no AI data, has
-/// no branch hash, so the ask fetches the diff again rather than trust the
-/// content's, which the working tree has moved past since.
 #[test]
 fn an_unhashed_diff_is_fetched_again() {
     with_storage(|dir| {
@@ -406,7 +397,6 @@ fn an_unhashed_diff_is_fetched_again() {
     });
 }
 
-// A fixture repo the test spawns git in, as a test may.
 #[cfg(test)]
 fn git(repo: &Path, args: &[&str]) {
     let output = std::process::Command::new("git")

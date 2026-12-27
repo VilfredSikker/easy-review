@@ -1,9 +1,3 @@
-//! The card asks: Ask AI, Validate and Elaborate on a thread or a finding,
-//! and the AI-assisted finding reply. They are planned and run here, beside
-//! the task host (ADR 0074), and stay off its queue: `run` starts each on a
-//! thread of its own. The front end sends the ask, hands over the tab and its
-//! hooks, and reads the pending set for `jobs`.
-
 pub mod context;
 pub mod run;
 
@@ -27,8 +21,6 @@ Reply in markdown with:
 
 Be concise. If the concern is already addressed in the current diff, say so clearly."#;
 
-/// One-click Ask AI on a question: investigate and answer. "Validate" does not
-/// fit a question — there is nothing to confirm or refute.
 const ANSWER_QUESTION_AI_PROMPT: &str = r#"Answer and elaborate on this review question against the code under review.
 
 Read the code under review before answering: if the system context has a "Revision under review" section, follow it; otherwise use Read / grep / rg in the repository (see system context for repo_root and diff excerpt). Up to ~10 reads; cite file:line evidence.
@@ -40,9 +32,6 @@ Reply in markdown with:
 
 Be concise and concrete."#;
 
-/// One-click Ask AI on a note. A note is an instruction for a coding agent, so
-/// the useful answer is whether the change is right and what it would touch —
-/// not the change itself, which stays the agent's job once the note is sent.
 const ANSWER_NOTE_AI_PROMPT: &str = r#"Assess this review note against the code under review. The note is an instruction the reviewer intends to hand to a coding agent.
 
 Read the code under review before answering: if the system context has a "Revision under review" section, follow it; otherwise use Read / grep / rg in the repository (see system context for repo_root and diff excerpt). Up to ~10 reads; cite file:line evidence. Do not edit any file.
@@ -54,10 +43,6 @@ Reply in markdown with:
 
 Be concise and concrete."#;
 
-/// Elaborate on a question: rewrite it, do not answer it. A terse question
-/// written mid-review ("why fetch-depth?") only makes sense next to the line it
-/// sits on; the rewrite has to survive export and being read by someone, or
-/// some agent, who never saw that line.
 const ELABORATE_QUESTION_AI_PROMPT: &str = r#"Rewrite this review question so it stands on its own, without the diff beside it.
 
 Read the code under review to learn what the question refers to: if the system context has a "Revision under review" section, follow it; otherwise use Read / grep / rg in the repository (see system context for repo_root and diff excerpt). Up to ~10 reads.
@@ -70,9 +55,6 @@ The rewritten question must:
 Do not answer the question. Keep the reviewer's intent and tone; do not add concerns they did not raise.
 Reply with only the rewritten question in markdown — no preamble, no heading."#;
 
-/// Elaborate on a note: rewrite it into an instruction a coding agent can carry
-/// out without the review open. Same reason as the question variant; the note
-/// variant names the change and its outcome instead of what to settle.
 const ELABORATE_NOTE_AI_PROMPT: &str = r#"Rewrite this review note into a self-contained instruction for a coding agent that will not see the diff.
 
 Read the code under review to learn what the note refers to: if the system context has a "Revision under review" section, follow it; otherwise use Read / grep / rg in the repository (see system context for repo_root and diff excerpt). Up to ~10 reads. Do not edit any file.
@@ -85,9 +67,6 @@ The instruction must:
 Keep the reviewer's intent; do not widen the change beyond what the note asks.
 Reply with only the instruction in markdown — no preamble, no heading."#;
 
-/// The prompt for a one-click AI action on a question or note, keyed on the
-/// thread id prefix the stores use (`q-` question, `n-` note). `None` for any
-/// other thread: Ask AI and Elaborate act on the private stores only.
 pub fn card_action_prompt(thread_id: &str, ai_action: &str) -> Option<&'static str> {
     let is_note = thread_id.starts_with("n-");
     if !is_note && !thread_id.starts_with("q-") {
@@ -106,9 +85,6 @@ pub(crate) fn card_model(picked: Option<String>, agent_model: String) -> Option<
     picked.or_else(|| (!agent_model.trim().is_empty()).then_some(agent_model))
 }
 
-/// Where a card ask's progress lines go: the card UI has no log panel, so
-/// they go to the debug log, drained on their own thread while the job
-/// blocks.
 pub(crate) fn card_progress() -> er_agent::card_job::ProgressSink {
     Arc::new(|line: &str| {
         log::debug!("card ai: {line}");
@@ -118,17 +94,11 @@ pub(crate) fn card_progress() -> er_agent::card_job::ProgressSink {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PendingAiReply {
     pub started_at_ms: u64,
-    /// Which action is running (`AI_ACTION_ASK` / `AI_ACTION_ELABORATE`); the
-    /// placeholder carries it so the card can say "Elaborating" before the
-    /// rewrite lands, rather than guessing from the thread.
     pub ai_action: Option<&'static str>,
 }
 
 pub type PendingAiReplies = Arc<Mutex<HashMap<String, PendingAiReply>>>;
 
-/// The in-flight card replies, by thread id or `finding:<id>`: what `jobs`
-/// serves. Every insert and removal goes through here and moves the
-/// revision, so no writer leaves the page on a stale "…thinking" reply.
 #[derive(Clone, Default)]
 pub struct AiReplyJobs {
     replies: PendingAiReplies,

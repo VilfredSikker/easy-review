@@ -26,7 +26,6 @@ fn card_action_prompt_picks_the_kind_and_action() {
         card_action_prompt("n-1", AI_ACTION_ASK),
         Some(ANSWER_NOTE_AI_PROMPT)
     );
-    // GitHub comments are shared, so the one-click private actions skip them.
     assert_eq!(card_action_prompt("c-1", AI_ACTION_ELABORATE), None);
     assert_eq!(card_action_prompt("q-1", "unknown"), None);
 }
@@ -50,7 +49,6 @@ fn card_ai_subprocess_honors_fake_sentinel_ok() {
         family: er_agent::argv::CliFamily::Claude,
         uses_stream_json: false,
         env: vec![],
-        // These go through ER_FAKE_CLAUDE and never reach the spawn.
         timeout: std::time::Duration::from_mins(15),
         slot_cap: 3,
         slot_ceiling: 6,
@@ -70,7 +68,6 @@ fn card_ai_subprocess_honors_fake_sentinel_fail() {
         family: er_agent::argv::CliFamily::Claude,
         uses_stream_json: false,
         env: vec![],
-        // These go through ER_FAKE_CLAUDE and never reach the spawn.
         timeout: std::time::Duration::from_mins(15),
         slot_cap: 3,
         slot_ceiling: 6,
@@ -94,7 +91,6 @@ fn card_ai_subprocess_returns_custom_sentinel_value() {
         family: er_agent::argv::CliFamily::Claude,
         uses_stream_json: false,
         env: vec![],
-        // These go through ER_FAKE_CLAUDE and never reach the spawn.
         timeout: std::time::Duration::from_mins(15),
         slot_cap: 3,
         slot_ceiling: 6,

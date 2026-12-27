@@ -25,8 +25,6 @@ fn target(bucket: &str) -> BackgroundTaskTarget {
     }
 }
 
-/// Hooks that tell nothing, with a cap of one running task, so a task held
-/// elsewhere keeps every queued one waiting and no agent ever launches.
 fn hooks() -> TaskHooks {
     let mut config = ErConfig::default();
     config.ai_hub.max_concurrent_reviews = 1;
@@ -133,9 +131,6 @@ fn a_host_task_queued_in_the_bucket_refuses_the_flows_lease() {
     });
 }
 
-/// The lease is put in place by hand: with the fix no host task can start in
-/// a bucket a flow holds, so this is the state a task from before the fix,
-/// or one that slipped in some other way, leaves.
 #[test]
 fn a_host_task_running_in_the_bucket_keeps_the_flows_lease() {
     in_bucket(|bucket| {
@@ -209,8 +204,6 @@ fn a_tour_queues_beside_a_flow_and_does_not_keep_its_lease() {
     });
 }
 
-/// Summary, Questions, Notes, the named commands and the desktop's send-note
-/// all start through `hold_agent`.
 #[test]
 fn a_tab_command_cannot_start_in_a_bucket_a_flow_holds() {
     in_bucket(|bucket| {
@@ -238,8 +231,6 @@ fn a_tab_command_cannot_start_in_a_bucket_a_flow_holds() {
     });
 }
 
-/// A flow that could not release while a host task wrote is advanced when
-/// that task ends, with no stage of its own left to tick it.
 #[test]
 fn a_host_task_that_ends_wakes_the_flows() {
     in_bucket(|bucket| {

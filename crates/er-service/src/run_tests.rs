@@ -35,8 +35,6 @@ diff --git a/src/b.rs b/src/b.rs
 +b-new
 ";
 
-/// A git port whose `read_blob`, which a review's planning reads the base's
-/// `REVIEW.md` with, waits while `closed` is set.
 fn gated_ports(closed: Arc<AtomicBool>) -> Ports {
     let git = FakeGit::default()
         .with_is_merge_in_progress(false)
@@ -125,7 +123,6 @@ fn planning_that_reads_git_does_not_hold_the_caller() -> anyhow::Result<()> {
         let host = ServiceHost::new(gated_ports(Arc::clone(&closed)), dir.join("config.toml"));
         let (key, _) = loaded(&host, repo)?;
         closed.store(true, Ordering::Release);
-        // Git answers after a few ticks whether or not the caller waits.
         let opener = Arc::clone(&closed);
         let open = std::thread::spawn(move || {
             std::thread::sleep(Duration::from_secs(2));
@@ -157,7 +154,6 @@ fn a_questions_run_points_the_agent_at_the_new_question() -> anyhow::Result<()> 
     with_repo(|dir, repo| {
         let closed = Arc::new(AtomicBool::new(false));
         let agent = Agent::in_dir(dir);
-        // Cats the questions file its prompt names, as the agent would read it.
         let script = r#"f=$(printf '%s' "$1" | grep -o "'[^']*'/questions.json" | head -n 1 | tr -d "'"); cat "$f""#;
         let host = ServiceHost::new(gated_ports(closed), agent.write_script_config(script));
         let (key, content) = loaded(&host, repo)?;
@@ -181,7 +177,6 @@ fn a_questions_run_points_the_agent_at_the_new_question() -> anyhow::Result<()> 
             matches!(written, Reply::AnnotationWritten { .. }),
             "the question was not written: {written:?}"
         );
-        // The actor writes the tab's bucket; the question must be there.
         let bucket = content.context.er_dir.clone();
         let path = std::path::Path::new(&bucket).join("questions.json");
         assert!(std::fs::read_to_string(&path)?.contains("why-a-new"));
@@ -804,9 +799,6 @@ fn a_branch_view_checks_its_accepted_findings_and_leaves_the_pr_comments() -> an
     Ok(())
 }
 
-/// Validate tells its start before it launches the agent, so a validation
-/// that fails at once tells its failure after the start, never under it.
-/// The only config read in `validate` is the launch's own.
 #[test]
 fn a_validation_tells_its_start_before_the_launch() -> anyhow::Result<()> {
     with_repo(|dir, repo| {

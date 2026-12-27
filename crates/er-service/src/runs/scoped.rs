@@ -1,7 +1,3 @@
-//! The scoped review: the chosen lenses over the chosen files, or over the
-//! whole diff, told to the person once. Planned here as every other run is
-//! (ADR 0074).
-
 use er_protocol::ErError;
 
 use std::sync::Arc;
@@ -16,8 +12,6 @@ use super::{
 };
 use crate::tasks::refused;
 
-/// A scoped review request with at least one reviewer. A front end builds
-/// it before it looks up the tab, so an empty pick is refused first.
 #[derive(Debug)]
 pub struct ScopedAsk {
     scope: String,
@@ -98,7 +92,6 @@ pub fn scoped(run: &RunTab<'_>, ask: ScopedAsk) -> Result<(), ErError> {
                 stamp,
                 inputs: inputs.clone(),
             };
-            // The run's own message below is its one notice.
             spawn_reviewer(run.host, run.hooks, reviewer, target, prompt, scoped, true)
         },
         target,
@@ -139,8 +132,6 @@ fn scoped_inputs(
     if filtered.trim().is_empty() {
         return Err("No diff for selected files".to_string());
     }
-    // The agent writes only its lens's overlay; the host stamps the
-    // scope and the base identity on exit.
     bucket_dir(er_dir, Some(std::path::Path::new("scoped/experts")))
         .map_err(|e| format!("Failed to create scoped output directory: {e}"))?;
     Ok(Some(Arc::new(ScopedInputs::new(&filtered, scope_paths))))

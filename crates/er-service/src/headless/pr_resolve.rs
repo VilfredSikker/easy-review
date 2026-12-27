@@ -37,7 +37,6 @@ pub struct ResolvePrRefInput<'a> {
     pub project_id: Option<&'a str>,
     pub number: Option<u64>,
     pub projects: &'a [ProjectHint],
-    /// Easy Review `projects.json` `active_id` (preferred over first project).
     pub active_project_id: Option<&'a str>,
 }
 
@@ -91,7 +90,6 @@ fn resolve_ref_string(
             let project_name = Some(project.name.clone());
             return resolve_from_worktree(ports, &repo_root, project_name, "ref_project_slug");
         }
-        // `feature/auth` is a branch, not owner/repo — try branch lookup before failing.
         if let Ok((gh_owner, gh_repo, project_name, _repo_root)) = resolve_repo_with_root(
             input.repo,
             input.project_id,
@@ -129,7 +127,6 @@ fn resolve_ref_string(
         return finish(&owner, &repo, number, project_name, None, "ref_number");
     }
 
-    // Branch name — repo from explicit repo, active project, or cwd.
     let (owner, repo, project_name, repo_root) = resolve_repo_with_root(
         input.repo,
         input.project_id,
@@ -162,8 +159,6 @@ fn resolve_ref_string(
     )
 }
 
-/// The current checkout's branch and its PR, for `bucket=local`: the bucket
-/// is the branch's local bucket, not the PR's shared one.
 pub fn resolve_local_branch(ports: &Ports) -> Result<ResolvedPrRef> {
     let repo_root = ports.git.repo_root_cwd()?;
     let branch = ports.git.current_branch(&repo_root)?;
@@ -354,7 +349,6 @@ fn expand_path(raw: &str) -> Option<PathBuf> {
     if trimmed.starts_with('/') || trimmed.starts_with("./") || trimmed.starts_with("../") {
         return Some(PathBuf::from(trimmed));
     }
-    // Heuristic: absolute-looking macOS/Linux project paths without leading ./
     if trimmed.contains('/') && !trimmed.contains('#') {
         let path = PathBuf::from(trimmed);
         if path.is_absolute() {

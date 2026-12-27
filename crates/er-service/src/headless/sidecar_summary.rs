@@ -184,10 +184,6 @@ pub struct ListedPrArtifacts {
     pub mtime_secs: u64,
 }
 
-/// Scan managed `prs/pr-*` buckets for uploaded triage/review/tour sidecars.
-///
-/// Newest sidecar mtime first. `kinds_filter` keeps PRs that have *any* of the
-/// requested kinds. `limit` caps the result (callers should clamp).
 pub fn list_repo_pr_artifacts(
     owner: &str,
     repo: &str,
@@ -450,7 +446,6 @@ mod tests {
             };
             er_store::sidecar_fixtures::write_sidecar(&with_tour, &tour);
 
-            // Questions-only bucket should not appear.
             let questions_only = prs.join("pr-30");
             std::fs::create_dir_all(&questions_only).unwrap();
             std::fs::write(questions_only.join("questions.json"), "[]").unwrap();

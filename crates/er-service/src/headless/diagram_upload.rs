@@ -1,16 +1,3 @@
-//! Prepare/list/upload PR Mermaid diagrams for MCP clients.
-//!
-//! Parallel to [`crate::agent_jobs::sidecar_upload`] (triage/review/tour), but diagrams
-//! don't fit [`crate::agent_jobs::sidecar_upload::SidecarKind`]'s fixed-filename-per-kind
-//! model: presets overwrite in place (`<kind>.json`) while `custom` diagrams
-//! accumulate under timestamped ids, so a bucket can hold any number of
-//! `diagrams/*.json` files. This module owns that variable-id upload path;
-//! [`crate::agent_jobs::diagrams`] owns the sidecar shape and validation itself.
-//!
-//! Flow: [`prepare_diagram_kit`] writes shared `diff-tmp` + a prompt for one
-//! kind; the MCP client (the reviewing agent itself — no subprocess spawn)
-//! authors the diagram JSON; [`upload_diagram`] validates and stores it.
-
 use crate::agent_jobs::diagrams::persist_diagram_json;
 use crate::agent_jobs::sidecar_upload::prepare_pr_diff_tmp;
 use anyhow::{bail, Context, Result};
@@ -35,11 +22,8 @@ pub struct PreparedDiagramKit {
     pub pr: u64,
     pub er_dir: String,
     pub diff_tmp_path: String,
-    /// SHA-256 hex of `diff-tmp` — embed this as `diff_hash` in the diagram JSON.
     pub diff_hash: String,
     pub kind: String,
-    /// Filename to upload as (`diagrams/<output_file>`). Presets are stable
-    /// (`<kind>.json`); `custom` is a fresh timestamped id each prepare call.
     pub output_file: String,
     pub prompt: String,
     pub instructions: String,
@@ -104,9 +88,6 @@ pub struct UploadDiagramResult {
     pub diff_hash: String,
 }
 
-/// Filename (minus `.json`) must match the kind's naming convention: presets
-/// upload as exactly `<kind>.json`; `custom` uploads accumulate under
-/// `custom-*` ids so they never clobber a preset or each other.
 fn validate_output_id(kind: &str, id: &str) -> Result<()> {
     if !is_safe_diagram_id(id) {
         bail!("invalid diagram id '{id}'");
@@ -132,7 +113,6 @@ pub struct DiagramUpload<'a> {
     pub file_name: &'a str,
     pub content: &'a str,
     pub custom_prompt: Option<&'a str>,
-    /// Re-fetch `diff-tmp` before validating, even when one already exists.
     pub refresh_diff: bool,
 }
 
@@ -205,8 +185,6 @@ pub fn upload_diagram(
     })
 }
 
-/// List existing `diagrams/*.json` for a PR bucket, marking staleness against
-/// the last prepared `diff-tmp` (or unconditionally stale if none exists yet).
 pub fn list_diagrams(owner: &str, repo: &str, pr: u64) -> (String, Vec<ErDiagram>) {
     let er_dir = resolve_er_dir(owner, repo, pr);
     let current_hash = diff_tmp_hash(&er_dir).unwrap_or_default();

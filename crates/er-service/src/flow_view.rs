@@ -1,7 +1,3 @@
-//! A review flow's view and its acceptance diff, read from a tab's published
-//! content by `review_flow::driver::review_flow_inputs`. The
-//! desktop reads them off the actor before it sends a flow command.
-
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
@@ -35,8 +31,6 @@ impl ReviewedTab for ContentTab<'_> {
         review_raw_diff(self.ports, self.content, scope)
     }
 
-    /// The repo's tables under the key the diff loaded them by, as
-    /// `diff(tab)` reads them.
     fn owned_rules(&self) -> OwnedRepoRules {
         review_rules(self.content, self.config)
     }
@@ -46,8 +40,6 @@ impl ReviewedTab for ContentTab<'_> {
     }
 }
 
-/// The repo's tables a review of `content`'s tab reads, under the key the
-/// diff loaded them by, as `diff(tab)` reads them.
 pub fn review_rules(content: &TabContent, config: &ErConfig) -> OwnedRepoRules {
     let meta = &content.diff.meta;
     OwnedRepoRules {
@@ -60,10 +52,6 @@ pub fn review_rules(content: &TabContent, config: &ErConfig) -> OwnedRepoRules {
     }
 }
 
-/// The unfiltered diff a review of `scope` reads on `content`'s tab: the
-/// diff the content holds when it is the one the scope reviews, else a fresh
-/// fetch of that scope. History, Conflicts and Hidden are refused by the
-/// flow before it reads a diff.
 pub fn review_raw_diff(ports: &Ports, content: &TabContent, scope: &str) -> Result<String> {
     let meta = &content.diff.meta;
     let id = content.tab.identity();

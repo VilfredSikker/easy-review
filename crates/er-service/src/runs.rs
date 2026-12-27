@@ -1,7 +1,3 @@
-//! The run planners. Each reads one tab's published content and the settings
-//! view, prepares the bucket and queues the agent on the task host. Planning
-//! runs git, so a front end calls these off its loop (ADR 0074).
-
 pub(crate) mod data_fence;
 pub mod diagram;
 pub mod fix;
@@ -67,8 +63,7 @@ pub fn tour(run: &RunTab<'_>) -> Result<(), ErError> {
     let id = content.tab.identity();
     let er_dir = tour_bucket_er_dir(&id, &*run.hooks.ports.git)
         .unwrap_or_else(|| content.context.er_dir.clone());
-    // No admission check: a tour prepares its own diff and writes only
-    // `tour.json`, so it can run beside a review flow.
+    // ADR 0051
     let diff_dir = er_store::kinds::prepared_inputs::tour_input_dir(&er_dir);
     bucket_dir(&er_dir, Some(below_bucket(&er_dir, &diff_dir)))
         .map_err(|e| refused(format!("Failed to create tour managed directory: {e}")))?;
@@ -98,7 +93,6 @@ pub fn tour(run: &RunTab<'_>) -> Result<(), ErError> {
     )
 }
 
-/// The prompt names the repo, not a diff.
 pub fn importance(run: &RunTab<'_>) -> Result<(), ErError> {
     let content = run.content;
     if content.tab.identity().is_remote() {
@@ -278,8 +272,6 @@ fn lens(
     .map_err(refused)
 }
 
-/// Through the agent launcher, as the tab commands run. The comments
-/// are the tab's own: its actor relocated them at its last load.
 pub fn validate(run: &RunTab<'_>, scope: &str) -> Result<(), ErError> {
     validate_inputs(run, scope, false)
 }
@@ -344,8 +336,6 @@ fn validate_inputs(run: &RunTab<'_>, scope: &str, accepted_only: bool) -> Result
     er_store::kinds::prepared_inputs::write_review_md(&er_dir, review_md.as_deref())
         .map_err(refused)?;
     let target = target(content, er_dir.clone(), scope.clone());
-    // Told before the launch, so a validation that fails at once tells its
-    // failure after it, never under it.
     let parts: Vec<String> = [
         has_review.then(|| "review".to_string()),
         (!to_check.is_empty()).then(|| format!("{} accepted", to_check.len())),
@@ -561,8 +551,6 @@ pub(crate) struct ScopedLaunch {
     pub(crate) inputs: Option<Arc<er_core::prepared_diff::ScopedInputs>>,
 }
 
-/// Queues one finding lens, under its task kind and command name; `quiet`
-/// leaves its start for the caller to tell.
 pub(crate) fn spawn_reviewer(
     host: &TaskHost,
     hooks: &TaskHooks,
@@ -749,7 +737,6 @@ pub fn resolve_review_scope_in(scope: &str, mode: DiffMode) -> Result<String, St
     let resolved = if scope == "current" {
         match mode {
             DiffMode::Branch | DiffMode::Unstaged | DiffMode::Staged => mode.git_mode().to_string(),
-            // Guide (tour) reviews the branch diff it was built from.
             DiffMode::PrDiff | DiffMode::Tour => "branch".to_string(),
             _ => return Err(unavailable()),
         }
@@ -980,7 +967,6 @@ mod tests {
 
     #[test]
     fn resolve_review_scope_accepts_tour_mode() {
-        // Guide (tour) reviews the branch diff it was regrouped from.
         let mode = DiffMode::Tour;
         assert_eq!(resolve_review_scope_in("branch", mode).unwrap(), "branch");
         assert_eq!(resolve_review_scope_in("current", mode).unwrap(), "branch");

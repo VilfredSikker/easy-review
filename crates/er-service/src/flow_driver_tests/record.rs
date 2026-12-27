@@ -44,8 +44,6 @@ fn running_finder() -> Vec<FlowTaskProgress> {
     ]
 }
 
-/// Writes the record the driver writes at start, under the holder named, and
-/// closes it with `outcome` when one is given, as the terminal poll does.
 fn write_record(
     er_dir: &str,
     kind: Option<WorkflowKind>,
@@ -109,7 +107,6 @@ fn load_marks_a_dead_owners_running_stage_interrupted_and_spawns_nothing() {
         assert_eq!(record.outcome, Some(WorkflowOutcome::Interrupted));
         let flows = harness.flows();
         assert!(flows.host.tasks.is_empty(), "a load launches no stage");
-        // The record projects into the flow view so the user can re-run it.
         assert!(matches!(
             flows.flows.review_flow_for(&er_dir).map(|flow| &flow.state),
             Some(FlowState::Interrupted { .. })
@@ -179,10 +176,6 @@ fn a_triage_only_record_is_not_offered_on_load() {
     });
 }
 
-/// A user cancel writes `cancelled` while its finders are still draining,
-/// and a failed run wrote `failed` before it stopped. Either outcome is
-/// the truth about what happened; reconcile may interrupt the stage but
-/// must not turn the run into an interrupted one the load offers to finish.
 #[test]
 fn reconcile_preserves_a_user_cancel_and_a_failure() {
     let root = tempfile::tempdir().unwrap();
@@ -251,7 +244,6 @@ fn load_leaves_a_record_whose_lease_is_held_alone() {
             StageStatus::Running
         );
         assert_eq!(record.outcome, None);
-        // A live owner's record is not offered for re-run.
         assert!(harness.flows().flows.review_flow_for(&er_dir).is_none());
         drop(holder);
     });

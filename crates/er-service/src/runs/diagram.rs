@@ -1,7 +1,3 @@
-//! The diagram run: one diagram, whose JSON from the agent the task host
-//! writes into the bucket's `diagrams/`. Planned here as every other run is
-//! (ADR 0074).
-
 use er_agent::prompts;
 use er_protocol::ErError;
 use er_store::scratch::bucket_dir;
@@ -9,8 +5,6 @@ use er_store::scratch::bucket_dir;
 use super::{admit, launch, reviewable_raw, target, RunTab};
 use crate::tasks::{self, refused};
 
-/// A diagram request whose kind and prompt were checked. A front end builds
-/// it before it looks up the tab, so a bad kind is refused first.
 #[derive(Debug)]
 pub struct DiagramAsk {
     kind: String,

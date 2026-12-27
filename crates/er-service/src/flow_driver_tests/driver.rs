@@ -143,8 +143,6 @@ pub(super) fn with_second_provider(config: &mut ErConfig) {
     });
 }
 
-/// A harness holding `config` and the view of `dirs`, in a process-wide
-/// storage root: stage workers commit through the store on their own threads.
 pub(super) fn flow_in(dir: &Path, config: &ErConfig, f: impl FnOnce(&Harness, &Dirs)) {
     let dirs = dirs(dir);
     er_store::root::with_process_test_storage_root(dir, || {
@@ -435,11 +433,6 @@ fn running_cancellation_keeps_lease_until_writer_drains() {
     });
 }
 
-/// Every stage's script: triage picks a Quick general review, the general
-/// finder reports one finding so verification has work, and every arena call
-/// waits for `gate` before it answers. The wait also ends when the test's
-/// directory is gone or after 30 seconds, so a failed test leaves no provider
-/// running. `p77-gated-arbiter` marks the process for `pgrep`.
 fn gated_verification(bucket: &str, gate: &Path) -> ErConfig {
     let script = format!(
         "case \"$1\" in\n\
@@ -502,9 +495,6 @@ fn verifying_hands_the_flow_review_md_to_the_seeded_run() {
     });
 }
 
-/// Opens the gate when the test ends, so a failed assertion leaves no
-/// provider waiting on it. Declared after the directory, so it drops first
-/// and the waiting provider sees the gate before the directory goes.
 struct OpenGate(std::path::PathBuf);
 
 impl Drop for OpenGate {
@@ -514,9 +504,6 @@ impl Drop for OpenGate {
     }
 }
 
-/// The arbiter run's live status turns Complete before its supervisor
-/// returns and saves the final record; only that record ends verification,
-/// and the lease is held until then.
 #[test]
 fn verifying_waits_for_drained_supervisor_and_final_persisted_run() {
     let _serial = er_agent::agent_slots::test_serial();
@@ -717,9 +704,6 @@ fn a_rerun_skips_completed_triage_and_enqueues_only_the_unfinished_finder() {
     });
 }
 
-/// Seeded verification answers from fixtures, so a run makes no real
-/// provider call. Holds the agent-slot serial lock, then the arena env lock,
-/// as every arena test does, so no other arena run reads the variable meanwhile.
 struct FakeArena {
     _serial: er_agent::agent_slots::TestSerialGuard,
     _lock: std::sync::MutexGuard<'static, ()>,
@@ -765,9 +749,6 @@ fn no_verdicts() -> serde_json::Value {
     serde_json::json!({"findings": [], "ballots": [], "verdicts": []})
 }
 
-/// A Quick or Standard run interrupted during verification has no
-/// unfinished finder. The resume must keep the finders' outputs and run
-/// the verification stage alone, not refuse the re-run the UI offered.
 #[test]
 fn a_run_interrupted_during_verification_reruns_only_that_stage() {
     let _arena = FakeArena::install(&no_verdicts());
@@ -784,7 +765,6 @@ fn a_run_interrupted_during_verification_reruns_only_that_stage() {
             .unwrap()
             .unwrap()
             .diff_hash;
-        // The kept finder's output, which verification reads.
         er_store::sidecar_fixtures::write_sidecar_json::<er_core::review::ErReview>(
             Path::new(&dirs.bucket),
             serde_json::json!({
@@ -858,9 +838,6 @@ fn quick_flow_pins_filtered_hash_and_leaves_review_json_unchanged() {
     }));
     let dir = tempfile::tempdir().unwrap();
     let bucket = dirs(dir.path()).bucket;
-    // The provider writes into the job's staging directory; the host commits
-    // it. The pre-arbiter copy is the staged bytes, taken before the host has
-    // committed anything.
     let script = format!(
         "{preamble}\n\
          case \"$1\" in\n\
@@ -930,10 +907,6 @@ fn quick_flow_pins_filtered_hash_and_leaves_review_json_unchanged() {
             1,
             "the seeded flow makes one arbiter call"
         );
-        // The committed review went through the typed store, which fills the
-        // producer's omitted default fields, so parse both sides and compare
-        // their canonical form: the findings and hash must survive the
-        // verifier untouched.
         let mut before: er_core::review::ErReview =
             serde_json::from_slice(&std::fs::read(bucket.join("review.before-arbiter")).unwrap())
                 .unwrap();

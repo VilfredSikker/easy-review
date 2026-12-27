@@ -1,16 +1,3 @@
-//! Running a card ask: Ask AI, Validate and Elaborate on a thread or a
-//! finding. Each reads the tab it is handed, by the rules in `context`, and
-//! the provider, model and effort of the saved selection. The reply being
-//! written stays in the pending set until the answer lands, which goes to the
-//! tab's actor as `SubmitAiReply` or `AppendFindingResponse` with the
-//! context the ask captured: a tab that moved to another view, lost the focus
-//! or closed meanwhile still gets the answer in the bucket it asked from.
-//!
-//! The provider runs on a thread of its own, off the actor and off the task
-//! host: an ask takes no queue position and shows no task row (ADR 0074).
-//! Like every agent spawn it runs through `JobRunner`, in the background
-//! workload of the slot pool (ADR 0021).
-
 use std::sync::Arc;
 
 use crate::tab_key::TabKey;
@@ -42,17 +29,13 @@ pub type SendHook = Arc<dyn Fn(&str, Command) -> Result<Reply, WorkspaceError> +
 
 pub type ContentHook = Arc<dyn Fn(TabKey, &TabDescriptor) -> Option<Arc<TabContent>> + Send + Sync>;
 
-/// What a front end does for an ask. Taken per call, so er-service holds no
-/// front end's state.
 #[derive(Clone)]
 pub struct AskHooks {
     pub ports: Ports,
-    /// The settings view's config, read when the ask starts.
     pub config: Arc<ErConfig>,
     pub send: SendHook,
     pub content: ContentHook,
     pub notify: Arc<dyn Fn(String) + Send + Sync>,
-    /// Runs after an answer lands, with the asking tab's repo root.
     pub landed: Arc<dyn Fn(&str) + Send + Sync>,
 }
 
@@ -108,10 +91,6 @@ pub fn validate(
     ask_thread(hooks, replies, tab, thread_id, prompt, None)
 }
 
-/// The AI-assisted reply on a finding: an ask in the finding's thread, which
-/// the caller has just created or found (`ReplyToFinding` with
-/// `ai_assist`). The prompt leads with the finding's title and description,
-/// then `body`, or the default ask when it is empty.
 pub fn ask_on_finding_thread(
     hooks: &AskHooks,
     replies: &AiReplyJobs,
@@ -130,9 +109,6 @@ pub fn ask_on_finding_thread(
     ask_thread(hooks, replies, tab, root_id, prompt, Some(AI_ACTION_ASK))
 }
 
-/// The tab's content with the finding's file parsed, so the finding's line
-/// content reads its hunks. A stub is parsed on the tab's actor, the one
-/// parse path, within its reply bound.
 pub fn parsed_for_finding(hooks: &AskHooks, tab: &AskedTab, finding_id: &str) -> Arc<TabContent> {
     let content = Arc::clone(&tab.content);
     let Ok(context::FindingFields { file, .. }) =
@@ -314,8 +290,6 @@ fn answer_of(invocation: &CardAiInvocation, asked: &Asked, model: Option<&str>) 
     .into_inner()
 }
 
-/// Sends the answer, with the context the ask captured, to the actor that
-/// held the asking tab, whatever the registry lists or shows by now.
 fn land(hooks: &AskHooks, asked: &Asked, body: String) {
     let (key, context) = (asked.key, asked.context.clone());
     let command = match &asked.answer {
