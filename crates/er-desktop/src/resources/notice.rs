@@ -38,7 +38,7 @@ fn send(desktop: &crate::state::DesktopState, notice: Notice) {
         None => {
             #[cfg(test)]
             told_on(desktop, &notice.message);
-            log::info!("{}", notice.message);
+            crate::dev_log::startup_record(log::Level::Info, notice.message);
         }
     }
 }

@@ -1,5 +1,7 @@
 //! Desktop dev log filter: `ER_LOG`, `--logs`, and `log` crate target routing.
 
+use std::sync::Mutex;
+
 use er_service::front_end::dev_log as engine;
 
 pub use engine::{enabled, shows_all, GROUP_APP, GROUP_ARENA, GROUP_PROFILE};
@@ -48,9 +50,45 @@ fn log_target_group(target: &str) -> &'static str {
     GROUP_APP
 }
 
+static HELD_BEFORE_THE_LOGGER: Mutex<Vec<(log::Level, String)>> = Mutex::new(Vec::new());
+
+pub fn startup_record(level: log::Level, message: String) {
+    if log::max_level() != log::LevelFilter::Off {
+        log::log!(level, "{message}");
+        return;
+    }
+    eprintln!("er-desktop: {message}");
+    if let Ok(mut held) = HELD_BEFORE_THE_LOGGER.lock() {
+        held.push((level, message));
+    }
+}
+
+fn take_startup_records() -> Vec<(log::Level, String)> {
+    HELD_BEFORE_THE_LOGGER
+        .lock()
+        .map(|mut held| std::mem::take(&mut *held))
+        .unwrap_or_default()
+}
+
+pub fn replay_startup_records() {
+    for (level, message) in take_startup_records() {
+        log::log!(level, "{message}");
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_record_made_before_any_logger_is_held_for_the_replay() {
+        assert_eq!(log::max_level(), log::LevelFilter::Off);
+        startup_record(log::Level::Warn, "the PR cache did not load".into());
+        let held = take_startup_records();
+        let wanted = (log::Level::Warn, "the PR cache did not load".to_string());
+        assert!(held.contains(&wanted), "{held:?}");
+        assert!(!take_startup_records().contains(&wanted));
+    }
 
     #[test]
     fn profile_target_maps_to_the_profile_group() {

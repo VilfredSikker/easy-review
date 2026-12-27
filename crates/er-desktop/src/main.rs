@@ -273,12 +273,15 @@ fn main() {
         Arc::clone(&gh_user),
         inbox::load_inbox_state(),
     ));
-    app_owner.restore_statuses(
-        gh_status_cache::load_persisted_gh_status_cache()
-            .ok()
-            .flatten()
-            .unwrap_or_default(),
-    );
+    let persisted_statuses =
+        gh_status_cache::load_persisted_gh_status_cache().unwrap_or_else(|e| {
+            dev_log::startup_record(
+                log::Level::Warn,
+                format!("failed to load persisted GitHub status cache: {e}"),
+            );
+            None
+        });
+    app_owner.restore_statuses(persisted_statuses.unwrap_or_default());
     let arch_queue = er_service::arch::ArchQueue::for_app();
     app_owner.set_map_queue(move |moved| arch_queue.queue(moved));
     let watch_status: WatchStatusState = Arc::new(Mutex::new(WatchStatusRecord::default()));
@@ -392,7 +395,10 @@ fn main() {
         }
         Ok(None) => {}
         Err(e) => {
-            log::warn!("failed to load persisted PR cache: {e}");
+            dev_log::startup_record(
+                log::Level::Warn,
+                format!("failed to load persisted PR cache: {e}"),
+            );
         }
     }
 
@@ -830,6 +836,7 @@ fn main() {
             }
         })
         .setup(move |app| {
+            dev_log::replay_startup_records();
             if cfg!(debug_assertions) {
                 er_service::front_end::store_registry::startup_audit(
                     er_service::front_end::FrontEnd::Desktop,
