@@ -35,10 +35,7 @@ pub fn review(run: &RunTab<'_>, scope: &str) -> Result<(), ErError> {
     let scope = review_scope(content, scope)?;
     let er_dir = content.context.er_dir.clone();
     admit(&er_dir)?;
-    let raw = filtered(review_raw(&run.hooks.ports, content, &scope)?, content);
-    if raw.trim().is_empty() {
-        return Err(refused("Nothing to review"));
-    }
+    let raw = reviewable_raw(&run.hooks.ports, content, &scope, "Nothing to review")?;
     bucket_dir(&er_dir, None)
         .map_err(|e| refused(format!("Failed to create branch managed directory: {e}")))?;
     let diff_hash = review_inputs(
@@ -74,10 +71,7 @@ pub fn tour(run: &RunTab<'_>) -> Result<(), ErError> {
     let diff_dir = er_store::kinds::prepared_inputs::tour_input_dir(&er_dir);
     bucket_dir(&er_dir, Some(below_bucket(&er_dir, &diff_dir)))
         .map_err(|e| refused(format!("Failed to create tour managed directory: {e}")))?;
-    let raw = filtered(review_raw(&run.hooks.ports, content, "branch")?, content);
-    if raw.trim().is_empty() {
-        return Err(refused("Nothing to tour"));
-    }
+    let raw = reviewable_raw(&run.hooks.ports, content, "branch", "Nothing to tour")?;
     let diff_hash = er_store::kinds::prepared_inputs::ensure_diff_artifacts(&diff_dir, &raw)
         .map_err(refused)?;
     let scope_label = if id.tour_context_is_pr() {
@@ -178,11 +172,7 @@ pub fn expert(run: &RunTab<'_>, scope: &str, expert_id: &str) -> Result<(), ErEr
     admit(&er_dir)?;
     bucket_dir(&er_dir, None)
         .map_err(|e| refused(format!("Failed to create branch managed directory: {e}")))?;
-    let raw = review_raw(&run.hooks.ports, content, &scope)?;
-    if raw.trim().is_empty() {
-        return Err(refused("Nothing to review"));
-    }
-    let raw = filtered(raw, content);
+    let raw = reviewable_raw(&run.hooks.ports, content, &scope, "Nothing to review")?;
     let diff_hash = review_inputs(
         &run.hooks.ports,
         content,
@@ -261,10 +251,7 @@ fn prepared_view(run: &RunTab<'_>) -> Result<(String, String, String), ErError> 
     bucket_dir(&er_dir, None)
         .map_err(|e| refused(format!("Failed to create branch managed directory: {e}")))?;
     let scope = content.tab.mode.fetch_scope();
-    let raw = filtered(review_raw(&run.hooks.ports, content, scope)?, content);
-    if raw.trim().is_empty() {
-        return Err(refused("Nothing to review"));
-    }
+    let raw = reviewable_raw(&run.hooks.ports, content, scope, "Nothing to review")?;
     let config = (run.hooks.config)();
     let hash = review_inputs(&run.hooks.ports, content, &config, &er_dir, &raw)?;
     Ok((er_dir, hash, raw))
@@ -337,10 +324,7 @@ fn validate_inputs(run: &RunTab<'_>, scope: &str, accepted_only: bool) -> Result
             "Nothing to validate. Run AI review or add GitHub comments first.",
         ));
     }
-    let raw = review_raw(&run.hooks.ports, content, &scope)?;
-    if raw.trim().is_empty() {
-        return Err(refused("Nothing to validate"));
-    }
+    let raw = reviewable_raw(&run.hooks.ports, content, &scope, "Nothing to validate")?;
     let to_check = if to_check.is_empty() {
         to_check
     } else {
@@ -692,6 +676,25 @@ pub(crate) fn review_raw(
     scope: &str,
 ) -> Result<String, ErError> {
     crate::flow_view::review_raw_diff(ports, content, scope).map_err(|e| refused(e.to_string()))
+}
+
+pub(crate) fn reviewable_raw(
+    ports: &Ports,
+    content: &TabContent,
+    scope: &str,
+    nothing: &str,
+) -> Result<String, ErError> {
+    let raw = review_raw(ports, content, scope)?;
+    if raw.trim().is_empty() {
+        return Err(refused(nothing));
+    }
+    let raw = filtered(raw, content);
+    if raw.trim().is_empty() {
+        return Err(refused(format!(
+            "{nothing} after ignored files are removed"
+        )));
+    }
+    Ok(raw)
 }
 
 pub fn filtered(raw: String, content: &TabContent) -> String {

@@ -1368,3 +1368,132 @@ fn a_check_on_a_branch_that_is_not_checked_out_reads_that_branch() -> anyhow::Re
         Ok(())
     })
 }
+
+fn ignore_in_repo(repo: &str, globs: &[&str]) {
+    let file = er_core::projects_pins::ProjectsFile {
+        projects: vec![er_core::projects_pins::ProjectRecord {
+            id: "local-ledger".to_string(),
+            name: "northwind/ledger".to_string(),
+            root_path: repo.to_string(),
+            remote: None,
+            review_ignore_globs: globs.iter().map(|glob| glob.to_string()).collect(),
+            ..Default::default()
+        }],
+        active_id: None,
+    };
+    let key = er_store::layout::app_key::<er_core::projects_pins::ProjectsFile>()
+        .unwrap_or_else(|e| panic!("{e}"));
+    er_store::layout::store()
+        .write_durable(&key, &file)
+        .unwrap_or_else(|e| panic!("{e}"));
+}
+
+fn refused_with_ignored(request: RunRequest, globs: &[&str]) -> anyhow::Result<(String, usize)> {
+    let mut seen = (String::new(), 0);
+    with_repo(|dir, repo| {
+        ignore_in_repo(repo, globs);
+        let agent = Agent::in_dir(dir);
+        let host = ServiceHost::new(gated_ports(Arc::default()), agent.write_config(50));
+        let (key, _) = loaded(&host, repo)?;
+        seen.0 = match host.run(key, request).recv_timeout(WAIT)? {
+            Ok(()) => String::new(),
+            Err(error) => error.message,
+        };
+        seen.1 = host.tasks().rows().len();
+        for row in host.tasks().rows() {
+            host.tasks().stop(&row.id);
+        }
+        crate::test_support::open_gate(&agent.first);
+        crate::test_support::open_gate(&agent.second);
+        Ok(())
+    })?;
+    Ok(seen)
+}
+
+#[test]
+fn an_expert_run_over_only_ignored_files_is_refused() -> anyhow::Result<()> {
+    let (refused, queued) = refused_with_ignored(
+        RunRequest::Expert {
+            scope: "current".into(),
+            expert_id: "security".into(),
+        },
+        &["src/**"],
+    )?;
+    assert_eq!(refused, "Nothing to review after ignored files are removed");
+    assert_eq!(queued, 0);
+    Ok(())
+}
+
+#[test]
+fn a_validation_keeps_the_ignored_files_out_of_the_bucket_diff() -> anyhow::Result<()> {
+    let hash = er_core::hash::compute_diff_hash(RAW);
+    let mut seen = None;
+    with_repo(|dir, repo| {
+        ignore_in_repo(repo, &["src/b.rs"]);
+        let agent = Agent::in_dir(dir);
+        let host = ServiceHost::new(gated_ports(Arc::default()), agent.write_config(50));
+        let (key, content) = loaded(&host, repo)?;
+        let bucket = std::path::Path::new(&content.context.er_dir);
+        er_store::sidecar_fixtures::write_sidecar_json::<er_core::review::ErReview>(
+            bucket,
+            serde_json::json!({
+                "version": 1, "diff_hash": hash, "created_at": "t0",
+                "files": { "src/a.rs": { "risk": "low", "findings": [] } }
+            }),
+        );
+        let ran = host
+            .run(
+                key,
+                RunRequest::Validate {
+                    scope: "current".into(),
+                },
+            )
+            .recv_timeout(WAIT)?;
+        seen = std::fs::read_to_string(bucket.join("diff-tmp")).ok();
+        for row in host.tasks().rows() {
+            host.tasks().stop(&row.id);
+        }
+        crate::test_support::open_gate(&agent.first);
+        crate::test_support::open_gate(&agent.second);
+        ran.map_err(|error| anyhow::anyhow!(error.message))
+    })?;
+    let diff = seen.ok_or_else(|| anyhow::anyhow!("no diff-tmp in the bucket"))?;
+    assert!(diff.contains("src/a.rs"), "{diff}");
+    assert!(!diff.contains("src/b.rs"), "{diff}");
+    Ok(())
+}
+
+#[test]
+fn a_scoped_run_on_an_ignored_file_is_refused() -> anyhow::Result<()> {
+    let mut refused = String::new();
+    with_repo(|dir, repo| {
+        ignore_in_repo(repo, &["src/b.rs"]);
+        let agent = Agent::in_dir(dir);
+        let host = ServiceHost::new(gated_ports(Arc::default()), agent.write_config(50));
+        let (_, content) = loaded(&host, repo)?;
+        let hooks = host.task_hooks();
+        let run = crate::runs::RunTab {
+            host: host.tasks(),
+            hooks: &hooks,
+            content: &content,
+        };
+        let ask = crate::runs::scoped::ScopedAsk::new(
+            "branch".to_string(),
+            vec!["src/b.rs".to_string()],
+            vec!["general".to_string()],
+            None,
+        )
+        .map_err(|error| anyhow::anyhow!(error.message))?;
+        if let Err(error) = crate::runs::scoped::scoped(&run, ask) {
+            refused = error.message;
+        }
+        for row in host.tasks().rows() {
+            host.tasks().stop(&row.id);
+        }
+        crate::test_support::open_gate(&agent.first);
+        crate::test_support::open_gate(&agent.second);
+        Ok(())
+    })?;
+    assert_eq!(refused, "No diff for selected files");
+    Ok(())
+}

@@ -11,7 +11,8 @@ use er_store::kinds::scoped_stamp::{advance_unmoved_overlays, scope_stamps};
 use er_store::scratch::bucket_dir;
 
 use super::{
-    admit, review_inputs, review_raw, review_scope, spawn_reviewer, target, RunTab, ScopedLaunch,
+    admit, review_inputs, review_scope, reviewable_raw, spawn_reviewer, target, RunTab,
+    ScopedLaunch,
 };
 use crate::tasks::refused;
 
@@ -57,15 +58,11 @@ pub fn scoped(run: &RunTab<'_>, ask: ScopedAsk) -> Result<(), ErError> {
     admit(&er_dir)?;
     bucket_dir(&er_dir, None)
         .map_err(|e| refused(format!("Failed to create branch managed directory: {e}")))?;
-    let raw = review_raw(&run.hooks.ports, content, &scope)?;
-    if raw.trim().is_empty() {
-        return Err(refused("Nothing to review"));
-    }
+    let full = reviewable_raw(&run.hooks.ports, content, &scope, "Nothing to review")?;
     let mut scope_paths = paths;
     scope_paths.sort();
     scope_paths.dedup();
-    let inputs = scoped_inputs(&er_dir, &raw, &scope_paths).map_err(refused)?;
-    let full = super::filtered(raw, content);
+    let inputs = scoped_inputs(&er_dir, &full, &scope_paths).map_err(refused)?;
     let config = (run.hooks.config)();
     let full_hash = review_inputs(&run.hooks.ports, content, &config, &er_dir, &full)?;
     let diff_hash = inputs.as_ref().map_or_else(
