@@ -1,4 +1,5 @@
 <script lang="ts">
+  // ADR 0080
   import type { ArenaStartConfig, LiveRunEntry, LiveRunState } from "$lib/stores/arena.svelte";
   import { arena, isArenaRunActive } from "$lib/stores/arena.svelte";
   import { agentCatalogEntry } from "$lib/arena/agents";

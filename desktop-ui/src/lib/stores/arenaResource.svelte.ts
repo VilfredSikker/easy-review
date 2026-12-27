@@ -21,6 +21,7 @@ export const arenaAdapter = new ArenaAdapter({
 });
 
 const liveRunsMark = $derived(arenaAdapter.runsMark());
+// ADR 0080
 const readRuns = latestOnly<ArenaRunSummary[]>();
 
 pageView.overlay((raw) => arenaAdapter.overlay(raw, runs));

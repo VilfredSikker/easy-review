@@ -1,4 +1,5 @@
 <script lang="ts">
+  // ADR 0174
   import { getDiffList } from "$lib/diffList/diffListState";
   import { tick } from "svelte";
   import { toggled } from "$lib/immutableSet";

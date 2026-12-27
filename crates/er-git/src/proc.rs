@@ -13,8 +13,10 @@ pub const GIT_PUSH_TIMEOUT: Duration = Duration::from_mins(10);
 
 pub const GIT_LOCAL_TIMEOUT: Duration = Duration::from_secs(20);
 
+// ADR 0093
 pub const GIT_LAZY_DIFF_TIMEOUT: Duration = Duration::from_mins(2);
 
+// ADR 0093
 const DESCENDANT_PIPE_GRACE: Duration = Duration::from_millis(500);
 
 pub fn run_with_timeout(cmd: &mut Command, timeout: Duration) -> std::io::Result<Output> {

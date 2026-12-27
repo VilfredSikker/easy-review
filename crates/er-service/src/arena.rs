@@ -45,6 +45,7 @@ fn raw_diff(
 }
 
 fn standalone_workflow(er_dir: &str, raw_diff: &str) -> Result<ArenaWorkflow, WorkspaceError> {
+    // ADR 0191
     static SEQUENCE: AtomicU64 = AtomicU64::new(1);
     arena::check_bucket_admission(er_dir).map_err(|error| failed("admit the run", error))?;
     let scope = Scope::dir(er_dir).map_err(|error| failed("open the bucket", error))?;

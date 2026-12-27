@@ -1,3 +1,4 @@
+// ADR 0175
 export interface VirtualWindow {
   start: number;
   end: number;

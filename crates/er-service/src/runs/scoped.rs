@@ -39,6 +39,7 @@ impl ScopedAsk {
     }
 }
 
+// ADR 0188
 pub fn scoped(run: &RunTab<'_>, ask: ScopedAsk) -> Result<(), ErError> {
     let ScopedAsk {
         scope,

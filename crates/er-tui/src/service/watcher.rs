@@ -89,6 +89,7 @@ impl Watch {
         self.stop();
         let (done, built) = mpsc::channel();
         let (at, tx) = (root.to_string(), self.tx.clone());
+        // ADR 0073
         std::thread::spawn(move || {
             let watcher = FileWatcher::new(at.as_ref(), WATCH_DEBOUNCE_MS, tx);
             let _ = done.send(watcher.map_err(|error| error.to_string()));

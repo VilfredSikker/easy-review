@@ -57,14 +57,16 @@ actor and one app registry, each started on first use.
   an engine feature that only another crate turns on.
 - A source scan walks `crates/er-tui/src` and keeps every module from naming
   the App, from calling `send_and_wait` or `recv_timeout`, from writing or
-  discovering settings itself, and from starting a thread. Three threads are
-  allowed, each a reader: the watched-file reader (`crates/er-tui/src/service/watched.rs`), which
+  discovering settings itself, and from starting a thread. Four threads are
+  allowed: the watched-file reader (`crates/er-tui/src/service/watched.rs`), which
   the scan holds to the service's watched-file reads
   (`crates/er-service/src/front_end/watched.rs`) and which reads the selected
   file's text with its snapshot diff, so a draw reads no file; the PR probe
   (`crates/er-tui/src/service/pr_probe.rs`), whose calls `github_tests` checks; and the
   background update check `main.rs` starts from `update.rs`, whose result the
-  loop reads without waiting. A test holds a load on a gated git port and
+  loop reads without waiting. The fourth builds the file watcher
+  (`crates/er-tui/src/service/watcher.rs`), because installing a recursive
+  watch walks the whole tree; see the amendment below. A test holds a load on a gated git port and
   bounds each key's frame.
 - The lint gate's `er::front_end_deps` keeps the front ends' manifests to
   er-service and er-protocol among workspace crates, so a new engine call has
@@ -90,8 +92,9 @@ actor and one app registry, each started on first use.
   - `os_launch::open_pr`: `gh pr view --web` through the GitHub port, on a
     thread er-service starts, so the key never waits on starting `gh`. The
     key notifies at once, and a failed start shows no error.
-  - `dir_browse::read_directory`: a bounded local listing for the open
-    picker.
+  - `dir_browse::read_directory`: a local listing for the open picker.
+    Only the rows it lists and their `.git` probes are capped; the
+    directory itself is still read in full on the key press.
   - `copy_text::review_json` and `questions_json`: copy the stored bytes and
     write nothing.
   - `init_cli_path`, `store_audit` and the start-up port reads
@@ -102,3 +105,10 @@ actor and one app registry, each started on first use.
 - The TUI and the desktop each run a settings actor over one `config.toml`,
   as the two processes did before; ADR 0005's rule against a reload that
   overwrites live config still holds.
+
+## The watcher thread, the cached Log panel and the watched-file worker (2026-12-27)
+
+
+- **The file watcher is built off the loop, and a refresh waits until it is armed.** A recursive watch walks the whole tree when it is installed, `node_modules` and `target` included, and the TUI installs one on every switch to a tab with another root. A thread builds the watcher and the tick collects it. A failure turns watching off and is shown as a watch error, from a tab switch as from the watch key. The refresh queued for a tab shown again waits until that tab's watcher is armed: sent earlier, a change made between the refresh and the watch would be missed. Each watcher reports on its own channel, so one abandoned while still walking cannot report a change for the tab shown after it, though its walk still runs to the end. The watch indicator shows while the watcher is still arming.
+- **The Log panel is cached, and read once more after it moves.** While a command runs the panel redraws every tick, and copying the whole bucket log for each frame is wasted work. The TUI keeps the log it last copied, stamped with the task rows and their written-line counts, and copies it again only when the stamp moves, then once more on the next frame although the stamp has not moved. The task host bumps the count and releases its tasks lock before it adds the line to the bucket log, so a frame drawn between the two sees the new count and the old log. The second read looks redundant and is not: without it the last line of a command that then goes quiet may never show. Adding the line under the tasks lock in the service would remove the need for it.
+- **Watched files are read on one worker, in order, with one scan in flight.** A scan of a large repository can take longer than the rescan interval, and a read sent before a delete could otherwise land after it. A scan's generation rises only when the tab or the settings move or the list is cleared, and a landed scan of an older generation is dropped, so a cleared list is not filled again. The periodic rescan and the rescan after a write keep the generation, and wait while a scan of it is still out, so a slow repository rescans as fast as it can answer and no faster. A path whose delete was sent is remembered while the listing still shows the file, so no first snapshot is saved for a file that is going away; a refused delete names no path, so all of them are forgotten. A worker that dies is said once on the status line and is not restarted.

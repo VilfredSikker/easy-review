@@ -1,3 +1,4 @@
+// ADR 0187
 import { plugin } from "bun";
 import { describe, expect, it, mock } from "bun:test";
 import { compileModule } from "svelte/compiler";

@@ -112,6 +112,7 @@ async function ensureLang(hl: WorkerHighlighter, lang: string): Promise<boolean>
   }
 }
 
+// ADR 0176
 function tokenizeLinesStateless(
   hl: WorkerHighlighter,
   lines: string[],

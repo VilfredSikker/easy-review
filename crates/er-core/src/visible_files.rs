@@ -28,6 +28,7 @@ impl FileListView<'_> {
     }
 }
 
+// ADR 0168
 pub fn visible_files<'f>(
     files: impl IntoIterator<Item = &'f DiffFile>,
     view: &FileListView<'_>,

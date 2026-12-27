@@ -17,6 +17,7 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  # ADR 0202
   changes:
     name: Changed areas
     runs-on: ubuntu-latest

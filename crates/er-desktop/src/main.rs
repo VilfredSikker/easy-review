@@ -201,6 +201,7 @@ fn install_app_menu(app: &tauri::AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+// ADR 0182
 fn window_state_save_flags() -> tauri_plugin_window_state::StateFlags {
     use tauri_plugin_window_state::StateFlags;
     StateFlags::SIZE
@@ -223,6 +224,7 @@ fn window_state(window: &tauri::Window, focused: bool) -> er_desktop::cadence::W
     )
 }
 
+// ADR 0127
 fn probe_recently_done(
     last_probe: Option<&std::time::Instant>,
     now: std::time::Instant,
@@ -379,6 +381,7 @@ fn main() {
         if !projects_file.projects.is_empty() {
             use std::collections::HashSet;
             const KEEP_RECENT: usize = 10;
+            // ADR 0070
             let mut pr_open_keep: HashSet<(String, u64)> = HashSet::new();
             let mut gh_status_keep: HashSet<(String, String, u64)> = HashSet::new();
             for proj in &projects_file.projects {
@@ -686,6 +689,7 @@ fn main() {
     tabs::spawn_warmer(Arc::clone(&service), std::time::Duration::from_secs(2));
 
     let window_geom_last_save = Arc::new(Mutex::new(std::time::Instant::now()));
+    // ADR 0182
     let window_ready = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let window_ready_event = Arc::clone(&window_ready);
     #[expect(
@@ -832,6 +836,7 @@ fn main() {
                 .title_bar_style(tauri::TitleBarStyle::Overlay)
                 .hidden_title(true);
             let window = window_builder
+                // ADR 0182
                 .disable_drag_drop_handler()
                 .visible(false)
                 .transparent(true)
@@ -933,6 +938,7 @@ fn main() {
     });
 }
 
+// ADR 0181
 fn startup_root_from_projects(file: &projects::ProjectsFile) -> Option<String> {
     let on_disk = |p: &&projects::ProjectRecord| {
         !p.root_path.is_empty() && std::path::Path::new(&p.root_path).is_dir()

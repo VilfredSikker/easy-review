@@ -186,6 +186,7 @@ fn with_session(
     act(session).map_err(failed)
 }
 
+// ADR 0181
 fn detect_dev_url_from_package_json(text: &str) -> Option<String> {
     let json: serde_json::Value = serde_json::from_str(text).ok()?;
     let scripts = json.get("scripts").and_then(|v| v.as_object());

@@ -68,6 +68,7 @@
           {#if sizes[pane.label]}<span class="image-size">{sizes[pane.label]}</span>{/if}
         </figcaption>
         <button type="button" class="image-box" title="View full screen" onclick={() => { zoomed = i; }}>
+          <!-- ADR 0171 -->
           <img src={pane.src} alt="{pane.label}: {file.path}" onload={(e) => measure(pane.label, e)} />
         </button>
       </figure>

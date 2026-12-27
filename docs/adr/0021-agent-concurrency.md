@@ -26,3 +26,16 @@ The pool is private to `er-agent` (P33b). `JobRunner` takes the slot for each at
 - **`test_support.rs` gets no exemption of its own.** er-agent's `test_support.rs` spawns because it lives in the rule's own crate, so no path exemption exists for it. A `test_support.rs` in any other crate is held to the rule like any module (`a_test_support_file_outside_the_home_crate_is_not_exempt`).
 - **The spawn visitor skips a matching callee but walks every other one.** Walking a matched `Command::new` path again would report the call twice. Skipping all callees would miss a spawn inside an immediately invoked closure, whose body sits in the callee position.
 - **The `Command` alias collector reruns until the alias set stops growing.** Type aliases can point at each other in any order, so one pass can miss a chain.
+
+## An agent job is submitted to a sink, and every sink draws from the one slot pool (2026-12-27)
+
+Added with the quality pass (2026-12-27).
+
+A caller that launches an agent builds a job and submits it to a `JobSink` (`crates/er-agent/src/jobs.rs`) rather than driving `JobRunner` itself, so the host decides where the job runs. The slot rule above has to hold whichever host that is.
+
+- **Every sink ends in `run_job`,** which builds the runner from the submission's limits. Each job therefore takes its slot from the one pool whatever host runs it. A sink that ran a job any other way would let it escape the cap.
+- **The local sink runs the job on the submitting thread.** Arena callers and the task host already submit from their own worker threads, so the job keeps that thread, its thread-scoped test overrides and its timing.
+- **The workspace service's sink hands the job to the actor,** which runs it on an unnamed effect thread and publishes its progress. Its submit must not be called from the actor thread: the ticket waits on an answer only the actor can send, so the call panics instead of hanging (ADR 0192).
+- **A submission carries its limits as plain data** (slot cap, agent ceiling, retry policy), so it can cross a channel and the receiving side builds the same runner the submitter would have.
+- **A sink assigns the job id before the job runs,** so `submit` answers without a round trip. The id names the job's progress, cancel and finish for its whole life.
+- **A ticket whose sink dropped the job reads as a spawn failure,** so a caller waiting on it is never stranded.

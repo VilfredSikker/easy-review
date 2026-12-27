@@ -228,6 +228,7 @@ fn validate_parent_thread<'a>(
     Ok(parent)
 }
 
+// ADR 0193
 fn open_threads(items: Vec<PrivateAnnotation>, include_resolved: bool) -> Vec<PrivateAnnotation> {
     if include_resolved {
         return items;
@@ -608,6 +609,7 @@ fn mark_resolved(
     Ok(Some(already_resolved))
 }
 
+// ADR 0193
 pub(crate) fn resolve_thread_row(
     er_dir: &str,
     kind: ThreadKind,

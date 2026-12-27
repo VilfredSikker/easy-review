@@ -217,6 +217,7 @@ impl WorkspaceState {
         changed
     }
 
+    // ADR 0195
     pub(crate) fn apply_patch(
         &mut self,
         mut patch: ContentPatch,

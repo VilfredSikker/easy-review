@@ -75,6 +75,7 @@ impl WatchedRepo {
             .map(|rel| rel.to_string_lossy().into_owned())
     }
 
+    // ADR 0198
     fn without_gitignored(&self, git: &dyn er_git::Git, paths: Vec<String>) -> Vec<String> {
         let relative: Vec<Option<String>> = paths.iter().map(|path| self.relative(path)).collect();
         let checked: Vec<String> = relative.iter().flatten().cloned().collect();

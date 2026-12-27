@@ -32,6 +32,7 @@ pub struct ErNotes {
     pub notes: Vec<PrivateAnnotation>,
 }
 
+// ADR 0113
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct PrivateAnnotation {
     pub id: String,

@@ -29,6 +29,7 @@ impl Eq for FileKindRepoConfig {}
 const KIND_CACHE_CAP: usize = 50_000;
 
 impl FileKindRepoConfig {
+    // ADR 0167
     pub fn new(rules: BTreeMap<String, String>) -> Self {
         Self {
             rules,

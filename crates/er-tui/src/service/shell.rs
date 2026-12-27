@@ -453,6 +453,7 @@ impl Shell {
         self.holding = Some(Hold::Unseen);
     }
 
+    // ADR 0188
     fn show(&mut self, message: String) {
         self.holding = None;
         self.view.notification = Some(message);
@@ -870,6 +871,7 @@ impl Shell {
         self.should_quit = true;
     }
 
+    // ADR 0188
     fn drain_replies(&mut self) {
         let mut landed = Vec::new();
         self.pending

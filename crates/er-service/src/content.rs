@@ -787,6 +787,7 @@ pub(crate) enum ContentPatch {
     Several(Vec<ContentPatch>),
 }
 
+// ADR 0195
 impl ContentPatch {
     pub(crate) fn loaded(key: TabKey, since: Option<u64>, loaded: Box<LoadedTab>) -> Self {
         let saved = loaded.marks_seq.map(|seq| Self::Reviewed {

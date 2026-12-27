@@ -25,6 +25,7 @@ struct Fixture {
     run_id: String,
 }
 
+// ADR 0038
 #[cfg(test)]
 fn git(root: &Path, args: &[&str]) {
     let output = Command::new("git")

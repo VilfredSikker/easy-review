@@ -1,3 +1,4 @@
+// ADR 0184
 import type { ResourceKey } from "$lib/protocol/generated/ResourceKey";
 import type { TabKey } from "$lib/protocol/generated/TabKey";
 import type { BrowserNav } from "$lib/protocol/generated/BrowserNav";

@@ -14,6 +14,7 @@ use crate::ai_extras::OtherBucketFacts;
 use crate::content::TabContent;
 use crate::people_facts::PeopleFacts;
 
+// ADR 0194
 pub fn annotations_version(content: &TabContent) -> u64 {
     content
         .ai
@@ -391,6 +392,7 @@ fn promote_body(content: &TabContent, path: &str, f: &Finding) -> Option<String>
     Some(promoted.body().to_string())
 }
 
+// ADR 0194
 fn file_risks(review: &er_core::review::ErReview) -> Vec<wire::FileRisk> {
     let rank = |risk: RiskLevel| match risk {
         RiskLevel::High => 0,
@@ -412,6 +414,7 @@ fn file_risks(review: &er_core::review::ErReview) -> Vec<wire::FileRisk> {
         .collect()
 }
 
+// ADR 0194
 fn threads(content: &TabContent) -> Vec<wire::Thread> {
     let ai = &content.ai.state;
     let questions = ai.questions.iter().flat_map(|q| &q.questions);
@@ -664,6 +667,7 @@ fn rank(risk: &str) -> u8 {
     }
 }
 
+// ADR 0194
 fn triage_review_update(
     review_fresh: bool,
     created_at: &str,
@@ -744,6 +748,7 @@ fn triage_review_update(
     })
 }
 
+// ADR 0194
 pub fn tour_resource(content: &TabContent) -> wire::Tour {
     let ai = &content.ai.state;
     let scope = if content.tab.identity().tour_context_is_pr() {
@@ -852,6 +857,7 @@ pub fn tour_resource(content: &TabContent) -> wire::Tour {
     }
 }
 
+// ADR 0194
 fn other_bucket(
     other: &OtherBucketFacts,
     shown_tour: Option<&ErTour>,

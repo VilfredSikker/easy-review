@@ -9,6 +9,7 @@ export type HighlightMode = "identifier" | "query";
 
 export class ReferenceHighlight {
   identifier = $state<string | null>(null);
+  // ADR 0173
   mode = $state<HighlightMode>("identifier");
   popoverOpen = $state(false);
   popoverAnchor = $state<{ x: number; y: number } | null>(null);

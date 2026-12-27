@@ -10,6 +10,7 @@ thread_local! {
 
 type Rule = fn(&[char], usize) -> usize;
 
+// ADR 0189
 const RULES: [Rule; 4] = [temp_dir, arena_id, clock, elapsed];
 
 fn temp_dir(chars: &[char], at: usize) -> usize {

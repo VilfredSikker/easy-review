@@ -60,6 +60,7 @@ pub fn filtered_review_diff(raw: &str, ignore_globs: &[String]) -> String {
     er_core::diff::filter_raw_diff_exclude_globs(raw, ignore_globs)
 }
 
+// ADR 0166
 pub fn review_flow_inputs(
     tab: &dyn ReviewedTab,
     scope: &str,

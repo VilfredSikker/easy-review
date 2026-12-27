@@ -313,6 +313,7 @@ pub(crate) fn delete_finding_response(
     .map_err(|error| failed("Failed to delete the response", error))
 }
 
+// ADR 0193
 pub(crate) fn toggle_checklist_item(ctx: &TabContext, item_id: &str) -> Result<(), WorkspaceError> {
     let store = er_store::layout::store();
     let scope =
@@ -325,6 +326,7 @@ pub(crate) fn toggle_checklist_item(ctx: &TabContext, item_id: &str) -> Result<(
     }
 }
 
+// ADR 0193
 pub(crate) fn delete_review_artifact(
     ctx: &TabContext,
     artifact: ReviewArtifact,
@@ -339,6 +341,7 @@ pub(crate) fn delete_review_artifact(
     deleted.map_err(|error| failed("Failed to delete the review", error))
 }
 
+// ADR 0193
 pub(crate) fn clear_drafts(
     ctx: &TabContext,
     clear: fn(&str) -> Result<(), er_store::StoreError>,
@@ -352,6 +355,7 @@ fn admitted(ctx: &TabContext) -> Result<er_store::LeaseGuard, WorkspaceError> {
         .map_err(|error| WorkspaceError::Failed(format!("{error:#}")))
 }
 
+// ADR 0193
 pub(crate) fn delete_diagram(ctx: &TabContext, id: &str) -> Result<(), WorkspaceError> {
     if !er_core::diagram::is_safe_diagram_id(id) {
         return Err(WorkspaceError::Failed(format!("Invalid diagram id: {id}")));

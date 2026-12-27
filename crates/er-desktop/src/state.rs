@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use crate::line_commits_cache::LineCommitsCache;
 use crate::watcher::{WatchStatusRecord, WatchStatusState};
 
+// ADR 0072
 #[derive(Clone)]
 pub struct DesktopState {
     pub ports: er_service::front_end::Ports,

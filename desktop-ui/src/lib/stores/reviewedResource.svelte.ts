@@ -1,3 +1,4 @@
+// ADR 0186
 import { diffResource } from "./diffResource.svelte";
 import type { TabKey } from "$lib/protocol/generated/TabKey";
 import { app } from "./app.svelte";

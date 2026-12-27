@@ -238,6 +238,7 @@ fn wire_spans(spans: Vec<BlameSpan>) -> Vec<er_protocol::BlameSpan> {
         .collect()
 }
 
+// ADR 0179
 #[tauri::command]
 pub async fn line_commits(
     tab: er_protocol::TabKey,

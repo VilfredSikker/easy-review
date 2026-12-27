@@ -70,6 +70,20 @@ The er Map extractor and page scripts in `tools/er-arch-map` carried their reaso
 - A pattern library entry's diagram is data (`dg`) so the library and the builder draw from one spec: `rows` are layer names top to bottom, `n` is `[id, label, row, x (0..1), kind]`. Roles are `[key, label, many]` and rules are `no`, `only`, `has`, `noup` or `acyclic`, which is what makes a pattern checkable once placed on real parts.
 - `patterns.js` depends on `pattern-lib.js` and on the globals `er-map.html` defines, so the page loads them in that order.
 
+## Page: patterns and import (2026-12-27)
+
+_Added 2026-12-27, from the rules the page's inline script carried as comments._
+
+- Commands down, events up. When a part sends commands to another and gets events back, and an ADR names those events, the events flow up on purpose and close no loop. A pair with nothing on record is still taken as intentional by its shape: it is listed under its own label and left out of the loop counts.
+- A connection made only of requests closes no tangle, for the reason above that a request cannot point up: a page fetching its own API imports no code.
+- A path exception inside a pair that otherwise bends is on record, so the pair does not count as going around the service layer.
+- Ports are doors to systems the product uses. A bucket of unrelated programs (the folded "other processes", or programs named only at run time) is not one system with doors, and tool parts such as build steps and lint gates are not doors. An SDK call to a named service is that service's door, counted under ports, not as raw network access.
+- The merge advice does not merge what the model keeps apart. Parts the model declares apart are split on purpose; a catch-all bucket such as "(other)" or "(files)" is not a component; inside a tangle of three or more parts, merging two leaves the loop; and requests between two parts tie no code together, so they do not count toward merging.
+- Unused code is listed apart when a framework may load it. A dead file beside live ones is reported as unused. A folder where nothing is used is more often loaded by a convention the extractor does not know (routes, plugins, migrations, commands), so its files are listed to check, not to delete.
+- A count of files is the real one. The import keeps a few sample files per pair of parts, but counts every file.
+- An old saved import key holds its name unescaped, so an `@` or a `%XX` in it reads more than one way. The page takes every name the key could hold, the decoded one and each split at an `@`, rather than guessing one.
+- An `architecture.json` dropped on the page is recognised and refused as an import. It is the extractor's input, often with `//` comments, and people drop it by mistake.
+
 ## Page tests
 
 - `data.js` holds the built-in snapshots and is not committed, so the page tests serve an empty one.

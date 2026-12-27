@@ -12,6 +12,7 @@ fn matches(pr: &PrRef, owner: &str, repo: &str, number: u64) -> bool {
         && pr.repo.eq_ignore_ascii_case(repo)
 }
 
+// ADR 0040
 pub fn still_shown(pr: &PrRef, owner: &str, repo: &str, number: u64) -> Result<(), String> {
     if matches(pr, owner, repo, number) {
         return Ok(());
@@ -34,6 +35,7 @@ pub(crate) fn run(
         .map_err(WorkspaceError::Failed)
 }
 
+// ADR 0192
 fn perform(
     github: &dyn GitHub,
     action: &PrActionRequest,
@@ -50,6 +52,7 @@ fn perform(
     perform_with(github, action, owner, repo, number, cached, &run)
 }
 
+// ADR 0040
 fn perform_with(
     github: &dyn GitHub,
     action: &PrActionRequest,

@@ -176,8 +176,10 @@ pub fn parse_pr_refs_json(json: &str) -> Result<Vec<ChainPr>> {
     serde_json::from_str(json).map_err(|e| anyhow!("invalid PR list JSON: {e}"))
 }
 
+// ADR 0180
 const TRUNK_BRANCHES: [&str; 4] = ["main", "master", "develop", "dev"];
 
+// ADR 0180
 pub fn stack_from_pr_chain(prs: &[ChainPr], head: &str) -> Option<Stack> {
     let by_head = |branch: &str| {
         prs.iter()

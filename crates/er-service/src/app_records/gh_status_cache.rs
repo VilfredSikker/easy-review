@@ -16,6 +16,7 @@ pub fn begin_fetch() -> u64 {
     NEXT_FETCH_TICKET.fetch_add(1, Ordering::Relaxed)
 }
 
+// ADR 0070
 pub fn store_fetched(
     cache: &Mutex<GithubStatusCache>,
     key: (String, String, u64),
@@ -65,6 +66,7 @@ fn build_persisted_entries(cache: &GithubStatusCache) -> Vec<PersistedGhStatusEn
         .collect()
 }
 
+// ADR 0070
 pub fn load_persisted_gh_status_cache() -> Result<Option<GithubStatusCache>> {
     let key = er_store::layout::app_key::<PersistedGhStatusFile>()?;
     let parsed = match er_store::layout::store().read(&key)? {

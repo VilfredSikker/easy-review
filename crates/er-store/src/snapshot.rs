@@ -2,6 +2,7 @@ use std::io;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+// ADR 0097
 pub fn save_snapshot(repo_root: &str, rel_path: &str, snapshots_dir: &str) -> io::Result<()> {
     let src = regular_file_within(repo_root, rel_path)?;
     let dst = join_within(snapshots_dir, rel_path)?;

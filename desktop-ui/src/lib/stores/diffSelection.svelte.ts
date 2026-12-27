@@ -6,6 +6,7 @@ export type SelectionSide = "old" | "new" | null;
 
 export { DRAG_SLOP_PX };
 
+// ADR 0184
 export class DiffSelection {
   start = $state<number | null>(null);
   end = $state<number | null>(null);

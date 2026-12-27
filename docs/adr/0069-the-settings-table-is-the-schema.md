@@ -80,3 +80,15 @@ palette's `set_ai_selection` and `set_ai_effort` save through
 the actor too. A write is published before its save lands, so a reader can
 see an edit the file then refuses; the actor rolls it back when the refusal
 arrives, and the view matches the disk again.
+
+## The settings actor loads before its loop, saves the latest config, and rolls a refused save back (2026-12-27)
+
+Added with the quality pass (2026-12-27).
+
+The decision above has one settings actor own the global config, publish a write before its save lands, and undo a write the file refuses. Its loop must not block on the disk, yet the view it publishes is what both front ends show as the saved settings. These rules keep the two in step.
+
+- **The config is loaded on the caller's thread before the actor starts.** No command can then reach a default config and save it over the person's file.
+- **A save writes whatever config is latest, under one save lock.** Saves run on effect threads and can finish out of order. Each one writes the newest staged config if it is newer than what is on disk, so the last save to finish never puts an older config back.
+- **A refused save rolls the config back to what was last written, and so does every write staged after it.** A later save whose change was part of a refused range reports that it was undone, rather than success. The rollback moves the view's revision, so a page that already fetched the refused value fetches again (ADR 0072, "A refused settings save publishes past the refused value"). Models discovered since the last save drop with the rollback until the next refresh.
+- **Opening Settings reloads when the file on disk does not load, not only when the first load failed.** Saves refuse while the file is broken. Tracking only the load error would miss a file a save found broken, and every later save would be refused with no reload offered.
+- **Model discovery keeps the prior cache while it refreshes,** and a provider whose listing fails keeps its last cache, so a failed refresh never empties a model picker.

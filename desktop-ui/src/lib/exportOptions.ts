@@ -127,6 +127,7 @@ export function pickedItemIds(prefs: ExportPrefs, items: ExportItems, excluded: 
 
 const ITEM_HEADING = /^### .* — (Question|Note|Comment|AI finding) \(/;
 
+// ADR 0179
 export function countExportedItems(md: string): number {
   let n = browserCommentCount(md);
   const browser = sectionStart(md);

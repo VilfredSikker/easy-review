@@ -52,6 +52,7 @@ fn visible_fraction(window: RectI32, monitors: &[Monitor]) -> f64 {
     visible_fraction_rects(window, &rects)
 }
 
+// ADR 0182
 fn clamp_to_monitor(window: RectI32, monitor: RectI32) -> RectI32 {
     let max_x = (monitor.x + monitor.w - window.w).max(monitor.x);
     let max_y = (monitor.y + monitor.h - window.h).max(monitor.y);

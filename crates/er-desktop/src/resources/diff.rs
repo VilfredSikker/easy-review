@@ -116,6 +116,7 @@ pub(super) fn settings_revision(desktop: &DesktopState) -> u64 {
     config(desktop).map_or(0, |view| view.revision + 1)
 }
 
+// ADR 0072
 fn content_version(desktop: &DesktopState, content: &TabContent, filter: &TabFilter) -> u64 {
     diff_version(content) + settings_revision(desktop) + filter.tick
 }

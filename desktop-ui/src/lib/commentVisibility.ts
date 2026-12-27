@@ -1,3 +1,4 @@
+// ADR 0177
 import type { ThreadView } from "./pageTypes";
 
 export interface CommentVisibility {

@@ -33,6 +33,7 @@ impl Rerun {
         }
     }
 
+    // ADR 0188
     pub fn refused_before_clear(self, content: &TabContent) -> Option<String> {
         let empty = self == Self::Review && content.diff.files.is_empty();
         empty.then(|| self.refused("Nothing to review"))

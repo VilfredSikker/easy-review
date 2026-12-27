@@ -15,6 +15,7 @@
   let pendingDeleteId = $state<string | null>(null);
   let pendingDeleteTimer: ReturnType<typeof setTimeout> | null = null;
 
+  // ADR 0172
   function requestDelete(runId: string) {
     if (pendingDeleteId !== runId) {
       pendingDeleteId = runId;

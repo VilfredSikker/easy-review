@@ -23,6 +23,7 @@ pub type ProgressSink = Arc<dyn Fn(&str) + Send + Sync>;
 
 const PROGRESS_CAPACITY: usize = 32;
 
+// ADR 0165
 pub struct CardAiInvocation {
     pub command: String,
     pub args: Vec<String>,
@@ -80,6 +81,7 @@ pub fn plan_card_ai_invocation(
         ),
     };
 
+    // ADR 0165
     let uses_stream_json = agent_command_uses_stream_json(&command)
         && output_protocol == crate::agent_runtime::OutputProtocol::ClaudeStreamJson;
 

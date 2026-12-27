@@ -1,3 +1,4 @@
+// ADR 0186
 import "./diffResource.svelte";
 import { app } from "./app.svelte";
 import { pageView } from "./pageView.svelte";

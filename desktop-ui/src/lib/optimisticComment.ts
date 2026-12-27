@@ -171,6 +171,7 @@ const KIND_ORDER: Record<ThreadView["kind"], number> = {
   comment: 2,
 };
 
+// ADR 0175
 export function insertThreadInKindOrder(
   threads: ThreadView[],
   thread: ThreadView,

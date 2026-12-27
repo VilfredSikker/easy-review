@@ -41,6 +41,7 @@ function lowerFirst(s: string): string {
   return s ? s[0].toLowerCase() + s.slice(1) : s;
 }
 
+// ADR 0177
 export function prStatus(github: GithubStatusRecord): PrStatus {
   const model = mergeBoxModel(github);
   if (model.phase === "merged") return { label: "Merged", tone: "merged" };

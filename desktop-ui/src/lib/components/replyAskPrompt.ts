@@ -1,5 +1,6 @@
 const LINE_BREAK = /\r\n|[\n\r\u2028\u2029]/;
 
+// ADR 0164
 export function askAboutReplyPrompt(body: string): string {
   const reply = body.trim();
   if (!reply) return "Elaborate on this and answer any question directly.";

@@ -7,6 +7,7 @@ type SettingsReceiver = Receiver<Result<SettingsReply, WorkspaceError>>;
 
 const PAIR_WINDOW: Duration = Duration::from_secs(1);
 
+// ADR 0188
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Side {
     Event,

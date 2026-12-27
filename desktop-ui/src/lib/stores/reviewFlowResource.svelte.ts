@@ -1,3 +1,4 @@
+// ADR 0186
 import "./diffResource.svelte";
 import { resourceClient } from "$lib/protocol/client";
 import { JOBS } from "./annotationsAdapter";

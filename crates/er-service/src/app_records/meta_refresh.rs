@@ -150,6 +150,7 @@ const WORKTREES_META_CACHE_CAP: usize = 8;
 
 const WORKTREES_META_TTL: std::time::Duration = std::time::Duration::from_secs(300);
 
+// ADR 0199
 fn worktrees_meta_cached(
     key: WorktreesMetaKey,
     compute: impl FnOnce() -> WorktreeMetaMap,
@@ -222,6 +223,7 @@ fn compute_worktrees_meta(
         .collect()
 }
 
+// ADR 0199
 pub fn build_worktrees(
     github: &dyn er_github::GitHub,
     git: &dyn er_git::Git,
@@ -275,6 +277,7 @@ fn merged_into_base(
 
 const MAX_WORKTREES_FOR_MERGED_CHECK: usize = 10;
 
+// ADR 0199
 fn merged_branches(
     git: &dyn er_git::Git,
     repo_root: &str,

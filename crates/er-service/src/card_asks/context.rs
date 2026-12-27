@@ -375,6 +375,7 @@ impl AskContext {
         })
     }
 
+    // ADR 0164
     pub fn user_prompt(&self, ask: &str) -> String {
         let fence = DataFence::new("THREAD", &self.thread_data());
         format!(
@@ -385,6 +386,7 @@ impl AskContext {
         )
     }
 
+    // ADR 0164
     fn thread_data(&self) -> String {
         let mut out = String::new();
         if let Some(title) = self.finding_title.as_deref() {

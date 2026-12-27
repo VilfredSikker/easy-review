@@ -105,6 +105,7 @@ impl FilterRule {
 pub fn parse_filter_expr(expr: &str) -> Vec<FilterRule> {
     const LIST_PREFIXES: [&str; 3] = ["risk:", "importance:", "kind:"];
 
+    // ADR 0168
     struct OpenList {
         prefix: &'static str,
         include: bool,
@@ -362,6 +363,7 @@ fn matches_rule_with_context(
     }
 }
 
+// ADR 0168
 fn matches_rule(rule: &FilterRule, file: &DiffFile) -> bool {
     match rule {
         FilterRule::Glob { pattern, .. } => pattern.matches_with(&file.path, MATCH_OPTIONS),

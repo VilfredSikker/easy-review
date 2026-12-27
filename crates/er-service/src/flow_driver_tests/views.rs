@@ -74,6 +74,7 @@ fn tab(repo_root: &str, er_dir: &str) -> Tab {
     }
 }
 
+// ADR 0038
 #[cfg(test)]
 fn git(root: &Path, args: &[&str]) {
     let output = std::process::Command::new("git")

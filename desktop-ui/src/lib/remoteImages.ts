@@ -1,3 +1,4 @@
+// ADR 0170
 const GITHUB_IMAGE_HOSTS = new Set([
   "github.com",
   "avatars.githubusercontent.com",

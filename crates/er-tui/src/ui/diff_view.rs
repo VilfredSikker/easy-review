@@ -130,6 +130,7 @@ const fn comment_layer_visible(tab: &TabView, comment: &CommentRef<'_>) -> bool 
     visible && !(tab.layers.hide_resolved && comment.is_resolved())
 }
 
+// ADR 0190
 fn comments_for_hunk_resolved<'a>(
     ai: &'a AiState,
     path: &str,
@@ -215,6 +216,7 @@ fn line_findings_for_mode<'a>(
     }
 }
 
+// ADR 0190
 fn hunk_findings_for_mode<'a>(
     ai: &'a er_service::front_end::ai::AiState,
     mode: DiffMode,
@@ -261,6 +263,7 @@ fn cell_wrap_height(
     }
 }
 
+// ADR 0190
 fn pad_lines_to_fill(lines: &mut Vec<Line<'_>>, scroll_y: u16, visible_height: u16) {
     let needed = scroll_y as usize + visible_height as usize;
     while lines.len() < needed {

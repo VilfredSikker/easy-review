@@ -5,6 +5,7 @@ import type { PrInfo, ProjectView, TabSummary } from "$lib/pageTypes";
 import { JOBS } from "./annotationsAdapter";
 import type { ResourceStore } from "./resourceStore";
 
+// ADR 0181
 export function prsKey(remote: string): ResourceKey {
   return { kind: "prs", remote };
 }
@@ -85,6 +86,7 @@ export function projectPrFields(
   };
 }
 
+// ADR 0181
 export function detectPrNumber(
   tab: Pick<TabSummary, "kind" | "pr_number"> | undefined,
   branch: string | null | undefined,

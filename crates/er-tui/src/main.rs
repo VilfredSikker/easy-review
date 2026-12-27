@@ -85,6 +85,7 @@ enum Commands {
     Review(review_cli::ReviewArgs),
 }
 
+// ADR 0188
 fn install_panic_hook() {
     let default_hook = std::panic::take_hook();
     let ui = std::thread::current().id();

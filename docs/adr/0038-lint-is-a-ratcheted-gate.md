@@ -36,6 +36,20 @@ Two tiers, on both sides:
 - **The clippy parser counts a site once.** Lib and lib-test targets lint the same file, so the same site arrives twice and would be counted twice against the budget. Build-progress lines and the codeless per-crate summaries are skipped.
 - **`clippy-warning-budget.json` uses the same `{ file: { lint: { count } } }` shape as `eslint-warning-budget.json`,** so both halves of the repo read the same way.
 
+## The Rust side's exceptions and the lint-gate lists (2026-12-27)
+
+The reason for each clippy exception in `[workspace.lints.clippy]`, and for the restriction lints that were tried and left off, used to sit in comments beside each line of the root `Cargo.toml`. They are recorded here, as the ESLint side's are above.
+
+- **Pedantic is denied as a group,** so a pedantic lint with no hits today guards new code for free.
+- **An allowed pedantic lint is an idiom here, or churn with no benefit to a reader.** The ones whose reason is not obvious: `needless_pass_by_value` (Tauri commands must take owned arguments), `must_use_candidate` (it would tag most getters), `missing_errors_doc` (internal crates whose errors are anyhow strings), `doc_markdown` (prose names such as GitHub and macOS), `too_many_lines` (a length cap splits one coherent idea in two, as above), `match_same_arms` (arms kept apart on purpose, one per case), `needless_raw_string_hashes` (prompt templates keep `r#"…"#` uniform), `struct_excessive_bools` (config structs mirror flags) and `unnecessary_wraps` (signatures match their sibling handlers).
+- **Two nursery lints are allowed in advance,** in case nursery is ever turned on: `option_if_let_else` (the branches are usually several statements, and `if let … else` reads better than `map_or_else`) and `significant_drop_tightening` (a guard is held across state work inside a command on purpose).
+- **Restriction lints probed and left off:** `indexing_slicing` (it fires on nearly every index, too many sites to budget or review), `let_underscore_must_use` (`let _ = tx.send(..)` is the idiom for a receiver that may be gone), `str_to_string` (churn), `panic` (its hits are test helpers), `print_stderr` (the front ends and the dev log write to stderr on purpose) and `cognitive_complexity` (nothing calibrates a threshold, so it would land as an unread warning).
+- **`string_slice` is in the warn tier** because byte-index slicing panics off a UTF-8 boundary, and **`allow_attributes`** because an `#[expect]` fails once it is no longer needed and an `#[allow]` never does.
+- **The lint-gate lists in `[workspace.metadata.lint-gate]` differ in how they may change.** The `disk-access` list (ADR 0115) and the `comment-boundary` list (files that build a GitHub comment intent outside `er_core::promote`) are shrink-only: review keeps them from growing, and an entry with no findings fails as stale. `agent-spawn-os-launch` names at most one OS-handoff file per crate, at exactly `crates/<crate>/src/os_launch.rs`; it is permanent and not checked for staleness. `spawn.git` and `spawn.gh` name the one crate that may spawn `git` or `gh`, and every other spawn of them is an error, with no allow list.
+- **Test files are exempt from `disk-access`, but the spawn rules read each file alone.** `disk-access` skips a `#[cfg(test)]` item and every file reached only through a `#[cfg(test)] mod`. The spawn rules see only the attributes inside the file, so a helper in a test-only file that spawns a process carries its own `#[cfg(test)]`, though its module is already test-only. The attribute looks redundant to a reader and to the compiler; removing it fails the gate.
+
+A new allow needs a reason a reviewer accepts, and the reasons above are the precedent.
+
 ## Consequences
 
 - **Stale enforcement is local-only for Rust.** The budget is counted on macOS, and platform-gated code reads differently on CI's Linux runner. CI therefore passes `--no-stale`. A change that fixes a budgeted site without pruning passes CI, and fails the next local `just clippy`. Linux-only code with a violation fails CI outright, because no macOS run can accept it into the budget.

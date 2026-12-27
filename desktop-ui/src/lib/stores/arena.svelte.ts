@@ -1,3 +1,4 @@
+// ADR 0080
 import type { Navigator } from "$lib/nav/navigator";
 import { showPage } from "$lib/nav/entryPoints";
 import { arenaError, arenaLog, arenaWarn } from "$lib/arena/log";
@@ -547,6 +548,7 @@ class ArenaStore {
     }
   }
 
+  // ADR 0172
   async deleteRun(runId: string) {
     const sum = this.summaries.find((s) => s.id === runId);
     if (sum && isArenaRunActive(sum.status)) {

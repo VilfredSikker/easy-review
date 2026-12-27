@@ -91,6 +91,7 @@ function backgroundFor(theme: AppTheme, kind: DiffBgKind, changed: boolean): str
 
 const cache = new Map<string, string>();
 
+// ADR 0176
 export function correctSyntaxColor(
   color: string | undefined,
   theme: AppTheme,

@@ -1,3 +1,4 @@
+// ADR 0040
 import type { GithubStatusRecord } from "$lib/pageTypes";
 import { countChecks } from "$lib/checkCounts";
 

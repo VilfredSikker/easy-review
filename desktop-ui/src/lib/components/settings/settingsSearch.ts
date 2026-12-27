@@ -1,3 +1,4 @@
+// ADR 0185
 import type { AiProviderInfo, ConfigHubField, ProjectView, SettingsTab } from "$lib/pageTypes";
 import { groupInboxFields } from "./inboxGroups";
 import { tierLabel, type RiskFileRow, type RiskRuleRow } from "./riskRules";

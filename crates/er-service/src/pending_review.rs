@@ -3,6 +3,7 @@ use crate::error::WorkspaceError;
 use crate::github_sync::{pr_target, pr_target_with, Fetched};
 use crate::protocol::{PrRef, ReviewEvent, ReviewLineTarget, TabContext};
 
+// ADR 0053
 pub const OWN_PR_APPROVAL_REFUSED: &str = "GitHub does not allow approving your own pull request.";
 
 pub const NO_REVIEWED_HEAD: &str =

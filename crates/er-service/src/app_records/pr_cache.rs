@@ -75,6 +75,7 @@ pub fn save_persisted_pr_cache(cache: &PrCacheMap, fetched_at: &PrCacheFetchedAt
     }
 }
 
+// ADR 0070
 pub(crate) fn merge_pr_results(
     existing: &mut HashMap<String, Vec<PrInfo>>,
     results: Vec<(String, Option<Vec<PrInfo>>)>,

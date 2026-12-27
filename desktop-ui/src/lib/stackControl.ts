@@ -1,3 +1,4 @@
+// ADR 0180
 import type { StackView } from "./pageTypes";
 
 export interface StackRow {

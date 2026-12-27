@@ -1,4 +1,5 @@
 <script lang="ts">
+  // ADR 0185
   import type { Snippet } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import { matchesQuery } from "./settingsModel";

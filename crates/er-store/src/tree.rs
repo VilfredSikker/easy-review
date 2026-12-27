@@ -5,6 +5,7 @@ use crate::recovery::checked_below;
 use crate::store::ArtifactStore;
 
 impl ArtifactStore {
+    // ADR 0099
     pub fn list_dir_locked(
         &self,
         guard: &ScopeGuard,
@@ -25,6 +26,7 @@ impl ArtifactStore {
         Ok(found)
     }
 
+    // ADR 0099
     pub fn remove_dir_locked(&self, guard: &ScopeGuard, dir: &RelPath) -> Result<(), StoreError> {
         let path = checked_below(guard.scope_dir(), dir.as_path())?;
         match std::fs::remove_dir_all(&path) {
@@ -34,6 +36,7 @@ impl ArtifactStore {
         }
     }
 
+    // ADR 0099
     pub fn remove_link_locked(
         &self,
         guard: &ScopeGuard,

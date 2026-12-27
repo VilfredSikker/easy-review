@@ -13,6 +13,7 @@
     {#if segment.kind === "mermaid"}
       <MermaidDiagram source={segment.source} class="document-mermaid" />
     {:else}
+      <!-- ADR 0171 -->
       <!-- eslint-disable-next-line svelte/no-at-html-tags -- HTML passes through DOMPurify and a strict document formatting allowlist. -->
       {@html segment.html}
     {/if}

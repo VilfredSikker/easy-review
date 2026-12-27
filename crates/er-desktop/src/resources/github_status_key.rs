@@ -23,6 +23,7 @@ pub fn status_key_of_tab(
     resolve_github_status_key_for(tab, origin.as_deref(), &cache)
 }
 
+// ADR 0181
 pub fn resolve_github_status_key_for(
     tab: &TabIdentity<'_>,
     origin: Option<&str>,

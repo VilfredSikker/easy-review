@@ -28,6 +28,7 @@ pub fn screen_up() -> Screen {
     Screen(())
 }
 
+// ADR 0188
 impl Drop for Screen {
     fn drop(&mut self) {
         SCREEN_UP.store(false, Ordering::SeqCst);

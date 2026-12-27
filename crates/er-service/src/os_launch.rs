@@ -121,6 +121,7 @@ impl EditorCommand {
         Self::new(&editor, repo_root, file_path, line)
     }
 
+    // ADR 0197
     fn new(editor: &str, repo_root: &str, file_path: &Path, line: usize) -> Self {
         let mut words = editor_words(editor).into_iter();
         let program = words.next().unwrap_or_else(|| "code".to_string());
@@ -153,6 +154,7 @@ impl EditorCommand {
         self.takes_terminal
     }
 
+    // ADR 0197
     pub fn spawn(&self) -> anyhow::Result<()> {
         anyhow::ensure!(
             !self.terminal_only,

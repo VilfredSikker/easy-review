@@ -62,6 +62,7 @@ pub(crate) enum Step {
     },
 }
 
+// ADR 0163
 pub(crate) fn spawn(
     deps: &WorkspaceDeps,
     state: &WorkspaceState,
@@ -156,6 +157,7 @@ fn answer(written: Written) {
         .send(Ok(Reply::WorktreeWritten { key, notice }));
 }
 
+// ADR 0163
 fn reload(deps: &WorkspaceDeps, tx: &Sender<ActorMsg>, written: Written, base: &TabContent) {
     let mut input = reload_input(base, base.tab.mode);
     let since = base.generation();

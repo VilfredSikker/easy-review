@@ -506,6 +506,7 @@ fn github_replies(
         .collect()
 }
 
+// ADR 0113
 fn is_ai_written(reply: &PrivateAnnotation) -> bool {
     reply.ai_action.is_some() || reply.author.eq_ignore_ascii_case("ai")
 }

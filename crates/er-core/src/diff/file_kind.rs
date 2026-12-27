@@ -31,6 +31,7 @@ impl FileKind {
     }
 }
 
+// ADR 0167
 pub fn classify_path(path: &str) -> FileKind {
     let path = path.trim_start_matches("./");
     let lower = path.to_ascii_lowercase();
@@ -94,6 +95,7 @@ fn is_storybook(path: &str, filename: &str) -> bool {
         || path.contains("/storybook/")
 }
 
+// ADR 0167
 fn is_test(path: &str, filename: &str) -> bool {
     path.contains("/__tests__/")
         || path.contains("/__mocks__/")

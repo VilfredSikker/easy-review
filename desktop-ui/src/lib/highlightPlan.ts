@@ -13,6 +13,7 @@ interface HighlightSide {
   refs: LineRef[];
 }
 
+// ADR 0176
 export function highlightableText(text: string): string {
   return isLongLine(text) ? "" : text;
 }

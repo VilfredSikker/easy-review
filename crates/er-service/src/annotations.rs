@@ -27,6 +27,7 @@ fn sidecar(dir: &str, payload: WrittenPayload) -> ContentPatch {
 
 static MARKS_SEQ: AtomicU64 = AtomicU64::new(0);
 
+// ADR 0193
 pub(crate) fn update_marks(
     store: &ArtifactStore,
     scope: &Scope,
@@ -68,6 +69,7 @@ pub(crate) fn bucket_scope(dir: &str) -> Result<Scope, WorkspaceError> {
     Scope::dir(dir).map_err(|error| failed("open the bucket", error))
 }
 
+// ADR 0192
 pub(crate) fn fetch_raw(deps: &WorkspaceDeps, ctx: &TabContext) -> Result<String, WorkspaceError> {
     fetch_raw_with(deps.ports(), ctx)
 }
@@ -107,6 +109,7 @@ fn kind_to_comment_type(kind: AnnotationKind) -> CommentType {
     }
 }
 
+// ADR 0193
 fn branch_diff_hash(ctx: &TabContext, raw: &str) -> String {
     if !ctx.branch_diff_hash.is_empty() {
         return ctx.branch_diff_hash.clone();
@@ -767,6 +770,7 @@ pub(crate) fn promote_to_note(
     ))
 }
 
+// ADR 0193
 pub(crate) fn reply_to_finding(
     deps: &WorkspaceDeps,
     ctx: &TabContext,
@@ -885,6 +889,7 @@ pub(crate) fn reply_to_finding(
     ))
 }
 
+// ADR 0193
 fn finding_thread_state(ctx: &TabContext) -> er_core::ai_state::AiState {
     let mut state = er_store::kinds::loader::load_ai_state(&ctx.er_dir, &ctx.diff_hash, None);
     if ctx.comments_dir != ctx.er_dir {
@@ -901,6 +906,7 @@ fn finding_thread_state(ctx: &TabContext) -> er_core::ai_state::AiState {
     state
 }
 
+// ADR 0193
 fn ai_follow_up_thread(
     deps: &WorkspaceDeps,
     ctx: &TabContext,
@@ -928,6 +934,7 @@ fn ai_follow_up_thread(
     Ok(((root_id, String::new()), patch))
 }
 
+// ADR 0193
 pub(crate) fn submit_ai_reply(
     deps: &WorkspaceDeps,
     ctx: &TabContext,

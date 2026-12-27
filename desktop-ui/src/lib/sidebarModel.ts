@@ -1,3 +1,4 @@
+// ADR 0030
 import { contrastRatio } from "./diffContrast";
 import { commitSeriesFor, type AppTheme } from "./themes";
 import type { PrInfo } from "./pageTypes";

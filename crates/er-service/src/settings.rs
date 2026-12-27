@@ -213,6 +213,7 @@ impl SettingsHandle {
     }
 }
 
+// ADR 0069
 pub fn spawn_settings(deps: WorkspaceDeps, config_path: PathBuf) -> SettingsHandle {
     let (mut config, error, notice) = adopt_config_noting(&config_path);
     let saves = Arc::new(SaveSlot::new(&config));
@@ -297,6 +298,7 @@ impl SaveSlot {
         }
     }
 
+    // ADR 0069
     pub(crate) fn write_latest(&self, path: &Path, generation: u64) -> Result<(), String> {
         let mut written = self
             .written
@@ -416,6 +418,7 @@ fn run(
     }
 }
 
+// ADR 0163
 fn spawn_effect(
     tx: &Sender<SettingsMsg>,
     reply: SettingsReplySender,

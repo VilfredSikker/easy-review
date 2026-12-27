@@ -17,3 +17,12 @@ _Area: git-github._
 - On timeout the reader threads are not joined. A grandchild that outlived the kill can hold the pipe open, and joining would bring back the unbounded wait; the readers end with the pipe on their own.
 - `gh stack view` runs with `--json` and the prompt switches, since without them it opens an interactive TUI under a TTY and would block the worker thread that runs it.
 - A detached `gh` that hands a URL to the browser outlives its caller, so it is reaped on its own thread: the caller must not block on the launch, and the child must not linger as a zombie until the app exits.
+
+## A bounded call returns shortly after its child exits, and a diff in a partial clone has its own bound (2026-12-27)
+
+Added with the quality pass (2026-12-27).
+
+- **The readers are not joined after a normal exit either.** A reader returns only when every write end of its pipe is closed, and a descendant that inherited the pipes, such as a tool a pre-push hook starts in the background or an ssh ControlPersist master, holds them open after git exits. Joining the readers then blocked the caller of a finished push for as long as that descendant lived. The readers now hand their output over in chunks; once the child exits, the caller keeps collecting for a fixed half second and returns what has arrived. With no such descendant the pipes close with the child and the call returns at once, and what git itself wrote is already in the pipe by then.
+- **The grace is fixed, not the time left in the timeout.** Waiting out the rest of a ten-minute push limit for a background hook process would bring the unbounded wait back in another form.
+- **A diff between two revisions runs under its own two-minute bound, in its own process group.** The large-PR fallback clones with `--filter=blob:none` and diffs two commits in that clone, so the diff itself downloads every changed blob from the remote; it used to run with no bound at all. That can take longer than the 30s bound for an ordinary fetch, and killing the group also ends the fetch git started for the missing blobs.
+- **Consequences.** Output a descendant writes after the child exits, past the grace, is lost; it was never the command's own. A reader left behind stays blocked, holding a thread and a file descriptor, until the descendant that holds the other end exits, and the caller does not wait for it. A pull request whose changed blobs take longer than two minutes to download fails its clone fallback with a timeout instead of hanging the worker.

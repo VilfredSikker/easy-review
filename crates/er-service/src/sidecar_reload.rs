@@ -21,6 +21,7 @@ pub(crate) struct Reloaded {
 
 pub(crate) type Spawn = fn(Box<dyn FnOnce() + Send>) -> std::io::Result<()>;
 
+// ADR 0163
 fn spawn_thread(read: Box<dyn FnOnce() + Send>) -> std::io::Result<()> {
     thread::Builder::new().spawn(read).map(drop)
 }

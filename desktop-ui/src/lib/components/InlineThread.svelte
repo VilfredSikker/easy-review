@@ -87,6 +87,7 @@
     if (confirmingDelete) return "Click again to confirm — deletes root + all replies";
     return thread.replies.length > 0 ? "Delete thread (root + all replies)" : "Delete this thread";
   });
+  // ADR 0172
   let confirmDeleteTimer: ReturnType<typeof setTimeout> | undefined;
 
   function deleteThread() {

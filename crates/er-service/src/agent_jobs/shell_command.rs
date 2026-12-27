@@ -15,6 +15,7 @@ pub struct ShellCommandRequest<'a> {
     pub log_tx: std::sync::mpsc::Sender<AgentLogEntry>,
 }
 
+// ADR 0092
 const PLACEHOLDERS: [(&str, u8); 4] = [
     ("{base}", 1),
     ("{branch}", 2),

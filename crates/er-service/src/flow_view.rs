@@ -52,6 +52,7 @@ pub fn review_rules(content: &TabContent, config: &ErConfig) -> OwnedRepoRules {
     }
 }
 
+// ADR 0166
 pub fn review_raw_diff(ports: &Ports, content: &TabContent, scope: &str) -> Result<String> {
     let meta = &content.diff.meta;
     let id = content.tab.identity();

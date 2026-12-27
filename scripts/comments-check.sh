@@ -4,6 +4,7 @@ set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
+# ADR 0076
 PATTERNS='review-fix-loop|§[A-Z][0-9]+|plan O[0-9]|first-paint plan|release/v[0-9]|the merge commit|\([OJCRSBF][0-9][):,]|P[0-9]-[0-9]|\bP[0-2][0-9]\b|Step [A-Z][0-9]:|Part [A-Z]:|issues? #[0-9]+'
 PATTERNS="$PATTERNS"'|flag path|flag-o(n|ff)\b|\b[Tt]he App\b|\bApp (lock|mutex)\b'
 

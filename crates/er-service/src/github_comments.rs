@@ -248,6 +248,7 @@ pub(crate) fn resolve_thread(deps: &WorkspaceDeps, ctx: &TabContext, id: &str) -
     }
 }
 
+// ADR 0053
 pub(crate) fn delete_github_comment(
     deps: &WorkspaceDeps,
     ctx: &TabContext,
@@ -307,6 +308,7 @@ pub(crate) fn delete_github_comment(
     crate::annotations::delete_thread(ctx, id)
 }
 
+// ADR 0053
 pub(crate) fn update_github_comment(
     deps: &WorkspaceDeps,
     ctx: &TabContext,
@@ -383,6 +385,7 @@ fn private_items<'a>(
     }
 }
 
+// ADR 0053
 pub(crate) fn promote_to_comment(
     deps: &WorkspaceDeps,
     ctx: &TabContext,

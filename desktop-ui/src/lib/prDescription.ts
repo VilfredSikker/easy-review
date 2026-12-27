@@ -299,6 +299,7 @@ export function renderPrDescription(body: string, ctx: DescriptionContext = {}):
 
   for (const source of fragment.querySelectorAll("source")) source.remove();
 
+  // ADR 0170
   for (const image of fragment.querySelectorAll("img")) {
     const src = image.getAttribute("src") ?? "";
     image.removeAttribute("srcset");

@@ -4,6 +4,7 @@ use serde::Serialize;
 
 use crate::state::DesktopState;
 
+// ADR 0072
 pub fn jobs(desktop: &DesktopState) -> (u64, Resource) {
     let tasks_revision = desktop.service.tasks().clock.revision();
     let JobRows {

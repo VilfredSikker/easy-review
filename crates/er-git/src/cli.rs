@@ -8,6 +8,7 @@ use std::sync::{Mutex, PoisonError};
 const LINE_COUNT_PATHS_PER_LISTING: usize = 500;
 const LINE_COUNT_CACHE_LIMIT: usize = 100_000;
 
+// ADR 0155
 static LINE_COUNTS: Mutex<BTreeMap<String, Option<u64>>> = Mutex::new(BTreeMap::new());
 
 pub trait Git: Send + Sync {

@@ -24,6 +24,7 @@ import { copyReviewExport } from "./quickExport";
 import { arena } from "./arena.svelte";
 import { isAppShortcutAction, isMenuOwnedKey, type AppShortcutAction } from "$lib/menuOwnedKeys";
 
+// ADR 0174
 const REVIEW_PAGE_KEYS: Partial<Record<string, ReviewPageName>> = { "1": "overview", "2": "tour", "3": "diff" };
 
 function openExportReviewView(nav: Navigator): void {
@@ -105,6 +106,7 @@ export function fileStep(snap: FileStepView, order: readonly string[], direction
   return snap.files.find((f) => f.source_index === move.idx);
 }
 
+// ADR 0174
 function moveFile(direction: 1 | -1, diff: DiffListState, page: ReviewPageName | null) {
   const snap = pageView.current;
   if (!snap || snap.files.length === 0) return;
