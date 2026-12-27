@@ -5,14 +5,6 @@ import type { FileView } from "$lib/pageTypes";
 import type { TabKey } from "$lib/protocol/generated/TabKey";
 import type { PendingFile } from "$lib/diffList/pendingTarget";
 
-/**
- * Adapter the DiffView component registers with this store so external callers
- * (dom.ts helpers, keyboard shortcuts, FileTree) can drive scrolling without
- * importing component internals or reaching into the DOM directly.
- *
- * In legacy (non-flat) mode `getModel()` returns `null` and the store falls
- * back to `document.getElementById(...)`, keeping both modes working.
- */
 export interface DiffNavigator {
   ensureRaw?(path: string): boolean | Promise<void>;
   getFindingPath?(findingId: string): string | undefined;
@@ -22,10 +14,13 @@ export interface DiffNavigator {
   requestFileContent(sourceIndex: number): Promise<void>;
   getModel(): CrossFileModel | null;
   getFiles(): FileView[];
-  /** The file under the reading line, which `r` marks; null over a pillar header. */
   getVisibleFilePath?(): string | null;
   getActivePillarId?(): string | null;
   releaseFile?(): void;
+}
+
+function forceReflow(el: HTMLElement): void {
+  void el.offsetWidth;
 }
 
 function domFlash(id: string): void {
@@ -33,15 +28,13 @@ function domFlash(id: string): void {
   const el = document.getElementById(id);
   if (!el) return;
   el.classList.remove("flash");
-  // Force a reflow so the animation restarts when jumping to the same element twice.
-  void el.offsetWidth;
+  forceReflow(el);
   el.classList.add("flash");
   setTimeout(() => el.classList.remove("flash"), 1300);
 }
 
 export class DiffNavStore {
   private nav: DiffNavigator | null = null;
-  /** Set by scrollToFile/scrollToHunk to override the next snapshot-key restore. */
   pendingScrollPx: number | null = null;
   pendingFile = $state.raw<PendingFile | null>(null);
   // eslint-disable-next-line svelte/prefer-svelte-reactivity -- bookkeeping nothing draws; reactive, an attach that aims would depend on its own write
@@ -87,7 +80,6 @@ export class DiffNavStore {
         return;
       }
     }
-    // Legacy DOM fallback — also the path when no flat model exists yet.
     if (typeof document !== "undefined") {
       document
         .getElementById(`file-${path}`)
@@ -153,11 +145,6 @@ export class DiffNavStore {
     this.nav?.scrollToEdge(to);
   }
 
-  /**
-   * Scroll to the previous or next hunk within a file relative to the current
-   * scroll position. `scrollTopPx` should be the raw scrollTop of the diff
-   * container (before subtracting the sticky header offset).
-   */
   async scrollToAdjacentHunk(path: string, direction: "prev" | "next", scrollTopPx: number): Promise<void> {
     if (!this.nav) return;
     await this.nav.ensureRaw?.(path);
@@ -167,7 +154,6 @@ export class DiffNavStore {
     const hunkRows = model.hunkStartRow.get(path);
     if (!hunkRows || hunkRows.length === 0) return;
     const STICKY_HEADER_PX = 40;
-    // Offset into the row coordinate space (same adjustment FlatDiffView uses).
     const rowTop = Math.max(0, scrollTopPx - STICKY_HEADER_PX);
     if (direction === "next") {
       for (const rowIdx of hunkRows) {

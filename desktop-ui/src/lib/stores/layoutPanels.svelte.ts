@@ -1,8 +1,5 @@
-// Left sidebar and file-tree visibility. Same idea as `rightRail`: the UI
-// paints from this store, not from `snapshot.panels`. Persistence uses
-// *Collapsed keys (true = hidden) so they match `rightPanelCollapsed`.
-
 import { visibleFromCollapsedItem } from "./layoutPanelVisibility";
+import { bestEffort } from "./bestEffort";
 
 export const LEFT_COLLAPSED_KEY = "leftPanelCollapsed";
 export const TREE_COLLAPSED_KEY = "fileTreeCollapsed";
@@ -18,11 +15,7 @@ function loadVisible(key: string): boolean {
 
 function persistCollapsed(key: string, visible: boolean) {
   if (typeof localStorage === "undefined") return;
-  try {
-    localStorage.setItem(key, String(!visible));
-  } catch {
-    /* ignore quota / privacy-mode errors */
-  }
+  bestEffort(() => localStorage.setItem(key, String(!visible)));
 }
 
 function createLayoutPanelsStore() {

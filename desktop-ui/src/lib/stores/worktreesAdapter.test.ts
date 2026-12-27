@@ -42,7 +42,6 @@ function adapter() {
 describe("WorktreesAdapter", () => {
   it("shows the active tab's root and marks the worktree at that root current", async () => {
     const { activate, fetched, worktrees } = adapter();
-    // Until the key is held there are none.
     expect(worktrees.worktrees).toEqual([]);
     activate("/a");
     await settle();

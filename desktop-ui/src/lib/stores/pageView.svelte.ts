@@ -66,11 +66,6 @@ function emptyView(tabs: Pick<PageView, "tabs" | "active_tab">): PageView {
   };
 }
 
-/**
- * The active tab as the page reads it, built from the resources alone: the
- * tab strip's rows, then each store's fields laid over them in the order the
- * stores load. Null until the tab strip first arrives.
- */
 class PageViewStore {
   private tabs = $state<() => Pick<PageView, "tabs" | "active_tab"> | null>(() => null);
   private overlays = $state<ViewOverlay[]>([]);
@@ -92,7 +87,6 @@ class PageViewStore {
     return this.shown;
   }
 
-  /** Pins a fixed view in place of the resources' one; stories and tests set it, the app never does. */
   set current(view: PageView | null) {
     this.pinned = { view };
   }

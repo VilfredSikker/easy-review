@@ -1,6 +1,3 @@
-// Pure helpers used by the browser-view store. Kept out of the `.svelte.ts`
-// runtime so they are importable from Bun-driven unit tests.
-
 import { invoke } from "@tauri-apps/api/core";
 
 export const DEFAULT_DEV_URL = "http://localhost:5173";
@@ -20,10 +17,6 @@ function normalizeHashPath(hash: string): string | null {
   return rest ? `/${rest}` : "/";
 }
 
-/**
- * Canonical page identity for persisted UI annotations. Uses origin + path,
- * plus hash-router paths when the hash looks like a route (#/, #/dashboard).
- */
 export function pageKey(url: string): string {
   const real = fromProxyUrl(url);
   try {
@@ -49,7 +42,6 @@ function legacyHashMatch(stored: string, current: string): boolean {
   }
 }
 
-/** Compatibility for annotations saved before page keys included origin or hash routes. */
 export function annotationMatchesPage(annotationUrl: string, currentUrl: string): boolean {
   const saved = fromProxyUrl(annotationUrl);
   return (
@@ -59,29 +51,16 @@ export function annotationMatchesPage(annotationUrl: string, currentUrl: string)
   );
 }
 
-/**
- * Best-effort default dev-server URL. Asks the backend to inspect the project's
- * `package.json` (scripts.dev / scripts.start) and infer the dev port. Returns
- * the Vite default when the backend yields no answer, or when `invoke` is
- * unavailable (e.g. unit tests, web preview).
- */
 export async function defaultDevUrl(repoRoot?: string): Promise<string> {
   if (!repoRoot) return DEFAULT_DEV_URL;
   try {
     const detected: unknown = await invoke("detect_dev_url", { repoRoot });
-    // Anything but a non-empty string (null, or a test's module-wide `invoke`
-    // mock leaking in from another file) falls back.
     return typeof detected === "string" && detected !== "" ? detected : DEFAULT_DEV_URL;
   } catch {
-    // Backend not reachable (test/storybook environment) — fall back.
     return DEFAULT_DEV_URL;
   }
 }
 
-/**
- * Strip query + hash from a URL, returning just the path. Kept for display and
- * legacy annotation compatibility; new annotation storage should use pageKey().
- */
 export function urlPath(url: string): string {
   try {
     const u = new URL(url);

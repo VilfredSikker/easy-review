@@ -4,11 +4,6 @@ import type { ExportOptions } from "$lib/protocol/generated/ExportOptions";
 import { exportReview, exportToAgent } from "$lib/tabCommands";
 import { app } from "./app.svelte";
 
-/**
- * Options for `export_review`, sent as-is. Fields left out take the engine's
- * serde defaults (every category on, checklist off), so the default here only
- * turns the checklist on to match what the Export page starts with.
- */
 export type QuickExportOpts = ExportOptions;
 
 const EXPORT_PAGE_DEFAULTS: QuickExportOpts = { includeChecklist: true };
