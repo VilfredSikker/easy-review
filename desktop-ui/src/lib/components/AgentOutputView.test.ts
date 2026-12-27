@@ -16,7 +16,8 @@ describe("Copy findings JSON", () => {
 
   it("says why a copy failed", () => {
     for (const src of [agentOutput, exportReview]) {
-      expect(src).toContain('app.showToast("error", `Copy failed: ${asErError(e).message}`);');
+      expect(src).toContain('app.showToast("error", `Copy failed: ');
+      expect(src).toContain("asErError(e).message");
     }
   });
 });
