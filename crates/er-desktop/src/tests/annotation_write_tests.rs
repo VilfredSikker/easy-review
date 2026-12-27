@@ -327,6 +327,45 @@ fn a_document_thread_saves_the_blob_id_of_its_previewed_text() {
 }
 
 #[test]
+fn a_document_placement_is_posted_without_waiting_on_a_held_actor() {
+    with_storage(|dir| {
+        let state = state_over(dir, er_github::Ports::cli());
+        let root = dir.path().join("repo");
+        let (key, tab) = readme_tab(&state, &root);
+        let preview_key = readme_key(&state, key);
+        let content = state.service.tab_content(key, &tab);
+        let context = content
+            .unwrap_or_else(|| panic!("no content"))
+            .context
+            .clone();
+        let held = state
+            .service
+            .post_if_started(&actor_key(&tab), er_service::Command::Hold);
+        assert!(held, "the actor was not up");
+
+        let started = std::time::Instant::now();
+        super::on_a_thread(&state, "the placement", move |state| {
+            let view = state.service.registry().tabs_view();
+            let entry = view.active_entry().cloned();
+            let entry = entry.unwrap_or_else(|| panic!("no active tab"));
+            let command = er_service::Command::PlaceDocumentThreads {
+                context,
+                file: "README.md".into(),
+                preview_key,
+                source: "# two\n".into(),
+            };
+            crate::resources::preview::post_placement(state, &entry, command, "README.md");
+        });
+
+        let took = started.elapsed();
+        assert!(
+            took < std::time::Duration::from_secs(2),
+            "the placement took {took:?}"
+        );
+    });
+}
+
+#[test]
 #[ignore = "latency harness: run with --ignored --nocapture and paste the numbers in the PR; never a CI assertion"]
 fn the_add_question_reports_its_median() {
     use std::fmt::Write as _;

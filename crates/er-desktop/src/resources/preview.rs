@@ -14,6 +14,7 @@ use er_service::front_end::preview_read::{
 };
 use er_service::{TabContent, TabEntry};
 
+use crate::service::actor_key;
 use crate::state::DesktopState;
 
 const DOCUMENT_MOVED: &str = "Document preview context changed";
@@ -34,19 +35,44 @@ pub fn file_preview(
 }
 
 fn place_document_threads(desktop: &DesktopState, entry: &TabEntry, preview: &FilePreview) {
-    let needs =
-        loaded(desktop, entry).is_ok_and(|content| content.needs_document_text(&preview.path));
-    if !needs {
+    let Ok(content) = loaded(desktop, entry) else {
+        return;
+    };
+    if !content.needs_document_text(&preview.path) {
         return;
     }
-    let _ = super::content_routes::write_on_key(desktop, entry.key, None, |content| {
-        Ok(er_service::Command::PlaceDocumentThreads {
-            context: content.context.clone(),
-            file: preview.path.clone(),
-            preview_key: preview.preview_key.clone(),
-            source: preview.text.clone(),
-        })
-    });
+    let command = er_service::Command::PlaceDocumentThreads {
+        context: content.context.clone(),
+        file: preview.path.clone(),
+        preview_key: preview.preview_key.clone(),
+        source: preview.text.clone(),
+    };
+    post_placement(desktop, entry, command, &preview.path);
+}
+
+pub(crate) fn post_placement(
+    desktop: &DesktopState,
+    entry: &TabEntry,
+    command: er_service::Command,
+    path: &str,
+) {
+    let Some(handle) = desktop.service.started(&actor_key(&entry.descriptor)) else {
+        return;
+    };
+    let reply = handle.send(command);
+    let file = path.to_string();
+    let waiter = std::thread::Builder::new()
+        .name("er-place-document".into())
+        .spawn(
+            move || match reply.recv_timeout(er_service::REPLY_TIMEOUT) {
+                Ok(Ok(_)) => {}
+                Ok(Err(error)) => log::warn!("the threads on {file} were not placed: {error}"),
+                Err(_) => log::warn!("the threads on {file} were not placed: no reply"),
+            },
+        );
+    if let Err(error) = waiter {
+        log::warn!("the placement of the threads on {path} goes unchecked: {error}");
+    }
 }
 
 pub fn image_preview(
