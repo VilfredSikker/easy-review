@@ -1,6 +1,7 @@
 pub mod agent_prompt;
 pub mod cost;
 pub mod diagrams;
+pub mod feedback_condense;
 pub mod job_commit;
 pub mod job_staging;
 pub mod memory_condense;

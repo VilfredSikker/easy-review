@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/svelte";
 import SetupPage from "$lib/components/repoHome/setup/SetupPage.svelte";
-import { lastRun, settings } from "$lib/components/repoHome/setup/setupFixture";
+import { feedbackRun, lastRun, settings } from "$lib/components/repoHome/setup/setupFixture";
 import { plan, setup, summary } from "$lib/repoSetupFixture";
 
 const meta = {
@@ -22,6 +22,7 @@ const base = {
   onstart: noop,
   ondismiss: noop,
   onaccept: noop,
+  onreadagain: noop,
   oneditrules: noop,
   onsave: async () => true,
 };
@@ -55,5 +56,26 @@ export const NeverSetUp: Story = {
       instructions: [{ path: "CLAUDE.md", status: "added" }],
       settings: settings(),
     }),
+  },
+};
+
+export const GithubFeedbackSkipped: Story = {
+  args: {
+    ...base,
+    setup: setup({
+      status: "current",
+      offer: false,
+      plan: ledger,
+      summary,
+      lastRun: feedbackRun("skipped: GitHub budget low"),
+      settings: settings({ githubFeedbackAgentPass: true }),
+    }),
+  },
+};
+
+export const ReadsPlanned: Story = {
+  args: {
+    ...base,
+    setup: setup({ plan: plan({ repo: "northwind/ledger", githubCalls: 111 }), settings: settings() }),
   },
 };

@@ -2,6 +2,7 @@
   import RepoSetupView from "$lib/components/RepoSetupView.svelte";
   import type { RepoSetup } from "$lib/protocol/generated/RepoSetup";
   import type { RepoSetupSettingsPatch } from "$lib/protocol/generated/RepoSetupSettingsPatch";
+  import GithubFeedback from "./GithubFeedback.svelte";
   import LastRun from "./LastRun.svelte";
   import SuggestAgain from "./SuggestAgain.svelte";
   import { instructionRows, profileRows } from "./setupModel";
@@ -14,6 +15,7 @@
     rulesHref: string;
     architectureHref: string;
     onstart: () => void;
+    onreadagain: () => void;
     ondismiss: () => void;
     onaccept: () => void;
     oneditrules: () => void;
@@ -28,6 +30,7 @@
     rulesHref,
     architectureHref,
     onstart,
+    onreadagain,
     ondismiss,
     onaccept,
     oneditrules,
@@ -63,7 +66,12 @@
 
       <div class="flex flex-wrap items-start gap-5">
         <div class="min-w-0 flex-[1_1_600px]">
-          <LastRun run={setup?.lastRun ?? null} {architectureHref} />
+          <LastRun
+            run={setup?.lastRun ?? null}
+            {architectureHref}
+            running={setup?.status === "running"}
+            {onreadagain}
+          />
         </div>
         <div class="flex min-w-0 flex-[1_1_340px] flex-col gap-5">
           <section class={CARD} aria-label="Instruction files">
@@ -98,6 +106,7 @@
 
       {#if setup?.settings}
         <SuggestAgain settings={setup.settings} {perRepo} {onsave} />
+        <GithubFeedback settings={setup.settings} {onsave} />
       {/if}
     </div>
   {/if}

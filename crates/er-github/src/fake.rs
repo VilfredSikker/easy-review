@@ -5,9 +5,10 @@ use crate::review::ReviewBatchEntry;
 use crate::types::{QueuePr, ThreadAddressingSummary};
 use crate::GitHub;
 use crate::{
-    BranchPrProbe, CheckRun, CreatedComment, FailedCheck, GhNotification, GitHubComment,
-    IssueComment, NewLineComment, PrCommentBundle, PrListState, PrLookup, PrOverviewData,
-    PrRepository, PrStatusBundle, PrSummary, ReviewThreadState,
+    BranchPrProbe, CheckRun, CommentVoters, CreatedComment, FailedCheck, FeedbackPr,
+    GhNotification, GitHubComment, IssueComment, NewLineComment, PrCommentBundle, PrFeedback,
+    PrListState, PrLookup, PrOverviewData, PrRepository, PrStatusBundle, PrSummary,
+    ReviewThreadState,
 };
 use er_core::commit::CommitInfo;
 use std::collections::{HashMap, VecDeque};
@@ -117,6 +118,9 @@ struct FakeState {
     pr_list_queue: Option<Result<Vec<QueuePr>, GhError>>,
     failed_checks_remote: Option<Result<Vec<FailedCheck>, GhError>>,
     cached_pr_template: Option<Option<String>>,
+    pr_list: Option<Result<Vec<FeedbackPr>, GhError>>,
+    pr_feedback: HashMap<u64, Result<PrFeedback, GhError>>,
+    reactors: Option<Result<Vec<CommentVoters>, GhError>>,
 }
 
 impl FakeState {
@@ -736,6 +740,24 @@ impl FakeGitHub {
     #[must_use]
     pub fn with_failed_checks_remote(self, value: Result<Vec<FailedCheck>, GhError>) -> Self {
         self.lock().failed_checks_remote = Some(value);
+        self
+    }
+
+    #[must_use]
+    pub fn with_pr_list(self, value: Result<Vec<FeedbackPr>, GhError>) -> Self {
+        self.lock().pr_list = Some(value);
+        self
+    }
+
+    #[must_use]
+    pub fn with_pr_feedback(self, number: u64, value: Result<PrFeedback, GhError>) -> Self {
+        self.lock().pr_feedback.insert(number, value);
+        self
+    }
+
+    #[must_use]
+    pub fn with_reactors(self, value: Result<Vec<CommentVoters>, GhError>) -> Self {
+        self.lock().reactors = Some(value);
         self
     }
 
@@ -1853,6 +1875,36 @@ impl GitHub for FakeGitHub {
         .cached_pr_template
         .clone()
         .unwrap_or_else(|| panic!("FakeGitHub: unscripted cached_pr_template"))
+    }
+
+    fn pr_list(&self, owner: &str, repo: &str, limit: usize) -> Result<Vec<FeedbackPr>, GhError> {
+        self.record(format!(
+            "pr_list(owner={owner:?}, repo={repo:?}, limit={limit:?})"
+        ))
+        .pr_list
+        .clone()
+        .unwrap_or_else(|| Err(unscripted("pr_list")))
+        .map(|mut prs| {
+            prs.truncate(limit);
+            prs
+        })
+    }
+
+    fn pr_feedback(&self, owner: &str, repo: &str, number: u64) -> Result<PrFeedback, GhError> {
+        self.record(format!(
+            "pr_feedback(owner={owner:?}, repo={repo:?}, number={number:?})"
+        ))
+        .pr_feedback
+        .get(&number)
+        .cloned()
+        .unwrap_or_else(|| Err(unscripted("pr_feedback")))
+    }
+
+    fn reactors(&self, node_ids: &[String]) -> Result<Vec<CommentVoters>, GhError> {
+        self.record(format!("reactors(node_ids={node_ids:?})"))
+            .reactors
+            .clone()
+            .unwrap_or_else(|| Err(unscripted("reactors")))
     }
 
     fn background(&self) -> Arc<dyn GitHub> {

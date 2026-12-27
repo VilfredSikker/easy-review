@@ -6,6 +6,8 @@ _Amended by ADR 0157: an agent may propose memory entries from a review; each is
 
 _Amended by ADR 0160: an entry may carry an optional scope, kind and proposal, still at version 1; a remembered dismissal is scoped to the finding's folder._
 
+_Amended by ADR 0162: trusted GitHub votes, read by setup, may write disabled learned entries, and the viewer's own 👎 on a PR bot finding counts as a "doesn't matter" Disposition._
+
 A person's answer to a finding is kept as a Disposition (ADR 0105), and ADR 0107
 already keeps a dismissed claim out of later rounds of the same view. It does
 not carry that answer into another view or another PR of the repository, so
@@ -132,6 +134,15 @@ did, and keeps it, so the page can show it as rejected: a learned or agent
 entry that is disabled and edited. An agent proposal whose text matches a
 rejected entry once whitespace is folded is skipped rather than added, so a
 rejected rule is not proposed back into the queue.
+
+*2026-12-26:* GitHub-trusted feedback events now exist (ADR 0162). On a comment
+er itself posted, a reply is trusted when GitHub reports its author as `OWNER`,
+`MEMBER` or `COLLABORATOR`, and a vote when it is the viewer's own or from a
+login seen commenting with one of those; every other value still never counts. Setup's GitHub feedback step turns trusted votes into
+learned entries written disabled, by its own vote rule rather than the condense
+rule, and with no comment text in them. The one GitHub signal the condense rule
+reads is the viewer's own 👎 on a PR bot finding, counted as a local "doesn't
+matter" Disposition, because it is the person's own answer.
 
 ## The condense rule
 

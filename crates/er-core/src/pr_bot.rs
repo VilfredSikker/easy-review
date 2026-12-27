@@ -147,6 +147,8 @@ pub fn confirmed_findings(ai: &AiState) -> Vec<PrBotFindingInput> {
             title: finding.title.clone(),
             body: finding.description.clone(),
             mark: finding.mark()?,
+            lens: finding.lens.clone(),
+            category: finding.category.clone(),
         })
     })
     .collect();

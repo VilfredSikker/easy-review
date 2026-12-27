@@ -97,9 +97,9 @@ fn a_learned_rule_is_journaled_as_waiting_and_a_rerun_adds_nothing() {
     let dir = tempfile::tempdir().unwrap();
     let store = ArtifactStore::new(dir.path());
     seed_prs(&store, &[3, 5, 8]);
-    let learned = learn(&store, OWNER, REPO).unwrap();
+    let learned = learn(&store, OWNER, REPO, &Authors::default()).unwrap();
     assert!(learned.missed.is_none());
-    learn(&store, OWNER, REPO).unwrap();
+    learn(&store, OWNER, REPO, &Authors::default()).unwrap();
     let entry = crate::activity::tests::only_entry(&store, OWNER, REPO);
     assert_eq!(entry.area, ActivityArea::Memory);
     assert_eq!(entry.change.kind, "memory_added");

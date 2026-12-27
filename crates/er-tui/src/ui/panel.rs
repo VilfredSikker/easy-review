@@ -1459,7 +1459,7 @@ fn render_pr_overview<'a>(lines: &mut Vec<Line<'a>>, area: Rect, screen: &'a Scr
                 format!(" @{}:", c.author),
                 author_style,
             )]));
-            for wrapped in word_wrap(&c.comment, max_w.saturating_sub(2)) {
+            for wrapped in word_wrap(c.shown_text(), max_w.saturating_sub(2)) {
                 let text_style = if c.stale {
                     Style::default().fg(styles::STALE())
                 } else {

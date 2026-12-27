@@ -1,3 +1,5 @@
+use std::sync::mpsc::Sender;
+
 use er_core::annotations::WrittenPayload;
 use er_core::diff::parse_diff;
 use er_store::Scope;
@@ -8,6 +10,7 @@ use crate::deps::WorkspaceDeps;
 use crate::error::WorkspaceError;
 use crate::github_posts::post::{resolve_post_target_with, CommentPostContext, GitHubPostError};
 use crate::github_posts::sync::{apply_comment_sync, fetch_comment_sync, CommentSyncContext};
+use crate::handle::ActorMsg;
 use crate::protocol::{Event, PrRef, Reply, SyncSource, TabContext};
 
 pub(crate) enum Fetched {
@@ -190,6 +193,7 @@ pub(crate) fn fetch_sync(
     deps: &WorkspaceDeps,
     context: TabContext,
     source: SyncSource,
+    notices: Sender<ActorMsg>,
 ) -> Result<Fetched, WorkspaceError> {
     let ports = match source {
         SyncSource::Background { .. } => deps.ports().background(),
@@ -260,6 +264,9 @@ pub(crate) fn fetch_sync(
     }
     let written = apply_comment_sync(&store, &sync, fetched)
         .map_err(|error| failed("write the pulled comments", error))?;
+    if written.new_viewer_down {
+        crate::memory_rule::after_dismissal(deps, &context, notices);
+    }
     let patch =
         ContentPatch::stored_sidecar(&context.comments_dir, WrittenPayload::Comments(written.gc));
     Ok(Fetched::CommentSync(Box::new(WrittenSync {

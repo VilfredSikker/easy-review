@@ -129,8 +129,9 @@ pub use diff_resource::{
 };
 pub use effect::{descriptor_bucket, tab_bucket};
 pub use er_core::clock;
-pub use er_core::config::RepoSetupPatch;
+pub use er_core::config::{RepoSetupConfig, RepoSetupPatch};
 pub use er_core::freshness::{BaseBehind, Divergence, Freshness, RemoteTips};
+pub use er_core::github_feedback::FEEDBACK_FLOW;
 pub use error::{WorkspaceError, REPLY_TIMEOUT};
 pub use flow_view::{
     current_review_diff, flow_context, review_flow_inputs, review_raw_diff, review_rules,

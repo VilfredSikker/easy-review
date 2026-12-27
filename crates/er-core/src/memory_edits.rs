@@ -150,7 +150,7 @@ fn cut_to_bytes(text: &str, max: usize) -> String {
         .collect()
 }
 
-fn folder_scope(file: &str) -> Option<String> {
+pub(crate) fn folder_scope(file: &str) -> Option<String> {
     let file = visible_text(file);
     let file = file.trim().trim_start_matches("./");
     let (folder, _) = file.rsplit_once('/')?;

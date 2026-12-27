@@ -14,6 +14,7 @@ import type { RepoFindingRow } from "$lib/protocol/generated/RepoFindingRow";
 import type { RepoFindings } from "$lib/protocol/generated/RepoFindings";
 import type { TaskJob } from "$lib/protocol/generated/TaskJob";
 import type { PillTone } from "$lib/pillTone";
+import { githubVotesLine, isFromGithubVotes } from "$lib/components/repoHome/memory/memoryPageModel";
 import { shortAge } from "$lib/relativeTime";
 
 export const KNOWLEDGE_LIMIT = 6;
@@ -51,6 +52,7 @@ export interface MemoryProposalView {
 export interface MemoryCardView {
   waiting: MemoryProposalView[];
   waitingTotal: number;
+  fromVotes: string | null;
   footer: string;
 }
 
@@ -163,6 +165,8 @@ function prList(prs: (number | null)[]): string {
 }
 
 export function provenance(row: MemoryRow): string {
+  const votes = githubVotesLine(row);
+  if (votes) return votes;
   const parts: string[] = [];
   const detail = row.evidenceDetail ?? [];
   const count = row.evidence || detail.length;
@@ -185,8 +189,10 @@ export function memoryCard(data: Memory, helping: MemoryHelping | null): MemoryC
     helping && helping.reviews_recorded > 0
       ? ` · used in ${helping.reviews_with_memory} of ${plural(helping.reviews_recorded, "recorded review")} in the last 30 days`
       : "";
+  const fromVotes = waiting.filter(isFromGithubVotes).length;
   return {
     waitingTotal: data.counts.waiting,
+    fromVotes: fromVotes > 0 ? `${fromVotes} waiting from GitHub votes` : null,
     footer: `${kept}${used}`,
     waiting: waiting.slice(0, MEMORY_LIMIT).map((row) => ({
       id: row.id,

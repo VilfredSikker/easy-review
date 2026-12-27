@@ -195,7 +195,9 @@ jobs:
     <p>
       Only comments by <code>bot-login</code> count as the bot's, so a comment someone else writes with the same
       hidden marker is ignored. If you post with a GitHub App's token, set <code>bot-login</code> to the app's
-      <code>&lt;app-slug&gt;[bot]</code> login.
+      <code>&lt;app-slug&gt;[bot]</code> login. When <code>er</code> on your machine condenses memory, it reads replies to these comments only if you also
+      list the same login under <code>logins</code> in the <code>[pr_bot]</code> table of its
+      <code>config.toml</code>; the default is <code>github-actions[bot]</code>.
     </p>
 
     <h2>Installing <code>er</code></h2>

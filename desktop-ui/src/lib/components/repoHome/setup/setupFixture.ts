@@ -7,6 +7,7 @@ export function settings(over: Partial<RepoSetupSettings> = {}): RepoSetupSettin
     suggestOnInstructionFiles: true,
     suggestOnOutOfDateDocs: true,
     suggestOnFlaggedDocs: true,
+    githubFeedbackAgentPass: false,
     ...over,
   };
 }
@@ -30,6 +31,23 @@ export function lastRun(): SetupRunSummary {
         result: "skipped",
         note: "needs Node 18+ or Bun",
         action: "Import a map",
+      },
+    ],
+  };
+}
+
+export function feedbackRun(note: string | null = null): SetupRunSummary {
+  return {
+    ...lastRun(),
+    steps: [
+      {
+        step: "read_github_feedback",
+        agent: null,
+        wrote: note ? [] : ["memory"],
+        tookMs: 42_000,
+        result: note ? "skipped" : "done",
+        note,
+        action: "read_again",
       },
     ],
   };

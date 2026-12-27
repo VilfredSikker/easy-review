@@ -1121,3 +1121,58 @@ fn a_load_with_an_unread_value_carries_a_notice_naming_the_file_and_value() {
     assert_eq!(adopt_config_noting(&path).2, None);
     assert_eq!(adopt_config_noting(&dir.path().join("absent.toml")).2, None);
 }
+
+#[test]
+fn pr_bot_logins_default_to_the_actions_bot_and_read_from_config() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("config.toml");
+    let logins = |text: &str| -> anyhow::Result<Vec<String>> {
+        std::fs::write(&path, text)?;
+        let (config, error) = load_config_from(&path);
+        assert!(error.is_none(), "{text}");
+        Ok(config.pr_bot.logins)
+    };
+    assert_eq!(logins("")?, ["github-actions[bot]"]);
+    assert_eq!(logins("[pr_bot]\n")?, ["github-actions[bot]"]);
+    assert_eq!(
+        logins("[pr_bot]\nlogins = [\"northwind-review[bot]\"]\n")?,
+        ["northwind-review[bot]"]
+    );
+    let written = toml::to_string(&er_core::config::ErConfig::default())?;
+    assert!(!written.contains("pr_bot"), "{written}");
+    Ok(())
+}
+
+#[test]
+fn github_feedback_settings_default_on_with_the_agent_pass_off_and_read_from_config(
+) -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("config.toml");
+    let read = |text: &str| -> anyhow::Result<er_core::config::RepoSetupConfig> {
+        std::fs::write(&path, text)?;
+        let (config, error) = load_config_from(&path);
+        assert!(error.is_none(), "{text}");
+        Ok(config.repo_setup)
+    };
+    let held = read("")?;
+    assert!(held.github_feedback);
+    assert_eq!(held.github_feedback_prs, 100);
+    assert!(!held.github_feedback_agent_pass);
+    let held = read(
+        "[repo_setup]\ngithub_feedback = false\ngithub_feedback_prs = 20\ngithub_feedback_agent_pass = true\n",
+    )?;
+    assert!(!held.github_feedback);
+    assert_eq!(held.feedback_prs(), 20);
+    assert!(held.github_feedback_agent_pass);
+    assert_eq!(
+        read("[repo_setup]\ngithub_feedback_prs = 0\n")?.feedback_prs(),
+        1
+    );
+    assert_eq!(
+        read("[repo_setup]\ngithub_feedback_prs = 9000\n")?.feedback_prs(),
+        500
+    );
+    let written = toml::to_string(&er_core::config::ErConfig::default())?;
+    assert!(!written.contains("repo_setup"), "{written}");
+    Ok(())
+}

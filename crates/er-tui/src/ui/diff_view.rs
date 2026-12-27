@@ -3308,6 +3308,10 @@ mod github_comment_fold_tests {
 
     fn gh_comment_on_banner() -> GithubComment {
         GithubComment {
+            votes_up: None,
+            votes_down: None,
+            viewer_vote: None,
+            author_association: None,
             id: "gh-1".to_string(),
             timestamp: String::new(),
             file: "page.svelte".to_string(),

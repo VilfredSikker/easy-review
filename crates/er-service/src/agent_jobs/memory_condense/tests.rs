@@ -52,7 +52,10 @@ fn a_valid_proposal_is_written_disabled_and_a_rerun_writes_nothing() {
     let dir = tempfile::tempdir().unwrap();
     let store = ArtifactStore::new(dir.path());
     seed(&store);
-    assert_eq!(condense_input(&store, OWNER, REPO).len(), 1);
+    assert_eq!(
+        condense_input(&store, OWNER, REPO, &Authors::default()).len(),
+        1
+    );
 
     let first = commit_proposals(
         vec![
@@ -62,6 +65,7 @@ fn a_valid_proposal_is_written_disabled_and_a_rerun_writes_nothing() {
         OWNER,
         REPO,
         &store,
+        &Authors::default(),
     )
     .unwrap();
     assert_eq!(
@@ -84,6 +88,7 @@ fn a_valid_proposal_is_written_disabled_and_a_rerun_writes_nothing() {
         OWNER,
         REPO,
         &store,
+        &Authors::default(),
     )
     .unwrap();
     assert_eq!(again.written, 0);
@@ -94,10 +99,23 @@ fn an_enabled_entry_is_not_rewritten_by_a_later_run() {
     let dir = tempfile::tempdir().unwrap();
     let store = ArtifactStore::new(dir.path());
     seed(&store);
-    commit_proposals(vec![proposal(REPEAT_KEY, "first")], OWNER, REPO, &store).unwrap();
+    commit_proposals(
+        vec![proposal(REPEAT_KEY, "first")],
+        OWNER,
+        REPO,
+        &store,
+        &Authors::default(),
+    )
+    .unwrap();
     update_memory(OWNER, REPO, &store, |entries| entries[0].enabled = true).unwrap();
-    let later =
-        commit_proposals(vec![proposal(REPEAT_KEY, "rewritten")], OWNER, REPO, &store).unwrap();
+    let later = commit_proposals(
+        vec![proposal(REPEAT_KEY, "rewritten")],
+        OWNER,
+        REPO,
+        &store,
+        &Authors::default(),
+    )
+    .unwrap();
     assert_eq!(later.written, 0);
     let memory = er_store::kinds::memory::load_memory(OWNER, REPO, &store).unwrap();
     assert_eq!(memory.entries[0].text, "first");
@@ -111,7 +129,15 @@ fn a_reply_without_a_valid_block_writes_nothing() {
     seed(&store);
     let git = er_git::CliGit;
     let bad = format!("{MEMORY_CONDENSE_JSON_BEGIN}{{not json}}{MEMORY_CONDENSE_JSON_END}");
-    assert!(commit_from_reply(&bad, &git, "/nowhere", Some("northwind/ledger"), &store).is_err());
+    assert!(commit_from_reply(
+        &bad,
+        &git,
+        "/nowhere",
+        Some("northwind/ledger"),
+        &store,
+        &Authors::default()
+    )
+    .is_err());
     assert!(er_store::kinds::memory::load_memory(OWNER, REPO, &store).is_none());
 }
 
@@ -150,6 +176,7 @@ fn the_job_rewords_the_rule_entry_and_a_later_rule_change_restores_the_template(
         OWNER,
         REPO,
         &store,
+        &Authors::default(),
     )
     .unwrap();
     assert_eq!(commit.written, 1);
@@ -187,6 +214,7 @@ fn the_job_drops_a_key_with_no_group_and_writes_nothing() {
         OWNER,
         REPO,
         &store,
+        &Authors::default(),
     )
     .unwrap();
     assert_eq!(
@@ -206,9 +234,16 @@ fn an_oversized_reply_is_refused_with_its_own_message() {
     let store = ArtifactStore::new(dir.path());
     let git = er_git::CliGit;
     let reply = "y".repeat(er_core::memory_condense::CONDENSE_MAX_REPLY_BYTES + 1);
-    let error = commit_from_reply(&reply, &git, "/nowhere", Some("northwind/ledger"), &store)
-        .unwrap_err()
-        .to_string();
+    let error = commit_from_reply(
+        &reply,
+        &git,
+        "/nowhere",
+        Some("northwind/ledger"),
+        &store,
+        &Authors::default(),
+    )
+    .unwrap_err()
+    .to_string();
     assert!(error.contains("KiB"), "{error}");
     let missing = commit_from_reply(
         "no block",
@@ -216,6 +251,7 @@ fn an_oversized_reply_is_refused_with_its_own_message() {
         "/nowhere",
         Some("northwind/ledger"),
         &store,
+        &Authors::default(),
     )
     .unwrap_err()
     .to_string();
@@ -229,8 +265,22 @@ fn a_condense_commit_is_journaled_once_and_a_rerun_adds_nothing() {
     let store = ArtifactStore::new(dir.path());
     seed(&store);
     let wording = "Do not flag overflow in ledger sums.";
-    commit_proposals(vec![proposal(REPEAT_KEY, wording)], OWNER, REPO, &store).unwrap();
-    commit_proposals(vec![proposal(REPEAT_KEY, wording)], OWNER, REPO, &store).unwrap();
+    commit_proposals(
+        vec![proposal(REPEAT_KEY, wording)],
+        OWNER,
+        REPO,
+        &store,
+        &Authors::default(),
+    )
+    .unwrap();
+    commit_proposals(
+        vec![proposal(REPEAT_KEY, wording)],
+        OWNER,
+        REPO,
+        &store,
+        &Authors::default(),
+    )
+    .unwrap();
     let entry = crate::activity::tests::only_entry(&store, OWNER, REPO);
     assert_eq!(entry.area, ActivityArea::Memory);
     assert_eq!(
@@ -255,6 +305,7 @@ fn a_condense_commit_over_a_damaged_journal_reports_the_miss() {
         OWNER,
         REPO,
         &store,
+        &Authors::default(),
     )
     .unwrap();
     assert_eq!(commit.written, 1);

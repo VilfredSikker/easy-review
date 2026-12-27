@@ -3,12 +3,13 @@ use std::sync::Arc;
 
 use er_core::activity::ActivityResult;
 use er_core::dispositions::DispositionKind;
+use er_core::github_feedback::Authors;
 use er_core::memory_condense::{apply_rule, RuleOutcome};
 use er_git::Git;
 use er_store::kinds::memory_feedback::collect_feedback;
 use er_store::ArtifactStore;
 
-use crate::agent_jobs::memory_condense::{condense_repo, rule_input};
+use crate::agent_jobs::memory_condense::{condense_repo, feedback_authors, rule_input};
 use crate::deps::WorkspaceDeps;
 use crate::handle::ActorMsg;
 use crate::protocol::TabContext;
@@ -22,15 +23,16 @@ pub(crate) fn learns_from(kind: DispositionKind) -> bool {
 
 #[cfg(test)]
 pub(crate) fn run(store: &ArtifactStore, owner: &str, repo: &str) -> anyhow::Result<RuleOutcome> {
-    Ok(learn(store, owner, repo)?.value)
+    Ok(learn(store, owner, repo, &Authors::default())?.value)
 }
 
 fn learn(
     store: &ArtifactStore,
     owner: &str,
     repo: &str,
+    authors: &Authors,
 ) -> anyhow::Result<crate::activity::Journaled<RuleOutcome>> {
-    if rule_input(&collect_feedback(store, owner, repo)).is_empty() {
+    if rule_input(&collect_feedback(store, owner, repo, authors)).is_empty() {
         return Ok(crate::activity::Journaled::default());
     }
     let now = er_core::clock::now_rfc3339();
@@ -42,7 +44,7 @@ fn learn(
         crate::activity::user("dismiss_finding"),
         ActivityResult::Waiting,
         |entries| {
-            let groups = rule_input(&collect_feedback(store, owner, repo));
+            let groups = rule_input(&collect_feedback(store, owner, repo, authors));
             outcome = apply_rule(entries, &groups, &now);
             Ok(())
         },
@@ -75,7 +77,7 @@ pub(crate) fn after_dismissal(deps: &WorkspaceDeps, context: &TabContext, tx: Se
         let Some((owner, repo)) = condense_repo(&*git, &repo_root, remote_repo.as_deref()) else {
             return;
         };
-        let messages = match learn(&store, &owner, &repo) {
+        let messages = match learn(&store, &owner, &repo, &feedback_authors()) {
             Ok(outcome) => vec![notice(&outcome.value), outcome.missed],
             Err(error) => vec![Some(format!(
                 "Memory could not learn from the dismissal: {error:#}"

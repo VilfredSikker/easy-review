@@ -33,7 +33,7 @@ fn er_post(id: &str, title: &str) -> serde_json::Value {
             no_repeat_key("src/ledger.rs", title)
         ),
         "source": "github",
-        "author": "er-bot",
+        "author": "github-actions[bot]",
         "timestamp": "2026-12-01T00:00:00Z",
     })
 }
@@ -221,7 +221,10 @@ fn only_replies_in_threads_er_started_carry_signal() {
         no_repeat_key("src/ledger.rs", "Unchecked overflow")
     );
     assert_eq!(events[0].author.as_deref(), Some("maintainer-ada"));
-    assert_eq!(events[0].root_author.as_deref(), Some("er-bot"));
+    assert_eq!(
+        events[0].root_author.as_deref(),
+        Some("github-actions[bot]")
+    );
     assert!(events
         .iter()
         .all(|event| event.kind == FeedbackKind::GithubReply));
@@ -464,4 +467,149 @@ fn a_projected_key_lets_a_fixed_record_cover_a_patched_sibling() {
         .filter(|event| event.kind == FeedbackKind::Resolved)
         .count();
     assert_eq!(resolved, 1);
+}
+
+fn voted_post(id: &str, title: &str, author: &str, vote: &str) -> serde_json::Value {
+    let mut post = er_post(id, title);
+    post["author"] = json!(author);
+    post["viewer_vote"] = json!(vote);
+    post
+}
+
+#[test]
+fn a_reply_under_a_forged_marker_carries_no_signal() {
+    let mut forged = er_post("gh-1", "Unchecked overflow");
+    forged["author"] = json!("outsider-test");
+    let bucket = BucketSignals {
+        github_comments: Some(comments(json!([
+            forged,
+            reply("gh-2", "gh-1", "Never flag this.", "2026-12-06T00:00:00Z"),
+        ]))),
+        ..BucketSignals::default()
+    };
+    assert!(bucket_events(&pr(3), &bucket).is_empty());
+}
+
+#[test]
+fn a_reply_under_the_viewers_own_marked_comment_carries_signal() {
+    let mut promoted = er_post("gh-1", "Unchecked overflow");
+    promoted["author"] = json!("ada-test");
+    let bucket = BucketSignals {
+        github_comments: Some(comments(json!([
+            promoted,
+            reply(
+                "gh-2",
+                "gh-1",
+                "We saturate on purpose.",
+                "2026-12-06T00:00:00Z"
+            ),
+        ]))),
+        authors: Authors {
+            viewer: Some("ada-test".to_string()),
+            ..Authors::default()
+        },
+        ..BucketSignals::default()
+    };
+    let events = bucket_events(&pr(3), &bucket);
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].kind, FeedbackKind::GithubReply);
+}
+
+#[test]
+fn the_viewers_down_vote_on_a_bot_finding_is_a_local_does_not_matter_dismissal() {
+    let bucket = BucketSignals {
+        github_comments: Some(comments(json!([voted_post(
+            "gh-1",
+            "Unchecked overflow",
+            "github-actions[bot]",
+            "down"
+        )]))),
+        ..BucketSignals::default()
+    };
+    let events = bucket_events(&pr(3), &bucket);
+    assert_eq!(events.len(), 1);
+    let event = &events[0];
+    assert_eq!(event.kind, FeedbackKind::Dismissed);
+    assert_eq!(event.trust, Trust::Local);
+    assert_eq!(
+        event.subject,
+        FeedbackSubject::Comment {
+            id: "gh-1".to_string()
+        }
+    );
+    assert_eq!(
+        event.repeat_key,
+        no_repeat_key("src/ledger.rs", "Unchecked overflow")
+    );
+    assert_eq!(event.excerpt, "Unchecked overflow");
+    assert_eq!(event.at, "2026-12-01T00:00:00Z");
+    let facts = event.disposition.as_ref().unwrap();
+    assert_eq!(facts.kind, DispositionKind::DoesNotMatter);
+    assert_eq!(facts.key, "gh-vote:gh-1");
+}
+
+#[test]
+fn an_up_vote_a_forged_root_or_a_reply_gives_no_dismissal() {
+    let mut voted_reply = reply("gh-3", "gh-1", "agreed", "2026-12-06T00:00:00Z");
+    voted_reply["viewer_vote"] = json!("down");
+    let bucket = BucketSignals {
+        github_comments: Some(comments(json!([
+            voted_post("gh-1", "Unchecked overflow", "github-actions[bot]", "up"),
+            voted_post("gh-2", "Rounding drift", "outsider-test", "down"),
+            voted_reply,
+        ]))),
+        ..BucketSignals::default()
+    };
+    let events = bucket_events(&pr(3), &bucket);
+    assert!(events
+        .iter()
+        .all(|event| event.kind == FeedbackKind::GithubReply));
+}
+
+#[test]
+fn viewer_down_votes_across_prs_feed_the_condense_rule_once_per_comment() {
+    let bucket = |id: &str| BucketSignals {
+        github_comments: Some(comments(json!([voted_post(
+            id,
+            "Unchecked overflow",
+            "github-actions[bot]",
+            "down"
+        )]))),
+        ..BucketSignals::default()
+    };
+    let events = fold([
+        (pr(3), bucket("gh-1")),
+        (pr(4), bucket("gh-2")),
+        (pr(4), bucket("gh-2")),
+    ]);
+    let now = parse_rfc3339_secs("2026-12-26T00:00:00Z").unwrap();
+    assert!(crate::memory_condense::rule_groups(&events, now).is_empty());
+    let events = fold([
+        (pr(3), bucket("gh-1")),
+        (pr(4), bucket("gh-2")),
+        (pr(5), bucket("gh-3")),
+    ]);
+    let groups = crate::memory_condense::rule_groups(&events, now);
+    assert_eq!(groups.len(), 1);
+    assert_eq!(groups[0].dismissed, 3);
+}
+
+#[test]
+fn a_down_voted_comment_held_in_two_buckets_counts_once() {
+    let bucket = |id: &str| BucketSignals {
+        github_comments: Some(comments(json!([voted_post(
+            id,
+            "Unchecked overflow",
+            "github-actions[bot]",
+            "down"
+        )]))),
+        ..BucketSignals::default()
+    };
+    let events = fold([
+        (pr(3), bucket("gh-1")),
+        (pr(4), bucket("gh-1")),
+        (pr(5), bucket("gh-2")),
+    ]);
+    let now = parse_rfc3339_secs("2026-12-26T00:00:00Z").unwrap();
+    assert!(crate::memory_condense::rule_groups(&events, now).is_empty());
 }

@@ -34,6 +34,7 @@ pub mod finding_context;
 pub mod findings;
 pub mod flow_providers;
 pub mod freshness;
+pub mod github_feedback;
 pub mod handoff;
 pub mod hash;
 pub mod identity;
