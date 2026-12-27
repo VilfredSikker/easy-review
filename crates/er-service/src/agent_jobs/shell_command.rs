@@ -15,16 +15,56 @@ pub struct ShellCommandRequest<'a> {
     pub log_tx: std::sync::mpsc::Sender<AgentLogEntry>,
 }
 
-#[expect(
-    clippy::literal_string_with_formatting_args,
-    reason = "{base}/{branch}/{repo}/{output} are template placeholders, not format args"
-)]
+const PLACEHOLDERS: [(&str, u8); 4] = [
+    ("{base}", 1),
+    ("{branch}", 2),
+    ("{repo}", 3),
+    ("{output}", 4),
+];
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Quoting {
+    Bare,
+    Single,
+    Double,
+}
+
+fn parameter_in(quoting: Quoting, position: u8) -> String {
+    match quoting {
+        Quoting::Bare => format!("\"${position}\""),
+        Quoting::Double => format!("${{{position}}}"),
+        Quoting::Single => format!("'\"${position}\"'"),
+    }
+}
+
 pub fn substitute(shell_cmd: &str) -> String {
-    shell_cmd
-        .replace("{base}", "\"$1\"")
-        .replace("{branch}", "\"$2\"")
-        .replace("{repo}", "\"$3\"")
-        .replace("{output}", "\"$4\"")
+    let mut script = String::with_capacity(shell_cmd.len());
+    let mut quoting = Quoting::Bare;
+    let mut rest = shell_cmd;
+    while !rest.is_empty() {
+        let placeholder = PLACEHOLDERS
+            .iter()
+            .find_map(|(name, position)| rest.strip_prefix(name).map(|tail| (tail, *position)));
+        if let Some((tail, position)) = placeholder {
+            script.push_str(&parameter_in(quoting, position));
+            rest = tail;
+            continue;
+        }
+        let mut chars = rest.chars();
+        let Some(next) = chars.next() else {
+            break;
+        };
+        script.push(next);
+        match (quoting, next) {
+            (Quoting::Bare, '\'') => quoting = Quoting::Single,
+            (Quoting::Single, '\'') | (Quoting::Double, '"') => quoting = Quoting::Bare,
+            (Quoting::Bare, '"') => quoting = Quoting::Double,
+            (Quoting::Bare | Quoting::Double, '\\') => script.extend(chars.next()),
+            _ => {}
+        }
+        rest = chars.as_str();
+    }
+    script
 }
 
 fn placeholder_values(base: &str, branch: &str, repo: &str, er_dir: &str) -> [String; 4] {
@@ -144,7 +184,8 @@ pub fn launch_shell_command(request: ShellCommandRequest<'_>) -> Result<AgentPro
     })
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 mod tests {
     use super::*;
 
@@ -176,16 +217,31 @@ mod tests {
 
     #[test]
     fn a_hostile_branch_name_stays_one_literal_argument_however_the_template_quotes_it() {
-        let branch = "x$(printf pwned)`printf pwned`;printf pwned";
-        for template in [
-            "printf '%s' {branch}",
-            "printf '%s' \"{branch}\"",
-            "printf '%s' \"on {branch}\"",
+        let branch = "x$(printf pwned)`printf pwned`;printf  pwned *";
+        for (template, expected) in [
+            ("printf '%s|' {branch}", format!("{branch}|")),
+            ("printf '%s|' \"{branch}\"", format!("{branch}|")),
+            ("printf '%s|' \"on {branch}\"", format!("on {branch}|")),
+            ("printf '%s|' '{branch}'", format!("{branch}|")),
+            (
+                "printf '%s|' 'on {branch} now'",
+                format!("on {branch} now|"),
+            ),
+            (
+                "printf '%s|' \"\\\"{branch}\\\"\"",
+                format!("\"{branch}\"|"),
+            ),
         ] {
-            let output = run_template(template, branch);
-            assert!(!output.contains("pwnedpwned"), "{template}: {output}");
-            assert!(output.ends_with(branch), "{template}: {output}");
+            assert_eq!(run_template(template, branch), expected, "{template}");
         }
+    }
+
+    #[test]
+    fn a_placeholder_becomes_a_parameter_quoted_for_where_it_sits() {
+        assert_eq!(
+            substitute("a {branch} \"b {branch}\" 'c {branch}' \\'{branch}"),
+            "a \"$2\" \"b ${2}\" 'c '\"$2\"'' \\'\"$2\""
+        );
     }
 
     #[test]
