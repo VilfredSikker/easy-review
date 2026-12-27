@@ -14,7 +14,7 @@ let page: Page;
 beforeAll(async () => {
   server = await createServer({
     root,
-    configFile: `${root}vite.config.ts`,
+    configFile: `${root}vite.base.ts`,
     cacheDir: join(tmpdir(), "er-flat-diff-vite"),
     logLevel: "silent",
     server: { port: 0, strictPort: false, hmr: false },
@@ -198,6 +198,28 @@ describe("loading files while the view moves", () => {
     await page.waitForTimeout(300);
     await drive((h) => h.release());
     await shown("third version");
+  }, 40_000);
+});
+
+describe("a list that is not shown", () => {
+  const held = () => page.evaluate(() => document.querySelector('[data-list="diff"]')?.getAttribute("data-keys-held"));
+
+  it("holds no keys, keeps its last rows painted and reads nothing until it is shown", async () => {
+    await open({ tabs: { 1: [file("a")] } });
+    await shown("line 0");
+    await page.waitForFunction(() => document.querySelector('[data-list="diff"]')?.getAttribute("data-keys-held") === "1");
+    await drive((h) => h.show(false));
+    await page.waitForFunction(() => document.querySelector('[data-list="diff"]')?.getAttribute("data-keys-held") === "0");
+    const before = (await drive((h) => h.requests)).length;
+    await setFiles([{ ...file("a"), hash: "second", lines: ["second version"] }]);
+    await page.waitForTimeout(400);
+    expect(await page.getByText("line 0").count()).toBeGreaterThan(0);
+    expect(await page.getByText("second version").count()).toBe(0);
+    expect((await drive((h) => h.requests)).slice(before).flat()).not.toContain("second");
+    expect(await held()).toBe("0");
+    await drive((h) => h.show(true));
+    await shown("second version");
+    expect(await held()).toBe("1");
   }, 40_000);
 });
 

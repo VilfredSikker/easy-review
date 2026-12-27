@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { getNavigator } from "$lib/nav/navigator";
+  import { getDiffLists } from "$lib/diffList/diffLists.svelte";
   import type { ArenaRunView, ArenaRunSummary } from "$lib/types/arena";
   import {
     endedRunNotice,
@@ -22,6 +24,10 @@
   import ArenaVoteLegend from "$lib/components/arena/ArenaVoteLegend.svelte";
   import VerificationView from "$lib/components/arena/VerificationView.svelte";
   import { startWindowDrag } from "$lib/windowDrag";
+
+  const nav = getNavigator();
+
+  const diffLists = getDiffLists();
 
   export type ArenaLayoutMode = "bracket" | "matrix" | "funnel";
 
@@ -255,7 +261,7 @@
             onSelect={(id) => (pickedId = id)}
           />
           {#if selectedId}
-            <ArenaFindingDetail {snapshot} findingId={selectedId} readOnly onOpenInDiff={(p) => void arena.openFileInDiff(p)} />
+            <ArenaFindingDetail {snapshot} findingId={selectedId} readOnly onOpenInDiff={(p) => void arena.openFileInDiff(nav, diffLists, p)} />
           {/if}
         </div>
       {:else}
@@ -316,7 +322,7 @@
               excluded={selectedId ? excluded.has(selectedId) : false}
               onToggleExcluded={(id) => arena.toggleImportExcluded(run.id, id)}
               onKeepAnyway={access.keepAnyway ? (id) => void arena.keepAnyway(run.id, id) : undefined}
-              onOpenInDiff={(p) => void arena.openFileInDiff(p)}
+              onOpenInDiff={(p) => void arena.openFileInDiff(nav, diffLists, p)}
             />
           </div>
         {/if}

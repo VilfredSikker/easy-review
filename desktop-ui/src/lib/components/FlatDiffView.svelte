@@ -7,15 +7,18 @@
   import { sessionResource } from "$lib/stores/sessionResource.svelte";
   import { diffResource, loadHashedHunks } from "$lib/stores/diffResource.svelte";
   import { layoutPanels } from "$lib/stores/layoutPanels.svelte";
-  import { diffSel } from "$lib/stores/diffSelection.svelte";
-  import { diffScroll } from "$lib/stores/diffScroll.svelte";
   import { diffPreview } from "$lib/stores/diffPreview.svelte";
   import { imagePreview } from "$lib/stores/imagePreview.svelte";
   import DocumentPreviewRow from "./DocumentPreviewRow.svelte";
-  import { diffNav } from "$lib/stores/diffNav.svelte";
+  import type { DiffNavigator } from "$lib/stores/diffNav.svelte";
+  import { pendingStep, type PendingFile, type PendingPillar, type PendingStep } from "$lib/diffList/pendingTarget";
+  import type { TabKey } from "$lib/protocol/generated/TabKey";
+  import { getDiffList } from "$lib/diffList/diffListState";
+  import { getListGate } from "$lib/diffList/listGate";
+  import type { DiffListName } from "$lib/diffList/diffLists.svelte";
+  import { sourceOfView } from "$lib/diffSource";
   import { aiFindingFilter } from "$lib/stores/aiFindingFilter.svelte";
   import { aiReviewFilter } from "$lib/stores/aiReviewFilter.svelte";
-  import { findingsVisibility } from "$lib/stores/findingsVisibility.svelte";
   import DiffComposer from "./DiffComposer.svelte";
   import ComposerScrollBack from "./ComposerScrollBack.svelte";
   import FileHeaderRow from "./diff-rows/FileHeaderRow.svelte";
@@ -33,14 +36,12 @@
   import PillarHeaderRow from "./diff-rows/PillarHeaderRow.svelte";
   import TourRail from "./TourRail.svelte";
   import FileMapRuler from "./FileMapRuler.svelte";
-  import { lineCommitStore } from "$lib/stores/lineCommits.svelte";
   import { attributionWanted, commitSlots, lineCommitColor, markLinesActive } from "$lib/lineCommitMarks";
   import { activePillarAt, fileEntryRow, pillarHeaderSpecs, railPillars } from "$lib/tourModel";
   import ReferenceRuler from "./ReferenceRuler.svelte";
   import ReferenceUsagesPopover from "./ReferenceUsagesPopover.svelte";
   import DiffSearchBar from "./DiffSearchBar.svelte";
   import { collectDiffUsageSources } from "$lib/diffUsageSources";
-  import { refHighlight } from "$lib/stores/referenceHighlight.svelte";
   import { keptStop, rowShift, SearchLoads, searchNote } from "$lib/searchLoads";
   import {
     buildRulerMarks,
@@ -58,9 +59,7 @@
     unifiedLineSide,
     type CrossFileFlatRow,
   } from "$lib/diffRenderModel";
-  import { diffFileCollapse } from "$lib/stores/diffFileCollapse.svelte";
   import { expandedRowHeights } from "$lib/expandedLines";
-  import { expandedLines } from "$lib/stores/expandedLines.svelte";
   import { splitRowsFor, unifiedPairsFor } from "$lib/hunkPairing";
   import { filesByPath } from "$lib/fileLookup";
   import { SpanOverlay } from "$lib/spanOverlay";
@@ -156,12 +155,32 @@
 
   interface Props {
     viewModeOverride?: DiffViewMode | null;
+    view?: DiffListName;
+    onpillar?: (pillarId: string) => void;
+    tab?: TabKey | null;
   }
-  const { viewModeOverride = null }: Props = $props();
+  const { viewModeOverride = null, view = "diff", onpillar, tab = null }: Props = $props();
 
-  const snapshot = $derived(pageView.current);
-  $effect(() => { diffPreview.sync(snapshot); });
-  $effect(() => { imagePreview.sync(snapshot); });
+  const {
+    nav: diffNav,
+    scroll: diffScroll,
+    collapse: diffFileCollapse,
+    expanded: expandedLines,
+    highlight: refHighlight,
+    selection: diffSel,
+    lineCommits: lineCommitStore,
+    findings: findingsVisibility,
+  } = getDiffList();
+  const gate = getListGate();
+  const active = $derived(gate.visible);
+  const tourActive = $derived(view === "tour");
+
+  const snapshot = $derived.by(() => {
+    for (const key of gate.keys()) gate.read(key);
+    return gate.hold("page", () => pageView.current);
+  });
+  $effect(() => { if (active) diffPreview.sync(snapshot); });
+  $effect(() => { if (active) imagePreview.sync(snapshot); });
   // Order files to match the tree (folders-first, alphabetical, single-child
   // folder chains collapsed). Reuses the memoized buildTree + flattenForNav
   // already used by keyboard nav (`j`/`k`), so tree and diff render in lockstep.
@@ -171,7 +190,7 @@
     const byPath = new Map(all.map((f) => [f.path, f]));
     // Tour mode: order files by the tour's pillar sequence so each pillar's
     // files are contiguous (its header is injected before the first one).
-    if (snapshot?.mode === "tour" && snapshot.tour?.pillars?.length) {
+    if (tourActive && snapshot?.tour?.pillars?.length) {
       const out: FileView[] = [];
       // eslint-disable-next-line svelte/prefer-svelte-reactivity -- local dedup set used only while this derived builds its list
       const seen = new Set<string>();
@@ -204,7 +223,7 @@
 
   const treeHidden = $derived(!layoutPanels.tree);
   const viewMode = $derived<DiffViewMode>(viewModeOverride ?? app.diffViewMode);
-  const mode = $derived(snapshot?.mode ?? "branch");
+  const mode = $derived(tourActive ? "tour" : sourceOfView(snapshot));
   /** What the column draws. Keyboard nav (`moveFile` in keyboard.ts) still
    *  orders from the snapshot's full list, so `j`/`k` can select a file Hide
    *  reviewed took out; that is a known gap, not handled here. */
@@ -289,7 +308,6 @@
     if (!wrapEnabled || bandWidthPx <= 0) return null;
     return wrapColsForWidth(Math.max(0, bandWidthPx / 2 - GUTTER_PX - CELL_HPAD_PX), charWPx);
   });
-  const tourActive = $derived(snapshot?.mode === "tour");
   const tourPillars = $derived(tourActive ? (snapshot?.tour?.pillars ?? []) : []);
   const pillarHeaders = $derived(pillarHeaderSpecs(tourPillars, files));
   const baseCrossFileModel = $derived(
@@ -574,6 +592,8 @@
   const _updateScrollTop = makeScrollThrottle((top) => { scrollTopPx = top; });
 
   let lastViewKey: string | null = null;
+  let held: { target: PendingPillar | PendingFile; top: number } | null = null;
+  let holdQueued = false;
   let scrollSaveTimer: ReturnType<typeof setTimeout> | null = null;
   let treeFollowTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -592,6 +612,7 @@
     const top = scrollEl.scrollTop;
     scrollTopLivePx = top;
     _updateScrollTop(top);
+    releaseTarget(top);
     if (scrollSaveTimer) clearTimeout(scrollSaveTimer);
     const curKey = snapshotKey;
     scrollSaveTimer = setTimeout(() => {
@@ -606,8 +627,63 @@
     }, 200);
   }
 
+  function currentStep(): PendingStep {
+    const pillar = diffScroll.pendingPillar;
+    const file = diffNav.pendingFile;
+    if (pillar === null && file === null) return { kind: "none" };
+    return pendingStep({
+      pillar,
+      file,
+      shownTab: tab,
+      pillarsKnown: tourPillars.length > 0,
+      model: crossFileModel,
+    });
+  }
+
+  function dropTarget(target: PendingPillar | PendingFile): void {
+    if ("id" in target) diffScroll.pendingPillar = null;
+    else diffNav.pendingFile = null;
+    if (held?.target === target) held = null;
+  }
+
+  function releaseFile(): void {
+    if (held !== null && !("id" in held.target)) held = null;
+  }
+
+  function holdTarget(target: PendingPillar | PendingFile, row: number): void {
+    if (!scrollEl) return;
+    const fresh = held?.target !== target;
+    applyScrollTop(effectiveGeometry.cumulativeOffsets[row] ?? 0);
+    held = { target, top: scrollEl.scrollTop };
+    if (!fresh || "id" in target) return;
+    const file = files.find((f) => f.path === target.path);
+    if (file?.is_lazy_stub) void requestLazyFiles([file.source_index]);
+  }
+
+  function queueHold(): void {
+    if (holdQueued) return;
+    holdQueued = true;
+    void tick().then(() => {
+      holdQueued = false;
+      const step = currentStep();
+      if (step.kind === "hold") holdTarget(step.target, step.row);
+    });
+  }
+
+  function releaseTarget(top: number): void {
+    if (held === null || (held.target !== diffScroll.pendingPillar && held.target !== diffNav.pendingFile)) return;
+    if (held.target.tab !== tab || Math.abs(top - held.top) <= 1) return;
+    dropTarget(held.target);
+  }
+
   $effect(() => {
     if (!scrollEl) return;
+    const step = active ? currentStep() : ({ kind: "none" } as const);
+    if (step.kind === "drop") dropTarget(step.target);
+    if (lastViewKey === snapshotKey && step.kind === "hold") {
+      void effectiveGeometry.cumulativeOffsets[step.row];
+      queueHold();
+    }
     if (lastViewKey === snapshotKey) return;
     // Consume pending scroll override (e.g. file-tree click that also triggers select_file).
     const pending = diffNav.pendingScrollPx;
@@ -620,7 +696,11 @@
     _spanOverlay.clear();
     _deadStubs.clear();
     lastViewKey = snapshotKey;
-    tick().then(() => { if (scrollEl) scrollEl.scrollTop = top; });
+    tick().then(() => {
+      const next = currentStep();
+      if (next.kind === "hold") holdTarget(next.target, next.row);
+      else if (scrollEl) scrollEl.scrollTop = top;
+    });
   });
 
   // ── In-panel horizontal scroll (word wrap off) ────────────────────────────
@@ -879,7 +959,7 @@
   // fought.
   let _prevReviewedTour = new Set<string>();
   $effect(() => {
-    if (snapshot?.mode !== "tour") {
+    if (!tourActive) {
       _prevReviewedTour = new Set();
       return;
     }
@@ -925,7 +1005,8 @@
   const REQUEST_FILE_BATCH = 12;
 
   async function requestLazyFiles(sourceIndices: number[]): Promise<void> {
-    const fresh = (pageView.current?.files ?? []).filter(
+    if (!active) return;
+    const fresh = (snapshot?.files ?? []).filter(
       (f) => sourceIndices.includes(f.source_index) && !_requestingFiles.has(f.cache_key),
     );
     if (fresh.length === 0) return;
@@ -1189,7 +1270,7 @@
       const file = highlightTarget(filePath);
       if (!file) continue;
       const spanKey = highlightCache.key(file.path, file.cache_key, syntaxTheme.id);
-      const source = pageView.current?.files?.find((f) => f.path === file.path);
+      const source = snapshot?.files?.find((f) => f.path === file.path);
       if (!source) continue;
       const snapFile = displayedFile(source);
       if (shouldSkipHighlightApply(snapFile, _spansAppliedKeys.has(spanKey))) {
@@ -1251,8 +1332,8 @@
             highlight_ms: Math.round(performance.now() - tHighlight),
             lines: hunks.reduce((n, h) => n + h.lines.length, 0),
           });
-          if (!pageView.current) return;
-          const live = pageView.current.files?.find((f) => f.path === file.path);
+          if (!snapshot) return;
+          const live = snapshot.files?.find((f) => f.path === file.path);
           if (!live || requestCacheKey !== live.cache_key) return;
           if (!hunksHaveColor(hunks)) {
             _highlightFailedKeys.add(spanKey);
@@ -1698,7 +1779,8 @@
   }
 
   $effect(() => {
-    diffNav.register({
+    if (!active) return;
+    const navigator: DiffNavigator = {
       scrollToRow: (rowIdx, align) => {
         if (!scrollEl) return;
         const top = effectiveGeometry.cumulativeOffsets[rowIdx] ?? 0;
@@ -1718,12 +1800,14 @@
       getFiles: () => files,
       getVisibleFilePath: () => visibleFilePath,
       getActivePillarId: () => activePillarId,
+      releaseFile,
       getFindingPath: (id) => getFinding(id)?.file,
       ensureRaw: async (path) => {
         if (snapshot && diffPreview.ensureRaw(snapshot, path)) await tick();
       },
-    });
-    return () => diffNav.unregister();
+    };
+    diffNav.register(navigator);
+    return () => diffNav.unregister(navigator);
   });
 
   let dragGeometry: EffectiveGeometry | null = $state(null);
@@ -2131,7 +2215,7 @@
     </div>
   {/if}
 
-  {#if snapshot && mode !== "tour"}
+  {#if snapshot && !tourActive}
     <DiffToolbar
       {viewMode}
       onViewMode={(m) => app.setDiffViewMode(m)}
@@ -2150,7 +2234,10 @@
       pillars={railGroups}
       {activePillarId}
       currentPath={visibleFilePath}
-      onpillar={(id) => diffNav.scrollToPillar(id)}
+      onpillar={(id) => {
+        onpillar?.(id);
+        diffNav.scrollToPillar(id);
+      }}
       onjump={jumpToFile}
       ontogglefile={toggleTourFile}
       onreviewpillar={reviewPillar}
@@ -2414,7 +2501,7 @@
       matchOpts={refHighlight.matchOptions}
     />
   {/if}
-  {#if refHighlight.popoverOpen && refHighlight.identifier !== null}
+  {#if active && refHighlight.popoverOpen && refHighlight.identifier !== null}
     <ReferenceUsagesPopover
       identifier={refHighlight.identifier}
       usages={usageLinesAll}

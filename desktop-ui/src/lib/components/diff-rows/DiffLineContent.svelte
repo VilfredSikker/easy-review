@@ -1,15 +1,16 @@
 <script lang="ts">
+  import { getDiffList } from "$lib/diffList/diffListState";
   import { correctSyntaxColor, type DiffBgKind } from "$lib/diffContrast";
   import { hasColoredSyntaxSpans } from "$lib/highlightPlan";
   import { drawnText, isLongLine } from "$lib/lineWrap";
   import { mergeWordDiffWithSyntax, type RenderSegment } from "$lib/mergeWordDiffWithSyntax";
   import { splitSegmentsByIdentifier, type RefSegment } from "$lib/referenceHighlight";
-  import { expandedLines } from "$lib/stores/expandedLines.svelte";
-  import { refHighlight } from "$lib/stores/referenceHighlight.svelte";
   import { themeByName } from "$lib/themes";
   import { sessionResource } from "$lib/stores/sessionResource.svelte";
   import type { SpanView } from "$lib/pageTypes";
   import type { Span as WordSpan } from "$lib/wordDiff";
+
+  const { expanded: expandedLines, highlight: refHighlight } = getDiffList();
 
   interface Props {
     text: string;

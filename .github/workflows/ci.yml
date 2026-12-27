@@ -162,15 +162,16 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: desktop-ui/.tmp/.eslintcache
-          key: eslint-${{ runner.os }}-${{ hashFiles('desktop-ui/bun.lock', 'desktop-ui/.bun-version', 'desktop-ui/eslint.config.js', 'desktop-ui/tsconfig.json', 'desktop-ui/scripts/lint.ts', 'desktop-ui/scripts/eslint-rules/**') }}-${{ github.sha }}
+          key: eslint-${{ runner.os }}-${{ hashFiles('desktop-ui/bun.lock', 'desktop-ui/.bun-version', 'desktop-ui/eslint.config.js', 'desktop-ui/tsconfig.json', 'desktop-ui/vite.config.ts', 'desktop-ui/vite.base.ts', 'desktop-ui/scripts/lint.ts', 'desktop-ui/scripts/eslint-rules/**') }}-${{ github.sha }}
           restore-keys: |
-            eslint-${{ runner.os }}-${{ hashFiles('desktop-ui/bun.lock', 'desktop-ui/.bun-version', 'desktop-ui/eslint.config.js', 'desktop-ui/tsconfig.json', 'desktop-ui/scripts/lint.ts', 'desktop-ui/scripts/eslint-rules/**') }}-
+            eslint-${{ runner.os }}-${{ hashFiles('desktop-ui/bun.lock', 'desktop-ui/.bun-version', 'desktop-ui/eslint.config.js', 'desktop-ui/tsconfig.json', 'desktop-ui/vite.config.ts', 'desktop-ui/vite.base.ts', 'desktop-ui/scripts/lint.ts', 'desktop-ui/scripts/eslint-rules/**') }}-
       # The ratchet gate (ADR 0038), the type check (bun's test runner does
       # not type-check, so a renamed field passes the tests), then the suite
       # they protect: scripts and the desktop unit tests (the IPC allowlist
       # test among them).
       - run: bun run lint
       - run: bun run check
+      - run: bun run build
       - run: bun run test
 
   # The browser tests load page_runtime.js from the desktop crate and the fixture

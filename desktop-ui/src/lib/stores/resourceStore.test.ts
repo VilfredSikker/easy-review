@@ -190,15 +190,17 @@ describe("ResourceStore", () => {
     await store.whenAt({ kind: "settings" }, 99);
   });
 
-  it("drops a key's content when its last holder releases it", async () => {
+  it("drops a key's content once the linger after its last holder's release ends", async () => {
     const backend = fakeBackend();
-    const store = new ResourceStore(backend.client, 60_000);
+    const store = new ResourceStore(backend.client, 60_000, undefined, 20);
     const first = store.show(TABS);
     const second = store.show(TABS);
     await settle();
     first();
     expect(heldTabs(store)).toBeDefined();
     second();
+    expect(heldTabs(store)).toBeDefined();
+    await new Promise((r) => setTimeout(r, 40));
     expect(heldTabs(store)).toBeUndefined();
   });
 

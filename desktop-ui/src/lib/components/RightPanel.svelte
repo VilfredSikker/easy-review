@@ -3,7 +3,7 @@
   import { app } from "$lib/stores/app.svelte";
   import { pageView } from "$lib/stores/pageView.svelte";
   import { commentsAuthorFilter } from "./rpanel/commentsAuthorFilter.svelte";
-  import { reviewPageTabKey } from "$lib/stores/reviewPageModel";
+  import { viewTabIdentity } from "$lib/nav/tabIdentity";
   import { useReviewerFilterSync } from "./rpanel/reviewerFilter.svelte";
   import { aiReviewFilter } from "$lib/stores/aiReviewFilter.svelte";
   import FindingsTab from "./rpanel/FindingsTab.svelte";
@@ -58,7 +58,7 @@
       aiReviewFilter.filter,
       app.commentVisibility,
       files,
-      commentsAuthorFilter.authorFor(reviewPageTabKey(pageView.current)),
+      commentsAuthorFilter.authorFor(viewTabIdentity(pageView.current)),
     ),
   );
   const fileCount = $derived(files?.length ?? 0);

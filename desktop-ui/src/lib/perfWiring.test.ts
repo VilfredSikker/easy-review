@@ -27,8 +27,12 @@ describe("perf wiring", () => {
     expect(read("./stores/pageView.svelte.ts")).toContain("changed: changed.length");
   });
 
-  it("adds the page mode to the stall context", () => {
-    expect(read("../main.ts")).toContain("page_mode: pageView.current?.mode");
+  it("starts the monitor in the root layout with the route and page mode in the stall context", () => {
+    const layout = read("../routes/+layout.svelte");
+    expect(layout).toContain("startPerfMonitor({");
+    expect(layout).toContain('route: nav.current?.to ?? "none"');
+    expect(layout).toContain("page_mode: pageView.current?.mode");
+    expect(read("../hooks.client.ts")).not.toContain("startPerfMonitor");
   });
 
   it("registers the palette command through runPerfToggle", () => {
@@ -37,7 +41,7 @@ describe("perf wiring", () => {
     expect(menus).toContain("runPerfToggle(windowPerfHook()");
   });
 
-  it("starts dev logging from App", () => {
-    expect(read("../App.svelte")).toContain("initDevLog");
+  it("starts dev logging from the root layout", () => {
+    expect(read("../routes/+layout.svelte")).toContain("initDevLog");
   });
 });

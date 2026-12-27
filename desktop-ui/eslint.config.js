@@ -4,6 +4,8 @@ import globals from "globals";
 import tseslint from "typescript-eslint";
 import classCohesion from "./scripts/eslint-rules/class-cohesion.js";
 import moduleCohesion from "./scripts/eslint-rules/module-cohesion.js";
+import noEffect from "./scripts/eslint-rules/no-effect.js";
+import noModuleState from "./scripts/eslint-rules/no-module-state.js";
 
 const hexClass = String.raw`/(^|[\s:])[a-z-]+-\[#[0-9a-fA-F]{3,8}\]/`;
 const hexMessage =
@@ -28,16 +30,43 @@ const projectRestrictions = [
   },
 ];
 
+const navigatorOnlyCalls = [
+  {
+    selector: "CallExpression[callee.name=/^(goto|preloadCode)$/]",
+    message: "Navigate through the Navigator. goto and preloadCode are called only inside createNavigator (ADR 0161).",
+  },
+  {
+    selector: "Property > Identifier.key[name='invalidateAll']",
+    message: "Nothing reruns a load (ADR 0161).",
+  },
+];
+
+const stateImport = {
+  name: "$app/state",
+  message: "Only route files read the page (ADR 0161). Take a getter or the Navigator from context.",
+};
+const navigationImport = {
+  name: "$app/navigation",
+  message: "Only the root layout imports $app/navigation, to build the Navigator (ADR 0161).",
+};
+const loadImports = {
+  name: "$app/navigation",
+  importNames: ["invalidate", "invalidateAll", "refreshAll", "preloadData"],
+  message: "Loads and preloads never run code nobody asked for (ADR 0161).",
+};
+
 const er = {
   rules: {
     "module-cohesion": moduleCohesion,
     "class-cohesion": classCohesion,
+    "no-effect": noEffect,
+    "no-module-state": noModuleState,
   },
 };
 
 export default tseslint.config(
   {
-    ignores: ["node_modules", "dist", "storybook-static", ".tmp"],
+    ignores: ["node_modules", "dist", "storybook-static", ".tmp", ".svelte-kit"],
   },
   {
     ignores: ["src/lib/protocol/generated/**", "src/lib/types.ts"],
@@ -152,6 +181,37 @@ export default tseslint.config(
       "svelte/valid-compile": "error",
 
       "no-restricted-syntax": ["error", ...projectRestrictions],
+      "no-restricted-imports": ["error", { paths: [stateImport, navigationImport] }],
+    },
+  },
+  {
+    files: ["src/routes/**", "src/lib/nav/**"],
+    rules: { "no-restricted-syntax": ["error", ...projectRestrictions, ...navigatorOnlyCalls] },
+  },
+  {
+    files: ["src/routes/**"],
+    rules: { "no-restricted-imports": ["error", { paths: [navigationImport] }] },
+  },
+  {
+    files: ["src/routes/+layout.svelte"],
+    rules: { "no-restricted-imports": ["error", { paths: [loadImports] }] },
+  },
+  {
+    files: ["src/routes/spike/**"],
+    rules: {
+      "no-restricted-imports": ["error", { paths: [loadImports] }],
+      "no-restricted-syntax": ["error", ...projectRestrictions],
+    },
+  },
+  {
+    files: ["src/lib/**"],
+    rules: {
+      // ADR 0038
+      "svelte/no-navigation-without-resolve": "off",
+      "no-restricted-imports": [
+        "error",
+        { patterns: [{ group: ["$app", "$app/*"], message: "src/lib imports nothing from SvelteKit (ADR 0161)." }] },
+      ],
     },
   },
   {
@@ -182,6 +242,22 @@ export default tseslint.config(
       "max-params": ["warn", 5],
       "no-nested-ternary": "warn",
       "@typescript-eslint/no-non-null-assertion": "warn",
+    },
+  },
+  {
+    files: [
+      "src/routes/**",
+      "src/lib/nav/**",
+      "src/lib/backend/**",
+      "src/lib/devlog/**",
+      "src/lib/components/repoHome/**",
+      "src/lib/diffList/**",
+      "src/lib/testing/**",
+      "src/lib/stores/{diffNav,diffScroll,diffFileCollapse,expandedLines,referenceHighlight,diffSelection,lineCommits,findingsVisibility}.svelte.ts",
+    ],
+    rules: {
+      "er/no-effect": "error",
+      "er/no-module-state": "error",
     },
   },
   {

@@ -1,14 +1,16 @@
 <script lang="ts">
+  import { getNavigator } from "$lib/nav/navigator";
+  import { showPage } from "$lib/nav/entryPoints";
+  import { getDiffLists } from "$lib/diffList/diffLists.svelte";
   import type { PageView, GhReviewerSummary } from "$lib/pageTypes";
   import { pageView } from "$lib/stores/pageView.svelte";
   import { tabsResource } from "$lib/stores/tabsResource.svelte";
-  import { reviewPage } from "$lib/stores/reviewPage.svelte";
   import { openOverviewFile } from "$lib/overviewFileOpen";
   import { rightRail } from "$lib/stores/rightRail.svelte";
   import { rightPanelTab } from "$lib/stores/rightPanelTab.svelte";
   import { rightPanelFilters } from "$lib/components/rpanel/panelFilters.svelte";
   import { commentsAuthorFilter } from "$lib/components/rpanel/commentsAuthorFilter.svelte";
-  import { reviewPageTabKey } from "$lib/stores/reviewPageModel";
+  import { viewTabIdentity } from "$lib/nav/tabIdentity";
   import { githubStatusForActiveTab, resolveActivePrNumber, resolveActivePrUrl } from "$lib/prUrl";
   import { resolveContextIdentity } from "$lib/contextIdentity";
   import { sidebarWorktrees } from "$lib/sidebarReads";
@@ -21,8 +23,12 @@
   import ReviewerCommentsPopover from "./ReviewerCommentsPopover.svelte";
   import { olderApprovalNote } from "$lib/reviewerComments";
   import { asideFileGroups, checkRows, prStatus, type CheckState } from "./overviewModel";
-  import { overviewSectionId } from "./overviewNav";
+  import { overviewSectionId } from "./overviewSection";
   import OverviewSection from "./OverviewSection.svelte";
+
+  const nav = getNavigator();
+
+  const diffLists = getDiffLists();
 
   interface Props {
     snapshot?: PageView | null;
@@ -80,11 +86,11 @@
   // The popover's own default opens the Comments tab; this also narrows it to
   // the reviewer, which is what the button promises.
   function showInPanel(reviewer: GhReviewerSummary) {
-    commentsAuthorFilter.set(reviewer.reviewer, reviewPageTabKey(snap ?? null));
+    commentsAuthorFilter.set(reviewer.reviewer, viewTabIdentity(snap ?? null));
     rightPanelFilters.setKind("comment");
     rightPanelTab.set("comments");
     rightRail.expand();
-    reviewPage.show("diff");
+    void showPage(nav, "diff");
   }
 
   const h3 = "m-0 mb-2 text-[11px] font-medium uppercase tracking-[.06em] text-fg-3";
@@ -212,7 +218,7 @@
               type="button"
               class="-mx-1.5 grid grid-cols-[26px_minmax(0,1fr)_auto] items-center gap-2 rounded-[5px] px-1.5 py-[3px] text-left text-[12px] hover:bg-hover"
               title="{file.path} · ⌘-click to open the source"
-              onclick={(e) => void openOverviewFile(file.path, e)}
+              onclick={(e) => void openOverviewFile(nav, diffLists, file.path, e)}
             >
               <span class="mono rounded border border-hairline text-center text-[9px] leading-[14px] text-fg-3">{file.lang}</span>
               <span class="truncate {file.reviewed ? 'text-fg-3 line-through' : ''}">{file.name}</span>

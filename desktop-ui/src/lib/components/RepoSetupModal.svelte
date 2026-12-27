@@ -1,11 +1,14 @@
 <script lang="ts">
+  import { getNavigator } from "$lib/nav/navigator";
+  import { openSettings } from "$lib/nav/entryPoints";
   import ModalShell from "$lib/components/ui/ModalShell.svelte";
   import RepoSetupView from "$lib/components/RepoSetupView.svelte";
-  import { app } from "$lib/stores/app.svelte";
   import { closeRepoSetup, repoSetupPanel, repoSetupResource } from "$lib/stores/repoSetupResource.svelte";
   import { tasksAdapter } from "$lib/stores/tasksResource.svelte";
   import { progressLines } from "$lib/repoSetup";
   import type { AgentLogEntry } from "$lib/pageTypes";
+
+  const nav = getNavigator();
 
   const setup = $derived(repoSetupResource.setup);
   let hidden = $state<string | null>(null);
@@ -44,7 +47,7 @@
 
   function editRules() {
     accept();
-    app.openSettings("risk-rules");
+    void openSettings(nav, "risk-rules");
   }
 </script>
 

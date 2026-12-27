@@ -1,8 +1,7 @@
 import { tick } from "svelte";
 import { app } from "$lib/stores/app.svelte";
 import { pageView } from "$lib/stores/pageView.svelte";
-import { diffFileCollapse } from "$lib/stores/diffFileCollapse.svelte";
-import { diffNav } from "$lib/stores/diffNav.svelte";
+import type { DiffLists } from "$lib/diffList/diffLists.svelte";
 import { diffPreview } from "$lib/stores/diffPreview.svelte";
 import { loadHashedHunks } from "$lib/stores/diffResource.svelte";
 import type { FileView, FlatFinding, ThreadView } from "$lib/pageTypes";
@@ -36,7 +35,7 @@ export function jumpTo(id: string): void {
  * index from the current snapshot before invoking. Engine sync runs FIRST
  * (reviewed flags, navigation cursor) before the visual scroll.
  */
-export async function navigateToThread(thread: ThreadView): Promise<void> {
+export async function navigateToThread(thread: ThreadView, lists: Pick<DiffLists, "activeDiff">): Promise<void> {
   const snap = pageView.current;
   if (!snap) return;
   const currentPath = snap.files[snap.selected_file]?.path;
@@ -50,7 +49,7 @@ export async function navigateToThread(thread: ThreadView): Promise<void> {
   if (thread.file) {
     if (pageView.current) diffPreview.ensureRaw(pageView.current, thread.file);
     await tick();
-    diffFileCollapse.expand(thread.file);
+    lists.activeDiff().collapse.expand(thread.file);
     const latest = pageView.current;
     const fileSnap = latest?.files.find((f) => f.path === thread.file);
     if (fileSnap?.compacted) {
@@ -59,12 +58,12 @@ export async function navigateToThread(thread: ThreadView): Promise<void> {
     }
     await loadStub(fileSnap);
   }
-  const didScroll = await diffNav.scrollToThread(thread.id);
+  const didScroll = await lists.activeDiff().nav.scrollToThread(thread.id);
   if (didScroll) return;
 
   const owningFinding = snap.ai?.findings.find((f) => f.thread_id === thread.id);
   if (owningFinding) {
-    await diffNav.scrollToFinding(owningFinding.id, { flashId: `finding-${owningFinding.id}` });
+    await lists.activeDiff().nav.scrollToFinding(owningFinding.id, { flashId: `finding-${owningFinding.id}` });
   }
 }
 
@@ -74,7 +73,7 @@ async function loadStub(file: FileView | undefined): Promise<void> {
   if (await loadHashedHunks([file])) await tick();
 }
 
-export async function navigateToFinding(finding: FlatFinding): Promise<void> {
+export async function navigateToFinding(finding: FlatFinding, lists: Pick<DiffLists, "activeDiff">): Promise<void> {
   const snap = pageView.current;
   if (!snap) return;
   const currentPath = snap.files[snap.selected_file]?.path;
@@ -88,7 +87,7 @@ export async function navigateToFinding(finding: FlatFinding): Promise<void> {
   if (finding.file) {
     if (pageView.current) diffPreview.ensureRaw(pageView.current, finding.file);
     await tick();
-    diffFileCollapse.expand(finding.file);
+    lists.activeDiff().collapse.expand(finding.file);
     const latest = pageView.current;
     const fileSnap = latest?.files.find((f) => f.path === finding.file);
     if (fileSnap?.compacted) {
@@ -97,5 +96,5 @@ export async function navigateToFinding(finding: FlatFinding): Promise<void> {
     }
     await loadStub(fileSnap);
   }
-  await diffNav.scrollToFinding(finding.id, { flashId: `finding-${finding.id}` });
+  await lists.activeDiff().nav.scrollToFinding(finding.id, { flashId: `finding-${finding.id}` });
 }

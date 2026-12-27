@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { getDiffLists } from "$lib/diffList/diffLists.svelte";
   import { revealErFolder } from "$lib/tabCommands";
   import { readReviewJson } from "$lib/stores/annotationReads";
   import type { Ai, Confidence, FlatFinding } from "$lib/pageTypes";
@@ -6,7 +7,6 @@
   import { pageView } from "$lib/stores/pageView.svelte";
   import { tabsResource } from "$lib/stores/tabsResource.svelte";
   import { arena } from "$lib/stores/arena.svelte";
-  import { findingsVisibility } from "$lib/stores/findingsVisibility.svelte";
   import { confidenceGlyph, findingMarkLabel, findingPlaceTags } from "$lib/diffAnnotations";
   import { navigateToFinding } from "$lib/dom";
   import { copyToClipboard } from "$lib/clipboard";
@@ -48,6 +48,9 @@
   import StepBackCard from "./StepBackCard.svelte";
   import DetachedSection from "./DetachedSection.svelte";
   import { detachedCount } from "./detachedSection";
+
+  const diffLists = getDiffLists();
+  const findingsVisibility = $derived(diffLists.activeDiff().findings);
 
   interface Props {
     ai: Ai | null;
@@ -393,7 +396,7 @@
       {#if arbiterLine || notPostedLine}
         {#if showDropped}
           {#each droppedFindings as dropped (dropped.id)}
-            <button type="button" class="text-left opacity-70 hover:opacity-100" onclick={() => navigateToFinding(dropped)}>
+            <button type="button" class="text-left opacity-70 hover:opacity-100" onclick={() => navigateToFinding(dropped, diffLists)}>
               <span class="mono">{findingLocation(baseName(dropped.file), dropped.line)}</span> — {dropped.title}
             </button>
           {/each}
@@ -407,7 +410,7 @@
     <div class="group relative">
       <button
         type="button"
-        onclick={() => navigateToFinding(finding)}
+        onclick={() => navigateToFinding(finding, diffLists)}
         class="relative w-full grid gap-[3px] px-2 py-[7px] pr-16 rounded-[7px] text-left hover:bg-hover
           {here ? 'bg-accent/8' : ''} {finding.resolved ? 'opacity-50' : ''}"
       >

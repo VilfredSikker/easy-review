@@ -113,6 +113,7 @@ function backend() {
         return { key, version, value: wireBranches(key.project ?? "") };
       }) as T;
     }
+    if (command === "er_versions") return (args.keys as unknown[]).map(() => version) as T;
     if (command === "er_send") {
       version += 1;
       const sent = args.command as Command;
@@ -287,21 +288,24 @@ describe("ProjectsAdapter", () => {
     expect(calls.at(-1)?.args.keys).toEqual([{ kind: "available_branches", project: "a" }]);
   });
 
-  it("releases the branches of a project that leaves the list, and shows them again when it returns", async () => {
+  it("releases the branches of a project that leaves the list, and rechecks them when it returns", async () => {
     const { calls, projects, store } = adapter();
     await settle();
     projects.showBranches(["a", "b"]);
     await settle();
     projects.showBranches(["a"]);
-    expect(store.get(branchesKey("b"))).toBeUndefined();
+    void store.applyChanges([{ key: branchesKey("b"), version: 99 }]);
+    await settle();
     expect(store.get(branchesKey("a"))).toBeDefined();
     projects.showBranches(["a", "b"]);
     await settle();
-    const branchFetches = calls
-      .flatMap((c) => (c.command === "er_fetch" ? (c.args.keys as { kind: string; project?: string }[]) : []))
-      .filter((k) => k.kind === "branches")
-      .map((k) => k.project);
-    expect(branchFetches).toEqual(["a", "b", "b"]);
+    const branchKeys = (command: string) =>
+      calls
+        .flatMap((c) => (c.command === command ? (c.args.keys as { kind: string; project?: string }[]) : []))
+        .filter((k) => k.kind === "branches")
+        .map((k) => k.project);
+    expect(branchKeys("er_fetch")).toEqual(["a", "b"]);
+    expect(branchKeys("er_versions")).toEqual(["b"]);
   });
 });
 

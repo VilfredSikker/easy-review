@@ -59,7 +59,8 @@ describe("WorktreesAdapter", () => {
     await settle();
     activate("/b");
     await settle();
-    expect(store.get({ kind: "worktrees", root: "/a" })).toBeUndefined();
+    void store.applyChanges([{ key: { kind: "worktrees", root: "/a" }, version: 2 }]);
+    await settle();
     expect(worktrees.worktrees.filter((w) => w.is_current).map((w) => w.path)).toEqual(["/b"]);
     expect(fetched).toEqual(["/a", "/b"]);
   });
@@ -69,8 +70,9 @@ describe("WorktreesAdapter", () => {
     activate("/a");
     await settle();
     activate("");
-    expect(store.get({ kind: "worktrees", root: "/a" })).toBeUndefined();
     expect(worktrees.worktrees).toEqual([]);
+    void store.applyChanges([{ key: { kind: "worktrees", root: "/a" }, version: 2 }]);
+    await settle();
     expect(fetched).toEqual(["/a"]);
   });
 

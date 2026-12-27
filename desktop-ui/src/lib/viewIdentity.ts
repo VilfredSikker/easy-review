@@ -1,4 +1,5 @@
 import type { PageView, TabSummary } from "./pageTypes";
+import { sourceOfView } from "./diffSource";
 
 /** Fields the backend uses to refuse a write on a switched view. */
 export type ViewParts = {
@@ -38,8 +39,7 @@ export function viewIdentity(view: PageView): string {
 }
 
 function panelMode(view: PageView): string {
-  if (view.mode !== "tour") return view.mode ?? "";
-  return view.tour?.scope === "pr" ? "pr" : "branch";
+  return view.mode ? sourceOfView(view) : "";
 }
 
 export function rightPanelIdentity(view: PageView): string {

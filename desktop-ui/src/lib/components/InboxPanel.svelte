@@ -1,21 +1,24 @@
 <script lang="ts">
-  import { app } from "$lib/stores/app.svelte";
+  import { getNavigator } from "$lib/nav/navigator";
+  import { toggleInbox } from "$lib/nav/entryPoints";
   import { groupInboxThreads, isThreadUnread } from "$lib/inboxThreads";
   import { inboxResource } from "$lib/stores/inboxResource.svelte";
   import { projectsResource } from "$lib/stores/projectsResource.svelte";
+
+  const nav = getNavigator();
 
   // Counted per PR, like the Inbox page's rows, so the badge matches what the
   // reader finds when they click through.
   const unreadPrs = $derived(
     groupInboxThreads(inboxResource.items, projectsResource.projects).filter(isThreadUnread).length,
   );
-  const on = $derived(app.mainView === "inbox");
+  const on = $derived(nav.current?.to === "inbox");
 </script>
 
 <div class="px-2 pt-2">
   <button
     type="button"
-    onclick={() => app.toggleInbox()}
+    onclick={() => void toggleInbox(nav)}
     aria-current={on ? "page" : undefined}
     title={on ? "Close Inbox (Esc)" : "Inbox"}
     class="w-full flex items-center gap-2 px-2 py-[5px] rounded-md text-[12.5px] text-left min-w-0 {on ? 'bg-hover text-fg shadow-[inset_0_0_0_1px_var(--color-hairline)]' : 'text-fg-2 hover:bg-hover hover:text-fg'}"

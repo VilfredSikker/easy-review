@@ -3,7 +3,6 @@
   import { app } from "$lib/stores/app.svelte";
   import { arena } from "$lib/stores/arena.svelte";
   import { commandPalette } from "$lib/stores/commandPalette.svelte";
-  import { logResource } from "$lib/stores/logResource.svelte";
   import MarkdownText from "$lib/components/ui/MarkdownText.svelte";
   import { timeAgo } from "$lib/time";
   import {
@@ -28,13 +27,12 @@
   } from "$lib/logView";
 
   interface Props {
-    logOverride?: Log | null;
+    log: Log | null;
+    loading?: boolean;
+    onBack?: () => void;
   }
 
-  const { logOverride }: Props = $props();
-
-  const log = $derived(logOverride !== undefined ? logOverride : logResource.log);
-  const loading = $derived(logOverride === undefined && logResource.loading);
+  const { log, loading = false, onBack }: Props = $props();
   const entries = $derived(log?.entries ?? []);
   const items = $derived(logItems(log));
   const summary = $derived(statusSummary(logStatusCounts(items)));
@@ -73,14 +71,13 @@
   $effect(() => {
     function onKeydown(e: KeyboardEvent) {
       const blocked =
-        app.mainView !== "log" ||
         commandPalette.open ||
         arena.overlayOpen ||
         app.showEmptyState ||
         document.querySelector("[data-modal]") !== null;
       const action = logKeyAction(e, e.target as HTMLElement | null, blocked);
       if (action === null) return;
-      if (action === "back") app.setMainView("diff");
+      if (action === "back") onBack?.();
       else step(action === "next" ? 1 : -1);
       e.preventDefault();
     }
@@ -95,7 +92,7 @@
 
 <section class="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden bg-bg" aria-label="Log">
   <header class="h-10 shrink-0 px-3 border-b border-hairline bg-ink-870 flex items-center gap-2 text-[12.5px]">
-    <button type="button" class="px-2 h-6 rounded-[7px] text-fg-3 hover:bg-hover hover:text-fg" onclick={() => app.setMainView("diff")}>‹ Back</button>
+    <button type="button" class="px-2 h-6 rounded-[7px] text-fg-3 hover:bg-hover hover:text-fg" onclick={() => onBack?.()}>‹ Back</button>
     <h2 class="m-0 text-[13px] font-semibold text-fg">Log</h2>
     <span class="text-fg-3 truncate">{items.length} items{summary ? ` · ${summary}` : ""}</span>
     <span class="flex-1"></span>

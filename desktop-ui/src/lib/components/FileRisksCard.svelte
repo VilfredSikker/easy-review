@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { getNavigator } from "$lib/nav/navigator";
+  import { getDiffLists } from "$lib/diffList/diffLists.svelte";
   import type { FileRiskView, RiskTier } from "$lib/pageTypes";
   import { app } from "$lib/stores/app.svelte";
   import { pageView } from "$lib/stores/pageView.svelte";
@@ -13,6 +15,10 @@
     type RiskQueueSort,
   } from "$lib/fileRiskQueue";
   import { baseName, shortFileName } from "$lib/shortFileName";
+
+  const nav = getNavigator();
+
+  const diffLists = getDiffLists();
 
   interface Props {
     risks: FileRiskView[];
@@ -56,7 +62,7 @@
     return currentPaths.has(path);
   }
 
-  const jumpTo = (path: string, e?: MouseEvent) => openOverviewFile(path, e);
+  const jumpTo = (path: string, e?: MouseEvent) => openOverviewFile(nav, diffLists, path, e);
 
   /// Reviewed rows dim rather than vanish, so the queue keeps its shape while
   /// you work down it.

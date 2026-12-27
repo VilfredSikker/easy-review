@@ -8,7 +8,7 @@ export function logKey(tab: TabKey): ResourceKey {
 }
 
 interface LogAdapterDeps {
-  store: Pick<ResourceStore, "get">;
+  store: Pick<ResourceStore, "read">;
   activeKey: () => TabKey | null;
 }
 
@@ -18,7 +18,7 @@ export class LogAdapter {
   private held(): { version: number; log: Log } | null {
     const key = this.deps.activeKey();
     if (key === null) return null;
-    const held = this.deps.store.get(logKey(key));
+    const held = this.deps.store.read(logKey(key));
     if (held?.value.kind !== "log") return null;
     return { version: held.version, log: held.value };
   }

@@ -26,7 +26,7 @@ describe("ChecklistCard", () => {
 
   it("jumps to a related file and to a related finding", () => {
     expect(src).toContain('app.cmd("select_file", { idx: f.source_index })');
-    expect(src).toContain("navigateToFinding(finding)");
+    expect(src).toContain("navigateToFinding(finding, diffLists)");
     expect(src).toContain("{#each row.item.related_files as path (path)}");
     expect(src).toContain("{#each row.item.related_findings as findingId (findingId)}");
   });

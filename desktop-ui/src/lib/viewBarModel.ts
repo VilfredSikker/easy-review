@@ -1,7 +1,7 @@
 import { annotationCounts, type AnnotationCounts } from "./annotationCounts";
 import { commentThreadsFromDiff } from "./commentVisibility";
 import { themeByName } from "./themes";
-import type { ReviewPage } from "./stores/reviewPageModel";
+import type { ReviewPageName as ReviewPage } from "./nav/routes";
 import type { PageView, GithubStatusRecord } from "./pageTypes";
 
 /**

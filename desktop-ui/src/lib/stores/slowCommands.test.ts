@@ -131,7 +131,7 @@ describe("optimistic local-write call sites", () => {
 
 describe("panel chrome is local-first", () => {
   it("paints layout before invoking toggle_panel", () => {
-    const fn = src.slice(src.indexOf("togglePanel("), src.indexOf("setMainView"));
+    const fn = src.slice(src.indexOf("togglePanel("), src.indexOf("followView("));
     expect(fn.indexOf("layoutPanels.toggle")).toBeGreaterThan(-1);
     expect(fn.indexOf("rightRail.toggle()")).toBeGreaterThan(-1);
     expect(fn.indexOf("layoutPanels.toggle")).toBeLessThan(fn.indexOf("mirrorPanelToggle("));

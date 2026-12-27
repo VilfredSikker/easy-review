@@ -97,6 +97,6 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-export const Populated: Story = { args: { logOverride: log } };
+export const Populated: Story = { args: { log } };
 
-export const Empty: Story = { args: { logOverride: { entries: [] } } };
+export const Empty: Story = { args: { log: { entries: [] } } };

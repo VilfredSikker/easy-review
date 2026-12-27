@@ -1,10 +1,11 @@
 <script lang="ts">
+  import { getNavigator } from "$lib/nav/navigator";
+  import { showPage } from "$lib/nav/entryPoints";
+  import { getDiffLists } from "$lib/diffList/diffLists.svelte";
   import { tick } from "svelte";
   import type { Ai, FlatFinding } from "$lib/pageTypes";
   import { app } from "$lib/stores/app.svelte";
   import { pageView } from "$lib/stores/pageView.svelte";
-  import { reviewPage } from "$lib/stores/reviewPage.svelte";
-  import { findingsVisibility } from "$lib/stores/findingsVisibility.svelte";
   import { navigateToFinding } from "$lib/dom";
   import { activeDiffSource } from "$lib/sourceToggle";
   import { baseName } from "$lib/shortFileName";
@@ -22,6 +23,11 @@
     lensCaption,
     overviewFindingsView,
   } from "./findingsList";
+
+  const nav = getNavigator();
+
+  const diffLists = getDiffLists();
+  const findingsVisibility = $derived(diffLists.activeDiff().findings);
 
   interface Props {
     ai?: Ai | null;
@@ -52,13 +58,13 @@
   function showDetached() {
     rightPanelTab.set("findings");
     rightRail.expand();
-    reviewPage.show("diff");
+    void showPage(nav, "diff");
   }
 
   async function open(finding: FlatFinding) {
-    reviewPage.show("diff");
+    await showPage(nav, "diff");
     await tick();
-    await navigateToFinding(finding);
+    await navigateToFinding(finding, diffLists);
   }
 
   // Resolve keeps the finding, dimmed, where Dismiss removes it (ADR 0047).

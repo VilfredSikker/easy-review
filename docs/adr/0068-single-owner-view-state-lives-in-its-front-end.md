@@ -4,6 +4,8 @@ _Area: service-state._
 
 _Supersedes ADR 0006._
 
+_Amended by ADR 0161: the URL owns where the desktop window is, and the registry's active tab mirrors it._
+
 ## Context
 
 ADR 0006 made the engine state model the contract between the TUI and the

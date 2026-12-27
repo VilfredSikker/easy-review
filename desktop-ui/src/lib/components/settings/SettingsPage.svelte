@@ -13,7 +13,8 @@
   import ProjectsSettings from "./ProjectsSettings.svelte";
   import TerminalSettings from "./TerminalSettings.svelte";
   import { SETTINGS_TABS } from "./settingsModel";
-  import { settingsSectionDomId, type SettingsSectionId } from "$lib/settingsLink";
+  import { resolveSettingsTarget, settingsSectionDomId, type SettingsTarget } from "$lib/settingsLink";
+  import type { Attachment } from "svelte/attachments";
   import { buildSearchIndex, tabMatchCounts } from "./settingsSearch";
   import { provideSettingsQuery } from "./settingsContext";
   import {
@@ -25,13 +26,18 @@
   import { changedPaths, riskTarget } from "$lib/riskRequests";
 
   interface Props {
+    section?: string;
+    onSection: (tab: SettingsTab) => void;
     onBack: () => void;
   }
 
-  const { onBack }: Props = $props();
+  const { section, onSection, onBack }: Props = $props();
 
   let loading = $state(true);
-  let activeTab = $state<SettingsTab>("general");
+  const linked = $derived(resolveSettingsTarget(section));
+  const activeTab = $derived<SettingsTab>(linked?.tab ?? "general");
+  let main = $state<HTMLDivElement | null>(null);
+  let restoredScroll: number | null = null;
   let query = $state("");
   const hub = $derived(settingsResource.read());
   const generalFields = $derived(hub?.settings.general ?? []);
@@ -47,7 +53,6 @@
   const textWarnings = $state<Record<string, string | null>>({});
   let testBusy = $state(false);
   let focusUninstall = $state(false);
-  let pendingSection = $state<SettingsSectionId | null>(null);
 
   provideSettingsQuery(() => query);
 
@@ -173,37 +178,39 @@
   }
 
   function selectTab(id: SettingsTab) {
-    activeTab = id;
-    document.getElementById("settings-main")?.scrollTo({ top: 0 });
+    if (id === activeTab && !linked?.section) main?.scrollTo({ top: 0 });
+    else onSection(id);
+  }
+
+  export function scrollPosition(): number {
+    return main?.scrollTop ?? 0;
+  }
+
+  export function restoreScroll(top: number): void {
+    if (!loading && main) main.scrollTop = top;
+    else restoredScroll = top;
+  }
+
+  function landOn(at: SettingsTarget | null): Attachment {
+    return () => {
+      if (restoredScroll !== null) {
+        const top = restoredScroll;
+        restoredScroll = null;
+        if (main) main.scrollTop = top;
+        return;
+      }
+      const to = at?.section;
+      if (!to) {
+        main?.scrollTo({ top: 0 });
+        return;
+      }
+      if (to === "uninstall") focusUninstall = true;
+      void tick().then(() => document.getElementById(settingsSectionDomId(to))?.scrollIntoView({ block: "start" }));
+    };
   }
 
   $effect(() => {
     void reload();
-  });
-
-  // A deep link (`app.openSettings("risk-rules")`) can arrive on mount or
-  // while the page is already open; either way it is taken once and cleared.
-  $effect(() => {
-    const target = app.settingsTarget;
-    if (!target) return;
-    untrack(() => {
-      app.settingsTarget = null;
-      activeTab = target.tab;
-      if (target.section === "uninstall") focusUninstall = true;
-      pendingSection = target.section;
-      if (!target.section) document.getElementById("settings-main")?.scrollTo({ top: 0 });
-    });
-  });
-
-  // The sections render only once the config hub has loaded, so a link that
-  // lands on first mount scrolls when they exist rather than straight away.
-  $effect(() => {
-    const section = pendingSection;
-    if (!section || loading) return;
-    pendingSection = null;
-    void tick().then(() =>
-      document.getElementById(settingsSectionDomId(section))?.scrollIntoView({ block: "start" }),
-    );
   });
 </script>
 
@@ -265,7 +272,7 @@
     </div>
   </aside>
 
-  <div id="settings-main" class="overflow-auto min-h-0">
+  <div id="settings-main" class="overflow-auto min-h-0" bind:this={main}>
     {#if loading}
       <div class="max-w-[760px] mx-auto px-7 pt-7 space-y-4 animate-pulse" aria-label="Loading settings">
         <div class="h-6 w-40 bg-hover rounded"></div>
@@ -274,7 +281,7 @@
         <div class="h-40 bg-card border border-line rounded-[10px]"></div>
       </div>
     {:else}
-      <div class="max-w-[760px] mx-auto px-7 pt-7 pb-12" role="tabpanel" aria-label={tab.label}>
+      <div class="max-w-[760px] mx-auto px-7 pt-7 pb-12" role="tabpanel" aria-label={tab.label} {@attach landOn(linked)}>
         <h2 class="m-0 text-[22px] font-semibold tracking-[-.015em]">{tab.label}</h2>
         <p class="mt-1 mb-6 text-[13px] text-fg-3">{tab.blurb}</p>
 

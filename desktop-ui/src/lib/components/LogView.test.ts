@@ -8,9 +8,8 @@ const src = readFileSync(join(here, "LogView.svelte"), "utf8");
 const read = (path: string) => readFileSync(join(here, path), "utf8");
 
 describe("LogView", () => {
-  it("reads the pushed log(tab) resource and lets a story inject one", () => {
-    expect(src).toContain("logResource.log");
-    expect(src).toContain("logOverride !== undefined ? logOverride : logResource.log");
+  it("draws the log it is given, and fetches nothing itself", () => {
+    expect(src).toContain("const { log, loading = false, onBack }: Props = $props();");
     expect(src).not.toMatch(/invoke\(|er_fetch|setInterval/);
   });
 
@@ -60,16 +59,14 @@ describe("LogView", () => {
     expect(src).not.toMatch(/rgba?\(/);
   });
 
-  it("is a main view the app draws, with the diff's bare keys off while it shows", () => {
-    expect(read("../viewMode.ts")).toContain('| "log"');
-    const app = read("../../App.svelte");
-    expect(app).toContain('{:else if app.mainView === "log"}');
-    expect(app).toContain("<LogView />");
-    expect(read("../stores/keyboard.ts")).toContain('if (app.mainView === "inbox" || app.mainView === "log") return;');
+  it("is a tab page, with the diff's bare keys off while it shows", () => {
+    expect(read("../nav/routes.ts")).toContain('log: "/pr/[tab]/log"');
+    expect(read("../../routes/pr/[tab]/(review)/+layout.svelte")).not.toContain("LogView");
+    expect(read("../stores/keyboard.ts")).toContain('if (route?.to === "inbox" || route?.to === "log") return;');
   });
 
   it("opens from the palette and the Comments tab", () => {
-    expect(read("../commandPaletteMenus.ts")).toContain('app.setMainView("log")');
-    expect(read("rpanel/CommentsTab.svelte")).toContain('{ glyph: "≡", label: "Open the Log", run: () => app.setMainView("log") }');
+    expect(read("../commandPaletteMenus.ts")).toContain('showPage(nav, "log")');
+    expect(read("rpanel/CommentsTab.svelte")).toContain('{ glyph: "≡", label: "Open the Log", run: () => void showPage(nav, "log") }');
   });
 });

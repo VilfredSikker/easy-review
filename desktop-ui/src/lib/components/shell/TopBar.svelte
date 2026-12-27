@@ -1,6 +1,7 @@
 <script lang="ts">
   import { app } from "$lib/stores/app.svelte";
   import { pageView } from "$lib/stores/pageView.svelte";
+  import { sourceOfView } from "$lib/diffSource";
   import { tabsResource } from "$lib/stores/tabsResource.svelte";
   import { layoutPanels } from "$lib/stores/layoutPanels.svelte";
   import { resolveContextIdentity, resolveContextTitle } from "$lib/contextIdentity";
@@ -29,9 +30,8 @@
     else void app.cmd("clear_filter");
   }
 
-  const mode = $derived(snapshot?.mode ?? "branch");
   const isPrView = $derived(
-    activeTab?.kind === "remote_pr" || mode === "pr" || (mode === "tour" && snapshot?.tour?.scope === "pr"),
+    activeTab?.kind === "remote_pr" || sourceOfView(snapshot) === "pr",
   );
   const live = $derived(
     deriveLiveIndicator({ isPrView, diffStale: snapshot?.diff_stale, branch: identity.branch ?? "" }),

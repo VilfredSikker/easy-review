@@ -1,10 +1,3 @@
-// Single source of truth for the right panel's collapsed/expanded state.
-// Both App.svelte (consumer) and keyboard.ts (toggle) reach for this —
-// keeps the prop-passing chain short and `]` key functional without needing
-// App.svelte in the loop.
-//
-// `collapsed` is persisted to localStorage so the state survives app restarts.
-
 const STORAGE_KEY = "rightPanelCollapsed";
 
 function loadInitial(): boolean {

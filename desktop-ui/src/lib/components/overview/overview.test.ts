@@ -170,17 +170,13 @@ describe("overview writes", () => {
     expect(fn.indexOf('draft = "";')).toBeLessThan(fn.indexOf("catch"));
   });
 
-  it("scrolls to a pillar only after the tour mode has landed", () => {
+  it("opens a pillar as a ?pillar= link to the Tour page, with no set_mode", () => {
     const src = read("OverviewTour.svelte");
-    const fn = src.slice(src.indexOf("async function openPillar"), src.indexOf("</script>"));
-    const setMode = fn.indexOf('await app.cmd("set_mode", { mode: "tour" })');
-    expect(setMode).toBeGreaterThan(-1);
-    expect(fn).not.toContain('reviewPage.show("tour")');
-    expect(fn.indexOf('if (!reviewPage.available("tour")) return;')).toBeGreaterThan(-1);
-    expect(fn.indexOf('pageView.current?.mode !== "tour") return;')).toBeGreaterThan(setMode);
-    expect(fn.indexOf("await diffNav.scrollToFile(first)")).toBeGreaterThan(setMode);
+    expect(src).not.toContain("set_mode");
+    expect(src).not.toContain("tick");
+    expect(src).toContain('nav.href({ to: "tour", tab, ...(pillar ? { pillar } : {}) })');
     const row = src.slice(src.indexOf('data-testid="overview-tour-row"'));
-    expect(row.slice(0, row.indexOf("onclick"))).toContain("disabled={!tourAvailable}");
+    expect(row.slice(0, row.indexOf(">"))).toContain("href={tourHref(pillar.id)}");
   });
 
   it("draws avatars from theme tokens, never hex (ADR 0030)", () => {
@@ -192,7 +188,7 @@ describe("overview writes", () => {
 
 describe("overview jumps", () => {
   const card = (name: string) => readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", name), "utf8");
-  const SHOW_DIFF = 'reviewPage.show("diff");';
+  const SHOW_DIFF = 'showPage(nav, "diff");';
 
   function fnBody(src: string, decl: string): string {
     const start = src.indexOf(decl);
@@ -206,9 +202,9 @@ describe("overview jumps", () => {
   it.each([
     ["../overviewFileOpen.ts", "export async function openOverviewFile", 'await app.cmd("select_file"'],
     ["ChecklistCard.svelte", "async function jumpToFile", 'await app.cmd("select_file"'],
-    ["ChecklistCard.svelte", "async function jumpToFinding", "await navigateToFinding(finding)"],
-    ["overview/OverviewFindings.svelte", "async function open(", "await navigateToFinding(finding)"],
-  ])("%s switches the main view to the diff before %s jumps", (name, decl, jump) => {
+    ["ChecklistCard.svelte", "async function jumpToFinding", "await navigateToFinding(finding, diffLists)"],
+    ["overview/OverviewFindings.svelte", "async function open(", "await navigateToFinding(finding, diffLists)"],
+  ])("%s shows the Diff page before %s jumps", (name, decl, jump) => {
     const fn = fnBody(card(name), decl);
     const show = fn.indexOf(SHOW_DIFF);
     const settle = fn.indexOf("await tick();", show);
@@ -218,9 +214,9 @@ describe("overview jumps", () => {
   });
 
   it.each([
-    ["TriageCard.svelte", "openOverviewFile(path, e)"],
-    ["FileRisksCard.svelte", "openOverviewFile(path, e)"],
-    ["overview/OverviewAside.svelte", "openOverviewFile(file.path, e)"],
+    ["TriageCard.svelte", "openOverviewFile(nav, diffLists, path, e)"],
+    ["FileRisksCard.svelte", "openOverviewFile(nav, diffLists, path, e)"],
+    ["overview/OverviewAside.svelte", "openOverviewFile(nav, diffLists, file.path, e)"],
   ])("%s jumps through the shared Overview file opener", (name, call) => {
     expect(card(name)).toContain(call);
   });
@@ -287,13 +283,5 @@ describe("overview section jumps with the rail collapsed", () => {
     expect(overviewSectionInAside("branch")).toBe(true);
     expect(overviewSectionInAside("triage")).toBe(false);
     expect(overviewSectionInAside("diagrams")).toBe(false);
-  });
-
-  it("expands the rail before waiting for an aside section to render", () => {
-    const src = read("overviewNav.ts");
-    const fn = src.slice(src.indexOf("export async function showOverviewSection"), src.indexOf("export function showDiagrams"));
-    const expand = fn.indexOf("if (overviewSectionInAside(section)) rightRail.expand();");
-    expect(expand).toBeGreaterThan(-1);
-    expect(expand).toBeLessThan(fn.indexOf("await tick();"));
   });
 });

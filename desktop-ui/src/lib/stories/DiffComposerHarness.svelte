@@ -1,9 +1,11 @@
 <script lang="ts">
+  import { getDiffList } from "$lib/diffList/diffListState";
   import { untrack } from "svelte";
   import DiffComposer from "$lib/components/DiffComposer.svelte";
-  import { diffSel } from "$lib/stores/diffSelection.svelte";
   import { pageView } from "$lib/stores/pageView.svelte";
   import type { PageView } from "$lib/pageTypes";
+
+  const { selection: diffSel } = getDiffList();
 
   interface Props {
     placement: { kind: "flow" } | { kind: "absolute"; topPx: number } | { kind: "sticky" };

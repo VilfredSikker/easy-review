@@ -172,6 +172,12 @@ test-ui:
 test-ui-browser *ARGS:
     scripts/browser-tests.sh {{ARGS}}
 
+# Page perf gate with timing budgets enforced, on a quiet machine (ADR 0161).
+[group('test')]
+perf-pages:
+    scripts/browser-tests.sh --install-only
+    cd desktop-ui && ER_PERF_TIMINGS=1 bun test browser-tests/pagesPerf.test.ts
+
 # er Map tests: the extractor and the page (tools/er-arch-map, node --test).
 # The page tests use the Playwright package from desktop-ui and a local Chrome.
 [group('test')]

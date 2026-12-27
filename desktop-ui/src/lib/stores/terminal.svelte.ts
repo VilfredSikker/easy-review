@@ -1,11 +1,3 @@
-// Single source of truth for the bottom terminal drawer's open/closed state.
-// Both App.svelte (consumer) and keyboard.ts / CommandPalette.svelte (toggles)
-// reach for this — keeps the prop-passing chain short.
-//
-// `open` is persisted to localStorage so the drawer stays open across app
-// restarts. Hiding the drawer does not kill the PTY — use "End session" in
-// the terminal toolbar for that.
-
 const STORAGE_KEY = "terminalOpen";
 
 function loadInitial(): boolean {

@@ -31,9 +31,11 @@ $effect.root(() => {
   $effect(() => {
     const key = tabsResource.activeKey;
     if (key === null) return;
-    const releases = [resources.show(annotationsKey(key)), resources.show(browserAnnotationsKey(key))];
-    return () => {
-      for (const release of releases) release();
-    };
+    return resources.show(annotationsKey(key));
   });
 });
+
+export function holdBrowserAnnotations(): boolean {
+  const key = tabsResource.activeKey;
+  return key !== null && resources.read(browserAnnotationsKey(key)) !== undefined;
+}

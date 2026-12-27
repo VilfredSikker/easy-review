@@ -9,6 +9,7 @@
   import { readBrowserAsset } from "$lib/stores/annotationReads";
   import { app } from "$lib/stores/app.svelte";
   import { pageView } from "$lib/stores/pageView.svelte";
+  import { holdBrowserAnnotations } from "$lib/stores/annotationsResource.svelte";
   import { browser } from "$lib/stores/browser.svelte";
   import { browserView } from "$lib/stores/tabsResource.svelte";
   import { pageKey, urlPath } from "$lib/stores/browserUrl";
@@ -17,7 +18,10 @@
   import Card from "$lib/components/ui/Card.svelte";
   import SectionLabel from "$lib/components/ui/SectionLabel.svelte";
 
-  const list = $derived(pageView.current?.browser_annotations ?? null);
+  const list = $derived.by(() => {
+    holdBrowserAnnotations();
+    return pageView.current?.browser_annotations ?? null;
+  });
   const loadError = $derived(list?.error ?? null);
 
   const annotations = $derived.by(() => {

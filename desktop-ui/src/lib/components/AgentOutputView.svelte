@@ -14,6 +14,8 @@
     agents: string[];
   }
 
+  const { onBack }: { onBack?: () => void } = $props();
+
   let revisions = $state<RevisionSummary[]>([]);
   let selectedRevisionId = $state<string>("");
   let lastRevisionsTab = $state(-1);
@@ -58,7 +60,7 @@
     <button type="button" class="ml-auto px-2 py-1 text-xs border border-border rounded hover:bg-hover" onclick={copyReviewJson}>
       Copy findings JSON
     </button>
-    <button type="button" class="px-2 py-1 text-xs border border-border rounded hover:bg-hover" onclick={() => app.setMainView("diff")}>
+    <button type="button" class="px-2 py-1 text-xs border border-border rounded hover:bg-hover" onclick={() => onBack?.()}>
       Back to diff
     </button>
   </div>

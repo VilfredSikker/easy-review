@@ -1,15 +1,15 @@
 <script lang="ts">
+  import { getDiffList } from "$lib/diffList/diffListState";
   import { onMount } from "svelte";
   import type { DiffViewMode } from "$lib/stores/app.svelte";
   import { pageView } from "$lib/stores/pageView.svelte";
   import { annotationDrafts } from "$lib/stores/annotationDrafts.svelte";
   import { diffPreview } from "$lib/stores/diffPreview.svelte";
-  import { diffNav } from "$lib/stores/diffNav.svelte";
-  import { diffSel } from "$lib/stores/diffSelection.svelte";
-  import { refHighlight } from "$lib/stores/referenceHighlight.svelte";
   import DiffView from "$lib/components/DiffView.svelte";
   import type { PageView } from "$lib/pageTypes";
   import type { DocumentViewMode } from "$lib/documentPreviewCache";
+
+  const { nav: diffNav, highlight: refHighlight, selection: diffSel } = getDiffList();
 
   interface Props {
     snapshot: PageView;

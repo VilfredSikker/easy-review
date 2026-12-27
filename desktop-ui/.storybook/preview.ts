@@ -8,8 +8,10 @@ import "@fontsource/jetbrains-mono/400.css";
 import "@fontsource/jetbrains-mono/500.css";
 
 import "../src/app.css";
+import TestContexts from "../src/lib/testing/TestContexts.svelte";
 
 const preview: Preview = {
+  decorators: [() => ({ Component: TestContexts })],
   parameters: {
     backgrounds: {
       default: "app",

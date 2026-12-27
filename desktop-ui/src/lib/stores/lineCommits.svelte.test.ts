@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import type { LineCommits } from "$lib/lineCommits";
-import { lineCommitStore } from "./lineCommits.svelte";
+import { LineCommitStore } from "./lineCommits.svelte";
 
 function reply(path: string, cacheKey: string): LineCommits {
   return {
@@ -38,7 +38,10 @@ function controlledFetcher() {
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
 describe("lineCommitStore", () => {
-  beforeEach(() => lineCommitStore.clear());
+  let lineCommitStore = new LineCommitStore();
+  beforeEach(() => {
+    lineCommitStore = new LineCommitStore();
+  });
 
   it("stores a reply for the key it was asked with", async () => {
     const { fetcher, settle } = controlledFetcher();

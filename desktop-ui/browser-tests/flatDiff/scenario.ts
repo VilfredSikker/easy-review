@@ -25,6 +25,7 @@ export interface Harness {
   finishReview(): void;
   reviewerFilter(): string;
   accepted(): number;
+  show(shown: boolean): void;
 }
 
 export function rowOf(file: ScenarioFile, index: number): FileRow {

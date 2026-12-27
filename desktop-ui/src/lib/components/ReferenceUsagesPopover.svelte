@@ -23,9 +23,9 @@
    *   second Esc clears the highlight. Click-outside also closes.
    * - The list is capped (first 100 usages) with a "+N more" footer.
    */
+  import { getDiffList } from "$lib/diffList/diffListState";
   import { tick } from "svelte";
   import { toggled } from "$lib/immutableSet";
-  import { refHighlight } from "$lib/stores/referenceHighlight.svelte";
   import { findMatchRanges } from "$lib/referenceHighlight";
   import {
     clampPopoverPosition,
@@ -35,6 +35,8 @@
     type UsageContextLine,
     type UsageLine,
   } from "$lib/referenceUsages";
+
+  const { highlight: refHighlight } = getDiffList();
 
   interface Props {
     identifier: string;

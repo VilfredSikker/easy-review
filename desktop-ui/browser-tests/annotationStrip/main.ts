@@ -30,11 +30,12 @@ Object.assign(window, {
   __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener() {} },
 });
 
-const [{ mount }, { default: AnnotationStrip }, { annotationStrip }, { initKeyboard }] = await Promise.all([
+const [{ mount }, { default: AnnotationStrip }, { annotationStrip }, { initKeyboard }, { DiffLists }] = await Promise.all([
   import("svelte"),
   import("$lib/components/AnnotationStrip.svelte"),
   import("$lib/stores/annotationStrip.svelte"),
   import("$lib/stores/keyboard"),
+  import("$lib/diffList/diffLists.svelte"),
 ]);
 
 const deps = Reflect.get(annotationStrip, "deps") as Record<string, unknown>;
@@ -50,7 +51,8 @@ const target = { locator, description: 'input "Email"', rect, dom_context: null,
 const view = { repo_root: "/work/northwind/ledger", pr_number: null, branch: "main", mode: "branch" };
 const draft = { draft: "draft-1", generation: 2, document: 5, view, page: "http://localhost:5173/form.html", target, client_id: "ui-abc-1" };
 
-initKeyboard();
+const lists = new DiffLists();
+initKeyboard({ activeDiff: () => lists.activeDiff() });
 const root = document.getElementById("app");
 if (!root) throw new Error("no #app");
 mount(AnnotationStrip, { target: root, props: { tab: TAB, draft, count: 1, isolated: false } });

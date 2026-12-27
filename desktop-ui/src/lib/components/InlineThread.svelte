@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { getDiffLists } from "$lib/diffList/diffLists.svelte";
   import { annotationDrafts } from "$lib/stores/annotationDrafts.svelte";
   import { app } from "$lib/stores/app.svelte";
   import { pageView } from "$lib/stores/pageView.svelte";
@@ -27,6 +28,8 @@
   import { isDocumentAnchored, ownReplyCount } from "$lib/threadAnchor";
   import { pendingReview } from "$lib/stores/pendingReview.svelte";
   import { newCommentClientId } from "$lib/optimisticComment";
+
+  const diffLists = getDiffLists();
 
   interface Props {
     thread: ThreadView;
@@ -303,7 +306,7 @@
     {#if variant === "panel"}
       <button
         type="button"
-        onclick={() => navigateToThread(thread)}
+        onclick={() => navigateToThread(thread, diffLists)}
         title="Jump to inline location"
         aria-label="Jump to inline location"
         class="p-0.5 rounded text-muted hover:text-accent hover:bg-hover transition"
