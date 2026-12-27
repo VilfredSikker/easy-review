@@ -25,7 +25,6 @@
     onClose,
   }: Props = $props();
 
-  // Seeded once; the effect below re-seeds when a different source opens.
   let body = $state(untrack(() => initialBody));
   let submitting = $state(false);
   let textareaEl: HTMLTextAreaElement | null = $state(null);
@@ -40,7 +39,6 @@
 
   $effect(() => {
     if (open && textareaEl) {
-      // Defer so the DOM is in place.
       queueMicrotask(() => textareaEl?.focus());
     }
   });
@@ -106,7 +104,7 @@
         </label>
 
         {#if kind === "finding"}
-          <!-- ADR 0009: promotion moves the finding, it does not copy it. -->
+          <!-- ADR 0009 -->
           <div class="rounded-md border border-risk-med/40 bg-risk-med/10 px-2.5 py-2 text-[12px] text-fg-2" role="note">
             Promoting deletes this finding and any validation replies on it. This cannot be undone.
           </div>
