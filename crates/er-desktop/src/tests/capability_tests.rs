@@ -183,3 +183,25 @@ fn a_review_page_has_no_custom_scheme_to_fetch_through() {
         .collect();
     assert_eq!(proxied, Vec::<&str>::new());
 }
+
+#[test]
+fn the_main_webview_loads_remote_images_only_from_githubs_hosts() {
+    let conf = read_json(&crate_dir().join("tauri.conf.json"));
+    let csp = conf
+        .pointer("/app/security/csp")
+        .and_then(Value::as_str)
+        .expect("tauri.conf.json carries a csp");
+    let img_src = csp
+        .split(';')
+        .map(str::trim)
+        .find_map(|directive| directive.strip_prefix("img-src "))
+        .expect("the csp names img-src");
+    let remote: Vec<&str> = img_src
+        .split_whitespace()
+        .filter(|source| source.starts_with("https"))
+        .collect();
+    assert_eq!(
+        remote,
+        ["https://github.com", "https://*.githubusercontent.com"]
+    );
+}
