@@ -50,6 +50,16 @@ fn flow_agent(storage: &Path, gated: bool) -> Agent {
         .replace("TRIAGE", WRITE_TRIAGE_SIDECAR);
     let path = agent.write_script_config(&script);
     let config = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{e}"));
+    let shell = format!(
+        "command = \"/bin/sh\"\nargs = [\"-c\", '''{script}''', \"gated-agent\", \"{{prompt}}\"]"
+    );
+    assert!(config.contains(&shell), "{config}");
+    let claude = er_agent::test_support::claude_shell("gated-agent", &script)
+        .unwrap_or_else(|e| panic!("{e}"));
+    let config = config.replace(
+        &shell,
+        &format!("command = {claude:?}\nargs = [\"{{prompt}}\"]"),
+    );
     let config = config.replace(
         "max_concurrent_reviews = 50",
         "max_concurrent_reviews = 50\nmax_concurrent_agents = 16",

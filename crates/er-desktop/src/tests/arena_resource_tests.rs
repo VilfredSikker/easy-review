@@ -25,6 +25,7 @@ const WAIT: Duration = Duration::from_secs(10);
 const CONFIG: &str = r#"
 [ai_hub.providers.fake]
 command = "fake-provider"
+family = "claude"
 args = ["{prompt}"]
 
 [[ai_hub.providers.fake.models]]

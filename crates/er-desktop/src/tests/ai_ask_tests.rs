@@ -1,4 +1,4 @@
-use er_service::test_support::{er_core, er_store};
+use er_service::test_support::{er_agent, er_core, er_store};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -17,8 +17,13 @@ use crate::service::actor_key;
 use crate::state::DesktopState;
 use er_service::ServiceHost;
 
-fn config(gate: &Path) -> String {
-    let gate = gate.display();
+fn config(gate: &Path, agent: &Path) -> String {
+    let body = format!(
+        "#!/bin/sh\nn=0; while [ ! -e \"{}\" ] && [ $n -lt 1500 ]; do sleep 0.02; n=$((n+1)); done; printf '%s\\n' \"$@\"\n",
+        gate.display()
+    );
+    er_agent::test_support::write_executable_script(agent, &body).unwrap_or_else(|e| panic!("{e}"));
+    let agent = agent.display();
     format!(
         r#"
 [ai_hub]
@@ -27,8 +32,9 @@ default_model = "first"
 
 [ai_hub.providers.echo]
 label = "Echo"
-command = "/bin/sh"
-args = ["-c", '''n=0; while [ ! -e "{gate}" ] && [ $n -lt 1500 ]; do sleep 0.02; n=$((n+1)); done; printf '%s\n' "$@"''', "echo-agent", "{{prompt}}"]
+command = "{agent}"
+family = "claude"
+args = ["{{prompt}}"]
 
 [[ai_hub.providers.echo.models]]
 id = "first"
@@ -45,7 +51,8 @@ pub(super) fn asking(dir: &ReviewFlowTestDir) -> (DesktopState, PathBuf) {
     let gate = dir.path().join("gate");
     let path = dir.path().join("settings").join("config.toml");
     std::fs::create_dir_all(dir.path().join("settings")).unwrap_or_else(|e| panic!("{e}"));
-    std::fs::write(&path, config(&gate)).unwrap_or_else(|e| panic!("config: {e}"));
+    let agent = dir.path().join("settings").join("echo-agent");
+    std::fs::write(&path, config(&gate, &agent)).unwrap_or_else(|e| panic!("config: {e}"));
     let mut state = review_flow_test_state(dir);
     let ports = local_ports();
     state.ports = ports.clone();
