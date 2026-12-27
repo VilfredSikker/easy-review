@@ -1,4 +1,3 @@
-import { rememberChoice } from "../rememberChoice";
 import { COMMENTS_KIND_KEY, loadKindFilter, type KindFilter, type StatusFilter } from "./commentsPanel";
 import type { SeverityFilter } from "./findingsPanel";
 
@@ -22,7 +21,11 @@ class RightPanelFilters {
 
   setKind(kind: KindFilter) {
     this.kind = kind;
-    rememberChoice(COMMENTS_KIND_KEY, kind);
+    try {
+      localStorage.setItem(COMMENTS_KIND_KEY, kind);
+    } catch (error) {
+      void error;
+    }
   }
 }
 

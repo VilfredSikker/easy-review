@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { rememberChoice } from "$lib/components/rememberChoice";
   import type { GithubStatusRecord } from "$lib/pageTypes";
   import { app } from "$lib/stores/app.svelte";
   import { pageView } from "$lib/stores/pageView.svelte";
@@ -55,7 +54,11 @@
   function chooseMethod(m: MergeMethod) {
     rememberedMethod = m;
     methodMenu = null;
-    rememberChoice(methodKey, m);
+    try {
+      localStorage.setItem(methodKey, m);
+    } catch (error) {
+      void error;
+    }
   }
 
   let busy = $state<PrActionKind | null>(null);
