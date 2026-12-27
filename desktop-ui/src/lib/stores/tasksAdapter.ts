@@ -88,10 +88,6 @@ export function taskCommand(command: string, a: Args): Command | null {
   }
 }
 
-/**
- * Whether `task` targets the tab `view` paints: the same repo, PR, remote
- * and branch label, in any bucket.
- */
 function onPaintedTab(task: TaskJob, view: PageView): boolean {
   const target = viewTaskTarget(view);
   return (
@@ -190,9 +186,7 @@ export class TasksAdapter {
   route(command: string, args: Args = {}): Promise<void> | null {
     const tab = this.deps.activeKey();
     const run = runCommand(command, args, tab);
-    // The host's started or queued notice is the run's one message.
     if (run !== null) return this.send(run);
-    // Any key answers whether the command is a run on a tab.
     if (tab === null && runCommand(command, args, 0) !== null) {
       return Promise.reject(new Error(`${command}: no tab is open`));
     }
@@ -206,21 +200,14 @@ export class TasksAdapter {
     return value?.kind === "task_log" ? value.lines : [];
   }
 
-  /**
-   * Keeps a task panel's log current: once on open, since a `jobs` row
-   * carries no tail, then every second while the task runs. Returns the
-   * stop.
-   */
   follow(id: string, live: boolean, show: (lines: AgentLogEntry[]) => void, tick: Every = every): () => void {
     let cancelled = false;
-    const read = async () => {
-      try {
-        const lines = await this.log(id);
-        if (!cancelled && (live || lines.length > 0)) show(lines);
-      } catch {
-        // A pruned task stops answering; the snapshot tail stays on screen.
-      }
-    };
+    const read = () =>
+      this.log(id)
+        .then((lines) => {
+          if (!cancelled && (live || lines.length > 0)) show(lines);
+        })
+        .catch(() => {});
     void read();
     const stop = live ? tick(() => void read(), 1000) : () => {};
     return () => {

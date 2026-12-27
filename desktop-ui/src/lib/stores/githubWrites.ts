@@ -67,11 +67,6 @@ interface GithubWritesDeps {
   activeKey: () => TabKey | null;
 }
 
-/**
- * The GitHub senders: each goes through `er_send` keyed to
- * the active tab, so the server reads that tab's PR from the registry and
- * its content, and resolves once every key the `Ack` names is held.
- */
 export class GithubWrites {
   constructor(private readonly deps: GithubWritesDeps) {}
 
