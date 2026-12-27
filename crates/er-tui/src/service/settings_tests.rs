@@ -1,7 +1,3 @@
-//! The settings chrome: the theme, the load banner and the
-//! AI selection label follow the settings actor's view, a settings write
-//! goes through that actor alone, and a failure shows once.
-
 use er_service::test_support::er_store;
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -66,7 +62,6 @@ fn a_settings_write_goes_through_the_settings_actor() {
         shell.send_settings(codex_pick());
         settle(&mut shell, |_| {
             let saved = std::fs::read_to_string(config_dir.path().join("agents.toml"));
-            // `agents.toml` is written first, so `config.toml` ends the save.
             saved.is_ok_and(|text| text.contains("gpt-6-sol"))
                 && config_dir.path().join("config.toml").exists()
         });
@@ -109,7 +104,6 @@ fn a_refused_save_shows_once_and_raises_the_banner() {
         assert_eq!(shell.settings().times_shown(&message), 1, "{message}");
         assert_eq!(shell.view().notification.as_deref(), Some(message.as_str()));
 
-        // Drawn first, as the loop draws each frame: a refusal holds until then.
         let mut hl = Highlighter::new();
         shell_frame(&mut shell, &mut hl);
         shell.tick(Instant::now() + Duration::from_secs(60));
@@ -228,7 +222,6 @@ fn a_failed_load_draws_the_apps_notice_and_banner() {
         settle(&mut shell, loaded);
         let shown_at = Instant::now();
         let mut hl = Highlighter::new();
-        // The notice names the config file under the temp root.
         let shown = shell
             .view()
             .notification
@@ -236,7 +229,6 @@ fn a_failed_load_draws_the_apps_notice_and_banner() {
             .map(super::parity::tmp_rooted);
         shell.view_mut().notification = shown;
         assert_frame("notice", &shell_frame(&mut shell, &mut hl));
-        // A long notice stays up 5 s; a short one would be gone.
         shell.tick(shown_at + Duration::from_millis(4000));
         assert!(shell.view().notification.is_some(), "the notice left early");
         shell.tick(Instant::now() + Duration::from_secs(60));

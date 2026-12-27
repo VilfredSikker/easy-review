@@ -1,7 +1,3 @@
-//! The config hub. Its rows are built from the settings view and
-//! rebuilt whenever the view's revision moves; each edit goes to the settings
-//! actor as a command, which owns the write and the save (ADR 0069).
-
 use er_service::front_end::config::{
     config_hub_items_for_scope, AiSelectionPart, ConfigFieldValue, ConfigItem, ErConfig,
     SettingsScope, AUTO_EFFORT,
@@ -16,12 +12,8 @@ pub enum Step {
     Stay,
     Close,
     Send(SettingsCommand),
-    /// Closes the overlay, then sends.
     Leave(SettingsCommand),
-    /// Closes the overlay and sends a default pick, which the status line
-    /// announces once it is saved.
     Pick(SettingsCommand),
-    /// Replaces the overlay, and sends the command an opening asks for.
     Open(Box<Overlay>, Option<SettingsCommand>),
     Notify(String),
     Layer(super::layers::HubRow),
@@ -194,8 +186,6 @@ fn activate(hub: &mut ConfigHub, config: &ErConfig, forward: bool) -> Step {
     }
 }
 
-/// A Provider, Model or Effort cycle writes the default selection, which
-/// the actor resolves and saves as one choice. Auto effort is no pin.
 fn selection(part: AiSelectionPart, value: String, config: &ErConfig) -> Step {
     let current = config.ai_hub.resolve_default_selection(&config.agent);
     let command = match part {

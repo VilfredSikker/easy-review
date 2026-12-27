@@ -13,17 +13,13 @@
 
   interface Props {
     finding: ArenaFinding;
-    /** Short labels ("F3") keyed by finding id, shared with every other view of the run. */
     labels: Map<string, string>;
     reviewers: Reviewer[];
     excerpt: ExcerptLine[];
     accepted: boolean;
-    /** Left out of the pending accept; only meaningful while results await it. */
     excluded?: boolean;
     onOpenInDiff: (path: string) => void;
-    /** Absent where the run's origin cannot record an override. */
     onKeepAnyway?: (id: string) => void;
-    /** Absent unless the results still wait for an accept. */
     onToggleExcluded?: (id: string) => void;
   }
 

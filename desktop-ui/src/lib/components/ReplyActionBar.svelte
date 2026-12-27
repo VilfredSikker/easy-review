@@ -1,6 +1,7 @@
 <script lang="ts">
   import { app } from "$lib/stores/app.svelte";
   import { copyToClipboard } from "$lib/clipboard";
+  import { askAboutReplyPrompt } from "$lib/components/replyAskPrompt";
   import AnnotationOverflowMenu from "$lib/components/AnnotationOverflowMenu.svelte";
   import type { OverflowItem } from "$lib/annotationActions";
   import type { FindingResponseView, ThreadMessage } from "$lib/pageTypes";
@@ -31,8 +32,6 @@
   const showAskAi = $derived(hasThread || Boolean(findingId));
   const showResolve = $derived(hasThread && !threadResolved && !isQuestion);
 
-  // Copy, Edit and Validate are rarer than Ask AI / Resolve / Delete, so they
-  // sit behind the menu rather than crowding every reply.
   const overflow = $derived.by((): OverflowItem[] => {
     const items: OverflowItem[] = [
       { id: "copy", label: "Copy reply", onselect: () => void copyReply() },
@@ -45,10 +44,7 @@
   });
 
   async function askAi() {
-    const focus = reply.body_markdown.trim();
-    const prompt = focus
-      ? `Focus on this reply:\n\n${focus}\n\nElaborate and answer directly.`
-      : "Elaborate on this and answer any question directly.";
+    const prompt = askAboutReplyPrompt(reply.body_markdown);
     if (rootThreadId) {
       await app.cmd("ask_ai", { threadId: rootThreadId, prompt });
     } else if (findingId) {

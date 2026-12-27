@@ -1,4 +1,3 @@
-// The diff overlay sets the painted bucket first; the flow is read for it.
 import "./diffResource.svelte";
 import { resourceClient } from "$lib/protocol/client";
 import { JOBS } from "./annotationsAdapter";

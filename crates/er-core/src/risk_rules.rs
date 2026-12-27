@@ -37,12 +37,7 @@ impl RiskTier {
     }
 }
 
-/// One rule's value: a tier, and optionally the label a reader sees beside it.
-///
-/// Written as a bare tier (`"db/**" = "high"`) or as an inline table
-/// (`"db/**" = { tier = "high", label = "Migrations" }`). The tier stays text
-/// until resolution so an unreadable one can be dropped at its level instead of
-/// failing the load.
+// ADR 0048
 #[derive(Debug, Clone, PartialEq, Eq, JsonSchema)]
 pub struct RiskRule {
     pub tier: String,
@@ -124,11 +119,9 @@ impl Serialize for RiskRule {
     }
 }
 
-/// One source's rule table: keys are paths, globs or file types.
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq, JsonSchema)]
 #[serde(default)]
 pub struct RiskRuleTable {
-    /// Tier for a path no rule in either source claims.
     pub default: Option<String>,
     #[serde(flatten)]
     pub rules: BTreeMap<String, RiskRule>,

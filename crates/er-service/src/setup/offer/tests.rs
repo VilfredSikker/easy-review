@@ -608,3 +608,70 @@ fn a_settings_change_reaches_the_view_without_a_recheck() {
         assert!(setups.revision() > before);
     });
 }
+
+#[test]
+fn a_burst_of_head_moves_runs_one_more_check_not_one_each() {
+    let fixture = fixture();
+    er_store::root::with_process_test_storage_root(&fixture.storage, || {
+        let root = root(&fixture);
+        let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let (release, gate) = std::sync::mpsc::channel::<()>();
+        let gate = Mutex::new(gate);
+        let counted = Arc::clone(&calls);
+        let (setups, _moved) = setups();
+        let setups = setups.with_suggest(move || {
+            if counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+                let _ = gate.lock().unwrap().recv();
+            }
+            RepoSetupConfig::default()
+        });
+        setups.check(&root);
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while calls.load(std::sync::atomic::Ordering::SeqCst) == 0 {
+            assert!(Instant::now() < deadline, "the first check never started");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        for _ in 0..5 {
+            setups.recheck(&root);
+        }
+        assert_eq!(setups.view(&root).status, wire::RepoSetupStatus::Checking);
+        release.send(()).unwrap();
+
+        let view = checked(&setups, &root);
+        assert_eq!(view.status, wire::RepoSetupStatus::NeverSetUp, "{view:#?}");
+        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 2);
+    });
+}
+
+#[test]
+fn a_check_that_panics_does_not_block_the_next_recheck() {
+    let fixture = fixture();
+    er_store::root::with_process_test_storage_root(&fixture.storage, || {
+        let root = root(&fixture);
+        let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counted = Arc::clone(&calls);
+        let (setups, _moved) = setups();
+        let setups = setups.with_suggest(move || {
+            assert_ne!(
+                counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst),
+                0,
+                "the first check panics"
+            );
+            RepoSetupConfig::default()
+        });
+        setups.check(&root);
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while setups.lock().checking.contains_key(&root) {
+            assert!(
+                Instant::now() < deadline,
+                "the panicked check never released"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+
+        setups.recheck(&root);
+        let view = checked(&setups, &root);
+        assert_eq!(view.status, wire::RepoSetupStatus::NeverSetUp, "{view:#?}");
+    });
+}

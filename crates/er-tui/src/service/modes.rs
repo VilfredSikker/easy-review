@@ -1,6 +1,3 @@
-//! The mode keys, `R`, the mtime sort and the base change (P71.1);
-//! History, Conflicts and Hidden through the same keys (P71.2).
-
 use er_service::front_end::ai::MAX_DISPOSITION_REASON_CHARS;
 use er_service::front_end::tab_identity::DiffMode;
 use er_service::front_end::TabKey;
@@ -12,8 +9,6 @@ use crate::input::keys::Edit;
 #[derive(Clone)]
 pub struct Follow {
     path: Option<String>,
-    /// The file by place, for a session restored in History, whose diff the
-    /// TUI holds no files of.
     index: Option<usize>,
     hunk: usize,
     line: Option<usize>,
@@ -79,7 +74,6 @@ pub fn switched(
             state.h_scroll = 0;
         }
         DiffMode::Hidden => state.watched.shown = Some(true),
-        // The tour keeps its own place; the diff view's file stays selected.
         DiffMode::Tour => {}
         _ => follow_file(state, content, follow, shown),
     }

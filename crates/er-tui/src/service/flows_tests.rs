@@ -1,9 +1,3 @@
-//! The review flows (P74.3): the AI hub's Review rows send flow requests
-//! through the host and say what the holder actor answered, the hub draws
-//! as its parity goldens in each flow state, and so does the arbiter's drops
-//! list. Every agent is the gated `/bin/sh` fake, which answers a
-//! Deep flow by its prompt and ends on its own.
-
 use er_service::test_support::{er_agent, er_core, er_store};
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -29,12 +23,8 @@ use super::threads_tests::{active_key, args, er_dir, step};
 use super::tui_view::Overlay;
 use crate::ui::highlight::Highlighter;
 
-/// A Deep flow runs triage, two reviewers over three rounds and an arbiter.
 const FLOW_WAIT: Duration = Duration::from_secs(60);
 
-/// Triage (staged, after WAIT) picks the arena; round one raises two
-/// findings; the cross-checks keep, and the arbiter keeps, each finding the
-/// prompt names.
 const SCRIPT: &str = r#"ids=$(printf '%s' "$1" | grep -oE '"id": ?"[0-9a-f]{40}"' | grep -oE '[0-9a-f]{40}' | sort -u)
 case "$1" in
 *"arena arbiter"*) v=""; for i in $ids; do v="$v${v:+,}{\"finding_id\":\"$i\",\"verdict\":\"kept\",\"confidence\":0.9,\"rationale\":\"Both agree.\"}"; done; printf '{"verdicts":[%s]}' "$v" ;;
@@ -74,7 +64,6 @@ fn flow_agent(storage: &Path, gated: bool) -> Agent {
     agent
 }
 
-/// Opens the gate when dropped, so a failed test leaves no agent waiting.
 struct Release(std::path::PathBuf);
 
 impl Drop for Release {
@@ -137,8 +126,6 @@ fn write_outside_question(shell: &Shell) {
     );
 }
 
-/// No TUI module drives a flow on the engine's driver or reads a run on the
-/// loop: the host builds each request and reads the results.
 #[test]
 fn flag_on_flows_go_through_the_host() {
     let banned = [
@@ -157,11 +144,6 @@ fn flag_on_flows_go_through_the_host() {
     }
 }
 
-/// A Deep flow end to end: Review starts it, the row then
-/// confirms Deep, the arena runs, the row opens its results, and accepting
-/// both findings is answered by the actor holding the flow: its
-/// `FlowAccepted { accepted: 2 }` is the only reply that says "Accepted 2",
-/// and the bucket's accepted findings then hold both.
 #[test]
 fn an_accepted_flow_lands_both_findings_in_the_review() {
     let repo = fixture(1);
@@ -272,7 +254,6 @@ fn the_ai_hub_draws_like_the_app_in_each_flow_state() {
         let open = |shell: &Shell| matches!(shell.view().overlay, Some(Overlay::FlowResults(_)));
         settle(&mut shell, open);
         shell.view_mut().notification = None;
-        // The run is named by its start time, which the golden masks.
         let published = live(&shell).and_then(|live| live.flow.arena_run_id);
         if let Some(Overlay::FlowResults(results)) = shell.view().overlay.as_ref() {
             assert_eq!(Some(&results.found.run_id), published.as_ref());
@@ -288,7 +269,6 @@ fn an_interrupted_flow_shows_and_reruns_like_the_app() {
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
     er_store::root::with_process_test_storage_root(storage.path(), || {
         let _agent = flow_agent(storage.path(), false);
-        // The record goes in the bucket before the start that loads it.
         let first = flow_shell(&flag_repo, storage.path());
         interrupted_record(Path::new(&er_dir(&first)));
         drop(first);
@@ -320,7 +300,6 @@ fn an_interrupted_flow_shows_and_reruns_like_the_app() {
     });
 }
 
-/// A Deep record whose owner died mid-triage, so its re-run starts over.
 fn interrupted_record(bucket: &Path) {
     std::fs::create_dir_all(bucket).unwrap_or_else(|e| panic!("{e}"));
     let record = serde_json::json!({
@@ -474,8 +453,6 @@ fn only_a_selectable_result_row_toggles() {
     assert!(results.selected_ids.is_empty());
 }
 
-/// Accept sends the run's own bucket and run, with the picked ids in a
-/// stable order, and nothing when none is picked.
 #[test]
 fn accept_sends_the_captured_bucket_and_sorted_ids() {
     use super::flows::{results_key, Then};

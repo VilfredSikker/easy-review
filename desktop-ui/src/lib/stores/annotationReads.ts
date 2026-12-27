@@ -8,7 +8,6 @@ import { annotationsResource } from "./annotationsResource.svelte";
 
 const client = resourceClient();
 
-/** One key read on fetch; a refusal rejects with its text, as the old commands do. */
 async function fetchOne(key: ResourceKey): Promise<Resource> {
   try {
     const [entry] = await client.fetch([key]);

@@ -43,16 +43,12 @@
 
   let open = $state(true);
 
-  // The verdict, pills, impression and takeaways are the first read; the
-  // reasoning rows stay collapsed until the reader wants them.
   let verdictOpen = $state(false);
   let filesOpen = $state(false);
   let advancedFollowUpPending = $state(false);
 
   const reviewScope = $derived(reviewScopeFromMode(pageView.current?.mode));
   const label = $derived(verdictLabel(triage.verdict_primary));
-  // A review of this diff answers "what next" better than triage's routing
-  // call; the routing call stays under Verdict.
   const reviewed = $derived(reviewedNext(triage));
   const files = $derived(priorityFiles(triage));
   const pills = $derived(summaryPills(triage));
@@ -121,12 +117,11 @@
 
   async function discardTriage() {
     try {
-      await app.cmd("delete_review_artifact", { kind: "triage" });
-      app.showToast("success", "Triage discarded");
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
-      app.showToast("error", msg);
+      await app.cmd("delete_review_artifact", { kind: "triage" }, { throwOnError: true });
+    } catch {
+      return;
     }
+    app.showToast("success", "Triage discarded");
   }
 </script>
 

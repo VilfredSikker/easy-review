@@ -19,9 +19,11 @@
     if (!url || prUrlModal.submitting) return;
     prUrlModal.submitting = true;
     try {
-      await app.cmd("open_pr_url", { url });
+      await app.cmd("open_pr_url", { url }, { throwOnError: true });
       closePrUrlModal();
       app.showEmptyState = false;
+    } catch {
+      return;
     } finally {
       prUrlModal.submitting = false;
     }

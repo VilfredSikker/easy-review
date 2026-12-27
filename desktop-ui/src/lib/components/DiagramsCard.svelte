@@ -16,8 +16,6 @@
   const presets = $derived(ai.diagram_presets);
   const diagrams = $derived(ai.diagrams);
 
-  // A diagram task's kind is `diagram:<kind>`; correlate running/queued tasks
-  // with the preset buttons so each shows its own spinner.
   const diagramTasks = $derived(
     (pageView.current?.background_tasks ?? []).filter(
       (t) => t.kind.startsWith("diagram:") && (t.status === "running" || t.status === "queued"),

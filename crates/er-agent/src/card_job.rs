@@ -6,8 +6,6 @@ use crate::provider::ProviderSpec;
 use er_core::config::ErConfig;
 use std::sync::Arc;
 
-/// A card AI reply: the text the user sees in the thread, or the "Pending"
-/// message that explains why there is none.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CardReply(String);
 
@@ -23,8 +21,6 @@ impl CardReply {
 
 pub type ProgressSink = Arc<dyn Fn(&str) + Send + Sync>;
 
-/// Lines buffered ahead of the drain. A stalled sink fills this and then trips
-/// the provider timeout rather than blocking the job forever.
 const PROGRESS_CAPACITY: usize = 32;
 
 pub struct CardAiInvocation {
@@ -34,16 +30,12 @@ pub struct CardAiInvocation {
     pub family: CliFamily,
     pub uses_stream_json: bool,
     pub env: Vec<(String, String)>,
-    /// Wall-clock limit for this run, resolved from config when the invocation
-    /// is planned. Carried on the invocation because the spawn is the only
-    /// place that needs it, and it must not be re-resolved there against a
-    /// config the caller may since have changed.
     pub timeout: std::time::Duration,
     pub slot_cap: usize,
     pub slot_ceiling: usize,
+    pub refused: Option<String>,
 }
 
-/// Resolve provider/command/args from config (mirrors background review selection).
 pub fn plan_card_ai_invocation(
     config: &ErConfig,
     provider_id: Option<&str>,
@@ -51,15 +43,6 @@ pub fn plan_card_ai_invocation(
     runtime_effort: Option<&str>,
     work_dir: String,
 ) -> CardAiInvocation {
-    // One resolution path. `agent_runtime` was written to be exactly this and
-    // then nothing called it, which left 1339 lines dead and this another copy
-    // of the same rules.
-    //
-    // The delegation is pinned by two tests in `agent_runtime`:
-    // `what_the_runtime_resolves_versus_what_card_ai_resolves` compares argv
-    // across every catalog provider and model, and its `..._with_no_hub_provider`
-    // sibling covers the legacy `[agent]` fallback -- the branch a delegation
-    // could quietly change, and the one a happy-path check would miss.
     let resolved = crate::agent_runtime::resolve_invocation(
         config,
         crate::agent_runtime::AgentInvocationRequest {
@@ -76,7 +59,7 @@ pub fn plan_card_ai_invocation(
         },
     );
 
-    let (command, args, work_dir, family, output_protocol, env) = match resolved {
+    let (command, args, work_dir, family, output_protocol, env, refused) = match resolved {
         Ok(inv) => (
             inv.command,
             inv.args,
@@ -84,23 +67,19 @@ pub fn plan_card_ai_invocation(
             inv.family,
             inv.output_protocol,
             inv.env,
+            None,
         ),
-        // Unreachable in practice — `resolve_invocation` falls back internally
-        // rather than failing — but this path's contract is a display string,
-        // so a resolution failure has to produce a shape rather than a panic.
-        Err(_) => (
+        Err(error) => (
             config.agent.command.clone(),
-            config.agent.args.clone(),
+            Vec::new(),
             work_dir,
             CliFamily::detect(&config.agent.command),
             crate::agent_runtime::OutputProtocol::Plain,
             Vec::new(),
+            Some(format!("{error:#}")),
         ),
     };
 
-    // Kept as the old derivation rather than read off `output_protocol`: the
-    // protocol does not carry the command-family guard, so a non-CLI command
-    // with a `stream-json` argument would flip this field under the mapping.
     let uses_stream_json = agent_command_uses_stream_json(&command)
         && output_protocol == crate::agent_runtime::OutputProtocol::ClaudeStreamJson;
 
@@ -114,13 +93,9 @@ pub fn plan_card_ai_invocation(
         timeout: config.ai_hub.effective_agent_timeout(),
         slot_cap: config.ai_hub.effective_max_concurrent_reviews(),
         slot_ceiling: config.ai_hub.effective_max_concurrent_agents(),
+        refused,
     }
 }
-
-// `fallback_agent` and `inject_read_only_tools` lived here and are gone:
-// `agent_runtime::resolve_invocation` owns both the `[agent]` fallback and the
-// read-only tool list, and the delegation above is pinned against this file's
-// former behaviour by the differential tests in that module.
 
 // ADR 0144
 pub(crate) fn card_prompt(system: &str, user: &str) -> String {
@@ -144,17 +119,11 @@ pub(crate) fn card_job_spec(
             .for_family(inv.family),
         prompt,
         work_dir: inv.work_dir.clone(),
-        // The card path has always drawn from the background workload.
         workload: Workload::Background,
         output: OutputContract::Stdout,
     }
 }
 
-/// Run card AI as a job; honors `ER_FAKE_CLAUDE` for tests.
-///
-/// The reply returns on the `result` line while the CLI may still be running.
-/// Progress is drained on its own thread, so a slow UI sink cannot stop the
-/// job: a full buffer trips the provider timeout instead.
 pub fn run_card_ai_subprocess(
     inv: &CardAiInvocation,
     system: &str,
@@ -170,6 +139,10 @@ pub fn run_card_ai_subprocess(
             other if !other.is_empty() => other.to_string(),
             _ => "mocked ok".to_string(),
         });
+    }
+
+    if let Some(reason) = &inv.refused {
+        return CardReply(format!("Pending — invoke via CLI ({reason})"));
     }
 
     let mut args = inv.args.clone();
@@ -247,10 +220,6 @@ fn finish_reply(mut s: String) -> String {
     }
 }
 
-/// Put a Claude run on `stream-json`, the one output format that marks the end
-/// of the answer before the process exits. Returns whether the run ends up on
-/// it: a format the user configured is left alone, and that run waits for exit
-/// as before.
 fn ensure_claude_stream_json(args: &mut Vec<String>) -> bool {
     let format = args.iter().enumerate().find_map(|(i, arg)| {
         if arg == "--output-format" {
@@ -267,7 +236,6 @@ fn ensure_claude_stream_json(args: &mut Vec<String>) -> bool {
         Some("stream-json") => {}
         Some(_) => return false,
     }
-    // `--print` refuses stream-json without it.
     if !args.iter().any(|arg| arg == "--verbose") {
         args.push("--verbose".to_string());
     }
@@ -299,6 +267,7 @@ mod tests {
                 timeout: std::time::Duration::from_mins(15),
                 slot_cap: 3,
                 slot_ceiling: 6,
+                refused: None,
             };
             let prompt = card_prompt("system context", "how does this work?");
             let spec = card_job_spec(&inv, inv.args.clone(), OutputProtocol::Plain, prompt);
@@ -385,17 +354,13 @@ mod tests {
             family: CliFamily::Claude,
             uses_stream_json: false,
             env: vec![],
-            // Short enough that the drain test's planted run times out
-            // quickly; the green run finishes well inside it.
             timeout: std::time::Duration::from_secs(2),
             slot_cap: 1,
             slot_ceiling: 1,
+            refused: None,
         }
     }
 
-    /// A stalled sink must not stall the job: the bounded channel fills and the
-    /// provider timeout ends the run. The green path drains 200 lines and
-    /// returns on the result line, well inside the 2s deadline.
     #[cfg(unix)]
     #[test]
     fn the_card_reply_drains_progress_while_the_child_runs() {
@@ -446,10 +411,34 @@ mod tests {
         config.agent.command = "claude".into();
         config.agent.args = vec!["--print".into(), "-p".into(), "{prompt}".into()];
         let inv = plan_card_ai_invocation(&config, None, None, None, "/repo".into());
-        assert!(inv.args.iter().any(|a| a == "Read"));
-        assert!(inv.args.iter().any(|a| a == "Grep"));
-        assert!(inv.args.iter().any(|a| a == "Glob"));
+        assert!(inv
+            .args
+            .iter()
+            .any(|a| a == "--allowedTools=Read,Grep,Glob"));
         assert!(!inv.args.iter().any(|a| a.contains("--add-dir")));
+    }
+
+    #[test]
+    fn a_refused_card_ask_reports_why_and_spawns_nothing() {
+        let mut config = ErConfig::default();
+        config.agent.command = "claude".into();
+        config.agent.args = vec![
+            "--dangerously-skip-permissions".into(),
+            "--print".into(),
+            "{prompt}".into(),
+        ];
+        let inv = plan_card_ai_invocation(&config, None, None, None, "/repo".into());
+        assert!(inv.args.is_empty(), "{:?}", inv.args);
+        let reason = inv.refused.clone().expect("the ask must be refused");
+        assert!(
+            reason.contains("--dangerously-skip-permissions"),
+            "{reason}"
+        );
+        let reply = run_card_ai_subprocess(&inv, "", "", None, None, None);
+        assert_eq!(
+            reply.as_str(),
+            format!("Pending — invoke via CLI ({reason})")
+        );
     }
 
     #[test]
@@ -511,9 +500,6 @@ mod tests {
 
     #[test]
     fn the_planned_invocation_carries_the_configured_deadline() {
-        // The spawn reads the limit off the invocation, so a plan that dropped
-        // it would leave card AI as the one path with no deadline -- exactly
-        // the state this changed.
         let mut config = ErConfig::default();
         let inv = plan_card_ai_invocation(&config, None, None, None, "/repo".into());
         assert_eq!(

@@ -2,7 +2,6 @@ import { untrack } from 'svelte';
 import { DocumentPreviewCache, type DocumentViewMode, type PreviewResponse } from '$lib/documentPreviewCache';
 import type { PageView, FileView } from '$lib/pageTypes';
 let revision = $state(0);
-/** Reads from the active tab's content; null when no tab is open. */
 let routed: (path: string, context: string) => Promise<PreviewResponse> | null = () => null;
 const cache = new DocumentPreviewCache((path, context) => routed(path, context) ?? Promise.reject(new Error('no tab is open')), () => { revision++; });
 export const diffPreview = {

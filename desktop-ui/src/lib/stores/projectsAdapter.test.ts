@@ -42,7 +42,6 @@ function row(id: string, o: Partial<ProjectView> = {}): ProjectView {
 
 const pr = { number: 5, title: "Five", head_ref: "feature", state: "OPEN", is_draft: false, author: "me" };
 
-/** The snapshot calls `a` active and holds the PR lists; the resources hold `b` first. */
 const snapshot = {
   projects: [row("a", { is_active: true, my_prs: [pr as never] }), row("b")],
 };
@@ -99,8 +98,6 @@ function backend() {
   const run: Invoke = async <T,>(command: string, args: Record<string, unknown>): Promise<T> => {
     calls.push({ command, args });
     if (command === "er_fetch") {
-      // After a send the fetch answers a task later, as IPC does, so a write
-      // that returned before it would see the old version.
       if (version > 3) await new Promise((r) => setTimeout(r, 5));
       const keys = args.keys as { kind: string; project?: string; remote?: string }[];
       return keys.map((key) => {
@@ -177,10 +174,8 @@ describe("ProjectsAdapter", () => {
     await settle();
     const rows = projects.projects;
     expect(rows.map((p) => p.id)).toEqual(["b", "a"]);
-    // The active tab is on /src/b, whatever the snapshot's flag says.
     expect(rows.map((p) => p.is_active)).toEqual([true, false]);
     const a = rows[1];
-    // The lists come from `prs(Acme/A)`, which says nothing of the snapshot's row.
     expect(a.my_prs.map((p) => [p.number, p.title, p.head_ref])).toEqual([[5, "Five", "feature"]]);
     expect([a.pr_cache_stale, a.pr_cache_age_ms]).toEqual([false, 60_000]);
     expect(rows[0].my_prs).toEqual([]);
@@ -222,7 +217,6 @@ describe("ProjectsAdapter", () => {
     const sent = calls.filter((c) => c.command === "er_send").map((c) => c.args.command);
     expect(sent).toEqual([{ kind: "save_pr", project: "a", number: 9, title: "Nine" }]);
     expect(old).toEqual([]);
-    // No paint on the snapshot: the row comes from the server's list.
     expect(snapshot.projects[0].saved_prs).toBe(before);
     expect(snapshot.projects[0].saved_prs).toEqual([]);
     const a = projects.projects.find((p) => p.id === "a");
@@ -276,7 +270,6 @@ describe("ProjectsAdapter", () => {
       { kind: "delete_project", project: "a" },
       { kind: "remove_tracked_branch", project: "b", name: "feature" },
     ]);
-    // Each send moved `projects`; the write returned after its refetch.
     const fetches = calls.filter((c) => c.command === "er_fetch").length;
     expect(fetches).toBe(1 + sent.length);
     expect(old).toEqual([]);

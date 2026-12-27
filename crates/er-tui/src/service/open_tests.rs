@@ -1,8 +1,3 @@
-//! The Open hub's folder, worktree and browser rows (P75.2): the hub draws
-//! once the service's worktree list lands, a folder or worktree opens as a
-//! listed tab or selects the open one, and the browser rows go through the
-//! GitHub port.
-
 use er_service::test_support::{er_git, er_github, er_store};
 use std::path::Path;
 use std::sync::{mpsc, Arc, Mutex};
@@ -50,8 +45,6 @@ fn open_row(shell: &mut Shell, label: &str) {
     shell.handle_key(key(KeyCode::Enter));
 }
 
-/// No TUI module lists worktrees or reads a directory itself: the
-/// list comes from the service, and a folder from the engine's reader.
 #[test]
 fn open_modules_list_no_worktrees_and_read_no_directory() {
     for (name, text) in &service_sources() {
@@ -272,8 +265,6 @@ fn browse_folders_draws_like_the_app_and_opens_a_repo() {
     });
 }
 
-/// `step`, with the browsed directory written under `/tmp` for its frame
-/// only, as `tmp_rooted` says, and put back before the next key.
 fn browse_step(shell: &mut Shell, hl: &mut Highlighter, code: KeyCode) {
     shell.tick(Instant::now() + Duration::from_secs(60));
     shell.handle_key(key(code));
@@ -320,8 +311,6 @@ impl er_github::GhRunner for OpenThreads {
     }
 }
 
-/// "Open PR in browser" starts `gh` on a thread of its own, so the key
-/// that asked never waits on it (ADR 0073).
 #[test]
 fn the_browser_opens_off_the_key_thread() {
     let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
@@ -422,7 +411,6 @@ fn assert_box_from(shell: &mut Shell, from: &str) {
     let right = cols.iter().rposition(|c| *c == '│').unwrap_or(119);
     let bottom = (start..flag_rows.len()).find(|&row| flag_rows[row].contains('└'));
     let bottom = bottom.unwrap_or_else(|| panic!("no box bottom:\n{shown}"));
-    // The box alone, cut out of the frame, is what the golden holds.
     let (width, height) = (right + 1 - left, bottom + 1 - start);
     let size = |n: usize| u16::try_from(n).unwrap_or_else(|e| panic!("{e}"));
     let area = ratatui::layout::Rect::new(0, 0, size(width), size(height));

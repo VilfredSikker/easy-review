@@ -1,7 +1,3 @@
-//! The watched files (P69.2): the list and the snapshot diff are read on the
-//! reader thread and draw as their parity goldens hold; a snapshot
-//! update and a delete go through the service.
-
 use er_service::test_support::{er_core, er_git, er_store};
 use std::path::Path;
 use std::sync::Arc;
@@ -24,8 +20,6 @@ use super::watched::{Landed, Reader, TabWatched};
 use crate::screen::watched::{SnapshotDiff, WatchedContent};
 use crate::ui::highlight::Highlighter;
 
-/// Sets `path`'s mtime `secs` back. A watched row draws its age, so an age
-/// in minutes keeps the frame on its golden's text while a second passes.
 pub(super) fn aged(path: &Path, secs: u64) {
     let at = std::time::SystemTime::now() - Duration::from_secs(secs);
     let file = std::fs::File::options().write(true).open(path);
@@ -33,9 +27,6 @@ pub(super) fn aged(path: &Path, secs: u64) {
         .unwrap_or_else(|e| panic!("{e}"));
 }
 
-/// A repo with one changed file, and `a.env` and an older `b.env` that git
-/// ignores and the config watches in snapshot mode. The list is newest
-/// first, so `a.env` leads it and stays first when it is edited.
 pub(super) fn watched_repo(storage: &Path) -> tempfile::TempDir {
     let repo = fixture(1);
     std::fs::write(repo.path().join(".git/info/exclude"), "*.env\n")
@@ -282,7 +273,6 @@ fn emptied_watched_paths_clear_the_list() {
     let path = path_of(&repo);
     er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = start(&path, storage.path());
-        // Hidden, then shown again: `W` now decides.
         for code in [KeyCode::Char('W'), KeyCode::Char('W')] {
             shell.handle_key(key(code));
         }
@@ -303,10 +293,11 @@ fn emptied_watched_paths_clear_the_list() {
     });
 }
 
-/// The scans that land before a diff read sent after them. The worker
-/// answers in order, so once the diff lands every earlier scan has landed
-/// or been dropped.
-fn scans_before_a_diff(reader: &Reader, key: er_service::front_end::TabKey, root: &str) -> usize {
+fn scans_before_a_diff(
+    reader: &mut Reader,
+    key: er_service::front_end::TabKey,
+    root: &str,
+) -> usize {
     let file = listed("a.env", SystemTime::now());
     reader.read(key, root, &file, Some(root));
     let deadline = Instant::now() + WAIT;
@@ -315,6 +306,7 @@ fn scans_before_a_diff(reader: &Reader, key: er_service::front_end::TabKey, root
         match reader.try_landed() {
             Some(Landed::Scanned { .. }) => scans += 1,
             Some(Landed::File { .. }) => return scans,
+            Some(Landed::Stopped) => panic!("the reader stopped"),
             None => std::thread::sleep(Duration::from_millis(10)),
         }
     }
@@ -342,10 +334,11 @@ fn a_scan_slower_than_the_rescan_still_lands() {
     let repo = watched_repo(storage.path());
     let root = path_of(&repo);
     let (gate, mut reader, key, start) = held_scan(&root);
-    assert!(reader.scan_due(key, 1, start + Duration::from_secs(6)));
+    let later = start + Duration::from_secs(6);
+    assert!(!reader.scan_due(key, 1, later), "a second scan queued");
     gate.set(false);
     assert_eq!(
-        scans_before_a_diff(&reader, key, &root),
+        scans_before_a_diff(&mut reader, key, &root),
         1,
         "the held scan was dropped"
     );
@@ -360,7 +353,7 @@ fn a_scan_sent_before_a_settings_edit_is_dropped() {
     assert!(reader.scan_due(key, 2, start));
     gate.set(false);
     assert_eq!(
-        scans_before_a_diff(&reader, key, &root),
+        scans_before_a_diff(&mut reader, key, &root),
         0,
         "the stale scan landed"
     );

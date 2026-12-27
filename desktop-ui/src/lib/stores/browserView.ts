@@ -53,10 +53,6 @@ export function viewKey(tab: TabKey): ResourceKey {
 interface BrowserViewDeps {
   store: Pick<ResourceStore, "get" | "show">;
   activeKey: () => TabKey | null;
-  /**
-   * Runs a show or a release after the read that asked for it, since a read
-   * may happen while the page renders and a release drops a held value.
-   */
   later?: (run: () => void) => void;
 }
 

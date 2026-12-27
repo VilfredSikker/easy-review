@@ -1,7 +1,3 @@
-//! The loop's duties: what wakes it, what it reads again each
-//! second, the session it saves and restores, and that no key waits while an
-//! actor's effect is held.
-
 use er_service::test_support::{er_core, er_git, er_github, er_store};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -16,7 +12,7 @@ use er_service::{Command, TabContent};
 use er_store::kinds::session::{self, SessionState};
 
 use super::shell::Shell;
-use super::startup::Args;
+use super::startup::{After, Args};
 use super::tests::{
     fixture, git, key, loaded, path_of, plan, rows, settle, settle_within, shell, shell_frame,
     shell_on, WAIT,
@@ -78,7 +74,6 @@ fn an_actor_event_wakes_the_loop_for_a_redraw() {
         let mut shell = shell(&args(vec![path_of(&repo)]), storage.path());
         settle(&mut shell, loaded);
         let mut hl = Highlighter::new();
-        // The clock stops here, so no timer in the loop can come due.
         let frozen = Instant::now();
         let quiet_for = |shell: &mut Shell, wait: Duration| {
             let until = Instant::now() + wait;
@@ -102,7 +97,6 @@ fn an_actor_event_wakes_the_loop_for_a_redraw() {
             path: toggle_path.clone(),
         };
         drop(shell.host().post(&loaded.context.workspace_key(), toggle));
-        // A frame is drawn only when the loop asks for one, as `run_loop` does.
         let deadline = Instant::now() + WAIT;
         let mut shown = before.clone();
         while shown == before && Instant::now() < deadline {
@@ -197,8 +191,6 @@ fn loaded_with_view(shell: &Shell) -> bool {
     loaded(shell) && active.is_some_and(|key| shell.view().tab(key).is_some())
 }
 
-/// A saved draft comes back whole, its client id included, and is saved
-/// again with it, so a retried post finds the comment it made (ADR 0053).
 #[test]
 fn a_restored_draft_keeps_its_client_id() {
     let repo = fixture(1);
@@ -244,9 +236,6 @@ fn a_restored_draft_keeps_its_client_id() {
     });
 }
 
-/// Holds `diff_raw`, `current_branch` and `gitignored_paths` while
-/// closed, so a tab load's effect, or a watched scan, stays in flight until
-/// the test opens it.
 #[derive(Default)]
 pub(super) struct Gate {
     closed: Mutex<bool>,
@@ -423,7 +412,6 @@ fn a_refusal_holds_until_it_has_been_drawn() {
         let mut shell = shell(&args(vec![path_of(&repo)]), storage.path());
         settle(&mut shell, loaded);
         shell.land_failed_reply("summary failed (feature): no agent".into());
-        // Another task's ordinary notice, landing in the same tick.
         (shell.host().task_hooks().notify)("tour completed (feature)".into(), false);
         shell.tick(Instant::now() + Duration::from_secs(60));
         let shown = |shell: &Shell| shell.view().notification.clone().unwrap_or_default();
@@ -456,7 +444,6 @@ fn a_long_notice_behind_a_refusal_keeps_its_own_dwell() {
         (shell.host().task_hooks().notify)("Risk rules committed".into(), true);
         shell.tick(Instant::now());
         shell_frame(&mut shell, &mut Highlighter::new());
-        // Past the short dwell, within the long one.
         shell.tick(Instant::now() + Duration::from_secs(4));
         assert_eq!(
             shown(&shell),
@@ -540,4 +527,41 @@ fn a_watched_refresh_reads_github_on_the_background_handle_and_a_key_refresh_doe
     assert_eq!(background(Refresh::Watched { files: 3 }), (true, false));
     assert_eq!(background(Refresh::Key), (false, false));
     assert_eq!(background(Refresh::Sort), (false, false));
+}
+
+#[test]
+fn a_write_whose_reply_is_lost_is_refused() {
+    let repo = fixture(2);
+    let storage = storage();
+    er_store::root::with_process_test_storage_root(storage.path(), || {
+        let mut shell = shell(&args(vec![path_of(&repo)]), storage.path());
+        settle(&mut shell, loaded);
+        let key = content(&shell).key;
+        for after in [After::Commit, After::Approved] {
+            shell.told.clear();
+            shell.lose_reply(key, after);
+            shell.tick(Instant::now());
+            let lost = "stopped before it answered";
+            let said = shell.told.iter().any(|message| message.contains(lost));
+            assert!(said, "{after:?}: {:?}", shell.told);
+            shell.tick(Instant::now() + Duration::from_secs(60));
+        }
+    });
+}
+
+#[test]
+fn a_background_panic_is_said_once_and_kept_for_the_exit() {
+    let repo = fixture(1);
+    let storage = storage();
+    er_store::root::with_process_test_storage_root(storage.path(), || {
+        let mut shell = shell(&args(vec![path_of(&repo)]), storage.path());
+        settle(&mut shell, loaded);
+        crate::panics::record("panicked at worker.rs:1:1:\nthe index is gone".into());
+        shell.told.clear();
+        shell.tick(Instant::now());
+        shell.tick(Instant::now());
+        let said = "A background task failed: panicked at worker.rs:1:1: the index is gone";
+        assert_eq!(shell.told, [said]);
+        assert_eq!(crate::panics::recorded().len(), 1);
+    });
 }
