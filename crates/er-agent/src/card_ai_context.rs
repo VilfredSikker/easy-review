@@ -4,6 +4,10 @@ use er_core::diff::{filter_raw_diff_by_paths, DiffFile, DiffHunk};
 const MAX_CONTEXT_BYTES: usize = 16 * 1024;
 const MAX_DIFF_EXCERPT_BYTES: usize = 12 * 1024;
 const WHOLE_FILE_EXCERPT_BYTES: usize = 6 * 1024;
+const MAX_THREAD_BYTES: usize = 4 * 1024;
+const MAX_FINDING_DESCRIPTION_BYTES: usize = 2 * 1024;
+const MAX_ANCHOR_LINE_BYTES: usize = 1024;
+const SECTION_SLACK_BYTES: usize = 128;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HeadKind<'a> {
@@ -97,33 +101,41 @@ pub fn build_card_ai_system_context(p: &CardAiContextParams<'_>) -> String {
         out.push_str(&format!("**Title:** {title}\n"));
         if let Some(desc) = p.finding_description {
             if !desc.trim().is_empty() {
+                let desc = truncate_str_by_bytes(desc, MAX_FINDING_DESCRIPTION_BYTES);
                 out.push_str(&format!("**Description:** {desc}\n"));
             }
         }
     }
 
+    let mut anchor = String::new();
+    if let Some(lc) = p.line_content {
+        if !lc.trim().is_empty() {
+            let lc = truncate_str_by_bytes(lc, MAX_ANCHOR_LINE_BYTES);
+            anchor.push_str("\n## Anchor line content\n\n");
+            anchor.push_str("```\n");
+            anchor.push_str(&lc);
+            if !lc.ends_with('\n') {
+                anchor.push('\n');
+            }
+            anchor.push_str("```\n");
+        }
+    }
+
+    let mut thread = String::from("\n## Thread\n\n");
+    thread.push_str(&keep_newest_bytes(p.thread_body, MAX_THREAD_BYTES));
+
+    let excerpt_budget = MAX_CONTEXT_BYTES
+        .saturating_sub(out.len() + anchor.len() + thread.len() + SECTION_SLACK_BYTES)
+        .min(MAX_DIFF_EXCERPT_BYTES);
     out.push_str("\n## Diff excerpt\n\n```diff\n");
-    let excerpt = diff_excerpt_for_anchor(p);
+    let excerpt = diff_excerpt_for_anchor(p, excerpt_budget);
     out.push_str(&excerpt);
     if !excerpt.ends_with('\n') {
         out.push('\n');
     }
     out.push_str("```\n");
-
-    if let Some(lc) = p.line_content {
-        if !lc.trim().is_empty() {
-            out.push_str("\n## Anchor line content\n\n");
-            out.push_str("```\n");
-            out.push_str(lc);
-            if !lc.ends_with('\n') {
-                out.push('\n');
-            }
-            out.push_str("```\n");
-        }
-    }
-
-    out.push_str("\n## Thread\n\n");
-    out.push_str(p.thread_body);
+    out.push_str(&anchor);
+    out.push_str(&thread);
 
     truncate_to_byte_cap(&mut out, MAX_CONTEXT_BYTES);
     out
@@ -210,7 +222,7 @@ fn revision_guidance(head: ReviewedHead<'_>, checkout: &str) -> String {
     out
 }
 
-fn diff_excerpt_for_anchor(p: &CardAiContextParams<'_>) -> String {
+fn diff_excerpt_for_anchor(p: &CardAiContextParams<'_>, max: usize) -> String {
     if let Some(df) = p.files.iter().find(|f| f.path == p.file) {
         if !df.hunks.is_empty() {
             let whole = df
@@ -223,13 +235,13 @@ fn diff_excerpt_for_anchor(p: &CardAiContextParams<'_>) -> String {
                 Some(hunk) if whole.len() > WHOLE_FILE_EXCERPT_BYTES => hunk.to_text(),
                 _ => whole,
             };
-            return truncate_str_by_bytes(&text, MAX_DIFF_EXCERPT_BYTES);
+            return truncate_str_by_bytes(&text, max);
         }
     }
     if let Some(raw) = p.raw_diff {
         let filtered = filter_raw_diff_by_paths(raw, &[p.file.to_string()]);
         if !filtered.is_empty() {
-            return truncate_str_by_bytes(&filtered, MAX_DIFF_EXCERPT_BYTES);
+            return truncate_str_by_bytes(&filtered, max);
         }
     }
     format!("(no diff excerpt available for `{}`)\n", p.file)
@@ -246,6 +258,20 @@ fn truncate_str_by_bytes(s: &str, max: usize) -> String {
     let mut t = s.get(..end).unwrap_or_default().to_string();
     t.push_str("\n… (truncated)\n");
     t
+}
+
+fn keep_newest_bytes(s: &str, max: usize) -> String {
+    if s.len() <= max {
+        return s.to_string();
+    }
+    let mut start = s.len() - max;
+    while start < s.len() && !s.is_char_boundary(start) {
+        start += 1;
+    }
+    format!(
+        "… (earlier thread truncated)\n{}",
+        s.get(start..).unwrap_or_default()
+    )
 }
 
 fn truncate_to_byte_cap(s: &mut String, max: usize) {
@@ -599,5 +625,30 @@ mod tests {
             "{ctx}"
         );
         assert!(!ctx.contains("are the code under review"), "{ctx}");
+    }
+
+    #[test]
+    fn a_large_excerpt_and_description_leave_the_thread_in_the_context() {
+        let mut hunk = sample_hunk();
+        hunk.lines[1].content = "z".repeat(MAX_DIFF_EXCERPT_BYTES);
+        let file = sample_file(vec![hunk]);
+        let description = "d".repeat(4 * 1024);
+        let thread = format!(
+            "{}\nnewest reply: does the guard still run?",
+            "t".repeat(6 * 1024)
+        );
+        let mut p = params(&file, None);
+        p.finding_title = Some("Guard skipped");
+        p.finding_description = Some(&description);
+        p.thread_body = &thread;
+        let ctx = build_card_ai_system_context(&p);
+        assert!(ctx.len() <= MAX_CONTEXT_BYTES, "{}", ctx.len());
+        assert!(ctx.contains("## Thread"), "the thread section was cut");
+        assert!(ctx.contains("newest reply: does the guard still run?"));
+        assert!(ctx.contains("earlier thread truncated"));
+        assert!(
+            !ctx.contains("context truncated"),
+            "the cap had to cut the end"
+        );
     }
 }
