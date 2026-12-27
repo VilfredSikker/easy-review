@@ -11,6 +11,7 @@
   import StaleBanner from "$lib/components/shell/StaleBanner.svelte";
   import LocalBranchBanner from "$lib/components/shell/LocalBranchBanner.svelte";
   import RightPanelHost from "$lib/components/shell/RightPanelHost.svelte";
+  import { useShownPrForComments } from "$lib/components/rpanel/commentAutoPull.svelte";
 
   const { children }: { children: Snippet } = $props();
 
@@ -30,6 +31,8 @@
   const showRightPanel = $derived(
     (route?.to === "diff" || route?.to === "tour") && browser.layout !== "fullscreen",
   );
+
+  useShownPrForComments();
 
   const releaseSlots = getShellSlots().fill({ banners, aside });
 

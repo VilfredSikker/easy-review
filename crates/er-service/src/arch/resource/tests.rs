@@ -382,6 +382,81 @@ fn a_failed_overlay_is_kept_until_the_next_map_run_then_retried() {
     rx.recv_timeout(WAIT).unwrap();
 }
 
+#[cfg(unix)]
+#[test]
+fn a_moved_overlay_point_waits_for_the_running_extract_and_runs_once() {
+    let world = World::new();
+    let (root, head) = ledger(&world);
+    let root = root.to_string_lossy().into_owned();
+    let bin = world.path("bin");
+    let log = world.path("runs").join("revs");
+    fake_node(
+        &bin,
+        &format!(
+            "rev=\"\"; p=\"\"; for a in \"$@\"; do [ \"$p\" = \"--rev\" ] && rev=\"$a\"; p=\"$a\"; done\n\
+             echo \"$rev\" >> '{}'; sleep 0.5; echo broken >&2; exit 3",
+            log.display()
+        ),
+    );
+    let resources = Arc::new(ArchResources::new(world.runner(&bin, TIMEOUT)));
+    let (wake, rx) = waker();
+    let first = overlay_target(&CliGit, &root, tip(&head)).unwrap();
+    let moved = OverlayAt {
+        head: "b".repeat(40),
+        ..first.clone()
+    };
+
+    resources.overlay(&key(&root, 7), Ok(first.clone()), wake.clone());
+    for _ in 0..3 {
+        let (_, waiting) = resources.overlay(&key(&root, 7), Ok(moved.clone()), wake.clone());
+        assert!(waiting.extracting);
+    }
+    rx.recv_timeout(WAIT).unwrap();
+    rx.recv_timeout(WAIT).unwrap();
+
+    let (_, overlay) = resources.overlay(&key(&root, 7), Ok(moved.clone()), wake);
+    assert!(overlay.error.is_some() && !overlay.extracting);
+    assert_eq!(overlay.head, Some(moved.head.clone()));
+    let runs = std::fs::read_to_string(&log).unwrap();
+    assert_eq!(runs.lines().collect::<Vec<_>>(), [&first.head, &moved.head]);
+    assert!(rx.try_recv().is_err());
+}
+
+#[cfg(unix)]
+#[test]
+fn an_unavailable_point_drops_the_extract_queued_behind_the_running_one() {
+    let world = World::new();
+    let (root, head) = ledger(&world);
+    let root = root.to_string_lossy().into_owned();
+    let bin = world.path("bin");
+    let log = world.path("runs").join("revs");
+    fake_node(
+        &bin,
+        &format!(
+            "rev=\"\"; p=\"\"; for a in \"$@\"; do [ \"$p\" = \"--rev\" ] && rev=\"$a\"; p=\"$a\"; done\n\
+             echo \"$rev\" >> '{}'; sleep 0.5; echo broken >&2; exit 3",
+            log.display()
+        ),
+    );
+    let resources = Arc::new(ArchResources::new(world.runner(&bin, TIMEOUT)));
+    let (wake, rx) = waker();
+    let first = overlay_target(&CliGit, &root, tip(&head)).unwrap();
+    let moved = OverlayAt {
+        head: "b".repeat(40),
+        ..first.clone()
+    };
+
+    resources.overlay(&key(&root, 7), Ok(first.clone()), wake.clone());
+    resources.overlay(&key(&root, 7), Ok(moved), wake.clone());
+    let (_, gone) = resources.overlay(&key(&root, 7), Err("no PR head".into()), wake.clone());
+    assert_eq!(gone.unavailable_reason.as_deref(), Some("no PR head"));
+    rx.recv_timeout(WAIT).unwrap();
+
+    assert!(rx.recv_timeout(Duration::from_secs(2)).is_err());
+    let runs = std::fs::read_to_string(&log).unwrap();
+    assert_eq!(runs.lines().collect::<Vec<_>>(), [&first.head]);
+}
+
 #[test]
 fn an_extract_with_no_change_block_is_an_error_not_an_empty_overlay() {
     let at = OverlayAt {
