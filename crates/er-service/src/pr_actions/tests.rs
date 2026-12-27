@@ -73,7 +73,6 @@ fn target_must_match_the_active_pr() {
         number: 7,
     };
     assert!(matches(&target, "org", "repo", 7));
-    // Same number, another repo: the confirm was built for a different PR.
     assert!(!matches(&target, "org", "other", 7));
     assert!(!matches(&target, "org", "repo", 8));
 }
@@ -81,7 +80,6 @@ fn target_must_match_the_active_pr() {
 #[test]
 fn branch_is_deleted_only_once_the_merge_has_landed() {
     assert_eq!(merged_now(Ok("MERGED".into())), Ok(true));
-    // Merge queue: gh enqueued the PR; deleting now would drop it.
     assert_eq!(merged_now(Ok("OPEN".into())), Ok(false));
     let err = merged_now(Err(anyhow::anyhow!("timeout"))).unwrap_err();
     assert!(err.contains("branch was kept"), "{err}");
@@ -117,8 +115,6 @@ fn fork_status(state: &str) -> GithubStatusRecord {
 
 #[test]
 fn branch_actions_on_a_fork_pr_are_refused_before_any_gh_call() {
-    // The base repo may hold an unrelated branch with the fork's branch
-    // name; deleting it there would destroy someone else's work.
     let merged = fork_status("MERGED");
     let github = fake();
     for action in [
@@ -142,7 +138,6 @@ fn merge_with_delete_on_a_fork_pr_is_refused_before_merging() {
         delete_branch: true,
     };
     let err = perform(&fake(), &merge, "o", "r", 1, Some(&open)).unwrap_err();
-    // Not "Merged, but …": the refusal came before the merge ran.
     assert!(err.contains("fork") && !err.contains("Merged"), "{err}");
 }
 
@@ -165,8 +160,6 @@ fn deleting_an_open_prs_branch_is_refused_before_any_gh_call() {
     assert!(err.contains("before deleting"), "{err}");
 }
 
-/// The merge is pinned to the head of the diff the page showed (ADR
-/// 0040), whatever head the status cache holds.
 #[test]
 fn a_merge_pins_the_head_the_page_showed() {
     let mut status = open_status();
@@ -203,9 +196,6 @@ fn branch_actions_need_loaded_status() {
     assert!(err.contains("not loaded"), "{err}");
 }
 
-/// The action runs on an effect thread, through the workspace's port: the
-/// guard panics a port call on the actor thread, which would answer
-/// `Disconnected`.
 #[test]
 fn a_pr_action_runs_through_the_port_off_the_actor() {
     let github = Arc::new(fake().with_run_pr_action(Ok(())));
@@ -229,7 +219,6 @@ fn a_pr_action_runs_through_the_port_off_the_actor() {
     );
 }
 
-/// A failed call answers the port's text as it is, which the desktop shows.
 #[test]
 fn a_failed_pr_action_answers_its_text() {
     let github = Arc::new(fake().with_pr_state(Ok("OPEN".into())));

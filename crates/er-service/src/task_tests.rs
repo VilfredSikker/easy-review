@@ -156,7 +156,6 @@ fn a_bucket_log_keeps_its_last_lines_after_the_task_leaves() -> anyhow::Result<(
 
         let kept = texts(host.bucket_log(bucket));
         assert_eq!(kept.len(), BUCKET_LOG_LINES, "the log outgrew its cap");
-        // The finish adds a status line, so eleven of the agent's lines went.
         assert_eq!(kept.first().map(String::as_str), Some("line-11"));
         assert!(kept.last().is_some_and(|line| line.contains("completed")));
 
@@ -296,10 +295,6 @@ fn a_service_host_keeps_the_task_host_its_deps_carry() -> anyhow::Result<()> {
     })
 }
 
-/// A committed importance run has the host's settings view read the repo's
-/// rules again, as the desktop's does, so a TUI importance run moves
-/// `risk(key)` too. The table is committed by hand: a run that commits one
-/// needs a real provider CLI.
 #[test]
 fn a_committed_importance_run_reloads_the_risk_rules() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;

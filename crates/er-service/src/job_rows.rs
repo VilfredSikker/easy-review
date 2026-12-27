@@ -1,7 +1,3 @@
-//! The work in flight a front end lists: the task host's rows, and the arena
-//! runs and review flows the started actors publish. Built here once, so the
-//! desktop's `jobs` and the TUI's rows read the same thing (ADR 0074).
-
 use std::sync::Arc;
 
 use crate::review_flow::arena::ArenaProgressState;
@@ -13,11 +9,8 @@ use crate::workspace::{LiveReviewFlow, WorkspaceView};
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct JobRows {
-    /// Oldest first.
     pub tasks: Vec<TaskJob>,
-    /// By run id.
     pub arena_runs: Vec<ArenaRunJob>,
-    /// By bucket.
     pub review_flows: Vec<LiveReviewFlow>,
 }
 

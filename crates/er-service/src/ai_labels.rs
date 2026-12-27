@@ -1,11 +1,7 @@
-//! The AI selection's labels, built from the saved default selection. Both
-//! front ends show them, so the rule lives here once.
-
 use er_core::config::ErConfig;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AiLabels {
-    /// `provider / model · effort`, or the agent's name with no provider.
     pub label: String,
     pub provider: Option<String>,
     pub model: Option<String>,
