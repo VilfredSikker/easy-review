@@ -9,9 +9,6 @@ on:
 permissions:
   contents: read
 
-# Agent sessions push often; a run for a commit that has been superseded on the
-# same PR is wasted. Each push gets its own group: a shared one would drop
-# queued full runs on main when merges land close together.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
@@ -20,14 +17,9 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  # A PR runs only the jobs whose inputs it touched. Pushes to main and release
-  # branches run everything, so a wrong filter shows up there rather than going
-  # unnoticed. No status check is required by the ruleset, so a skipped job
-  # does not hold a merge.
   changes:
     name: Changed areas
     runs-on: ubuntu-latest
-    # paths-filter lists a PR's files through the API.
     permissions:
       contents: read
       pull-requests: read
@@ -110,7 +102,6 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: ./.github/actions/tauri-linux-deps
-        # A stalled mirror should fail fast; a re-run usually gets a good one.
         timeout-minutes: 5
       - uses: dtolnay/rust-toolchain@6b67682f6259948ffbad00982e0dcbec59609d61 # 1.98.0
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
@@ -120,9 +111,6 @@ jobs:
         with:
           tool: nextest@0.9.154
       - run: ./scripts/rust-tests.sh
-      # A test that writes into the tree leaves it dirty. A stray ts-rs export
-      # lands in an untracked bindings/ directory that no diff of the generated
-      # TypeScript would see.
       - name: Tests left the tree clean
         run: |
           status="$(git status --porcelain)"
@@ -132,8 +120,6 @@ jobs:
             exit 1
           fi
 
-  # The committed TypeScript for the wire types must match a fresh export.
-  # er-protocol is a leaf crate, so no Tauri system deps are needed.
   protocol:
     name: Protocol bindings
     needs: changes
@@ -161,26 +147,17 @@ jobs:
         with:
           bun-version-file: .bun-version
       - run: bun install --frozen-lockfile
-      # ESLint keys a cached result on the file and the config, not on the code
-      # of a custom rule, so a change to either starts an empty cache.
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: desktop-ui/.tmp/.eslintcache
           key: eslint-${{ runner.os }}-${{ hashFiles('desktop-ui/bun.lock', 'desktop-ui/.bun-version', 'desktop-ui/eslint.config.js', 'desktop-ui/tsconfig.json', 'desktop-ui/vite.config.ts', 'desktop-ui/vite.base.ts', 'desktop-ui/scripts/lint.ts', 'desktop-ui/scripts/eslint-rules/**') }}-${{ github.sha }}
           restore-keys: |
             eslint-${{ runner.os }}-${{ hashFiles('desktop-ui/bun.lock', 'desktop-ui/.bun-version', 'desktop-ui/eslint.config.js', 'desktop-ui/tsconfig.json', 'desktop-ui/vite.config.ts', 'desktop-ui/vite.base.ts', 'desktop-ui/scripts/lint.ts', 'desktop-ui/scripts/eslint-rules/**') }}-
-      # The ratchet gate (ADR 0038), the type check (bun's test runner does
-      # not type-check, so a renamed field passes the tests), then the suite
-      # they protect: scripts and the desktop unit tests (the IPC allowlist
-      # test among them).
       - run: bun run lint
       - run: bun run check
       - run: bun run build
       - run: bun run test
 
-  # The browser tests load page_runtime.js from the desktop crate and the fixture
-  # pages, so a change there runs them too. The headless shell is cached by
-  # Playwright version; only a miss downloads it.
   desktop-ui-browser:
     name: Desktop UI browser tests
     needs: changes
@@ -226,8 +203,6 @@ jobs:
           node-version: "20"
       - run: cd npm/er-mcp && npm test
 
-  # The page tests drive the runner's preinstalled Chrome through the Playwright
-  # package that desktop-ui pins, so only that package is installed.
   er-map:
     name: er Map
     needs: changes
@@ -266,8 +241,6 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - run: ./scripts/release-tests.sh
 
-  # Also the type check: the gate runs clippy with --workspace --all-targets,
-  # which covers everything `cargo check --all-targets` did.
   clippy:
     name: Clippy
     needs: changes
@@ -284,8 +257,6 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           key: ${{ hashFiles('Cargo.toml') }}
-      # The ratchet gate (ADR 0038). The budget is counted on macOS, where
-      # platform-gated code differs, so the stale check stays local.
       - run: cargo run -q -p er-lint-gate -- --no-stale
       - run: cargo run -q -p er-lint-gate --bin er-comment-gate
 
@@ -312,12 +283,8 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           key: ${{ hashFiles('Cargo.toml') }}
-      # No Tauri system deps on purpose: er-service's own graph must build in
-      # a bare container.
       - run: cargo check -p er-service --all-targets
 
-  # Windows ships no package yet, so these prove only that the service and the
-  # TUI compile there and that a command is found the way Windows finds it.
   windows:
     name: Windows build
     needs: changes
@@ -333,10 +300,6 @@ jobs:
       - run: cargo test -p er-agent --lib env_path
       - run: cargo build -p er-tui
 
-  # er-desktop and er-tui each in its own graph, tests included. A workspace
-  # build unifies er-service's features, so only this job fails when either
-  # front end relies on a service feature (`watch`) that only another crate
-  # turns on.
   check-desktop:
     name: Desktop (own graph)
     needs: changes
@@ -367,8 +330,6 @@ jobs:
       - run: cargo check -p er-desktop --all-targets
       - run: cargo test -p er-desktop --lib browser
 
-  # The docs' citations and the ADR supersession marks. A code rename breaks a
-  # citation as surely as a doc edit does, so this runs on every PR.
   docs:
     name: Docs check
     runs-on: ubuntu-latest

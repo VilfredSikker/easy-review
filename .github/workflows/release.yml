@@ -49,8 +49,6 @@ jobs:
           name: bins-${{ matrix.target }}
           path: er-${{ matrix.target }}.tar.gz
 
-      # er-mcp ships only through npm (the platform packages below), so its
-      # binary is an artifact for the npm job and never a release asset.
       - name: Upload er-mcp binary
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -61,8 +59,6 @@ jobs:
   build-desktop:
     name: Build signed desktop DMG (macOS arm64)
     runs-on: macos-latest
-    # A real signing failure (expired certificate, notary outage) must not take
-    # the release down — the release job tolerates a missing DMG.
     continue-on-error: true
     env:
       HAS_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE != '' }}
@@ -80,19 +76,10 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
 
       - name: Install Tauri CLI
-        # Gated with the rest: no certificate, no DMG, so don't spend minutes
-        # building a CLI nothing will use.
         if: env.HAS_CERTIFICATE == 'true'
         run: cargo install tauri-cli --locked --version 2.11.1
 
       - name: Import Developer ID certificate
-        # `tauri-sign-release.sh` finds the identity with `security find-identity`,
-        # and a fresh runner's keychain is empty — APPLE_SIGNING_IDENTITY names an
-        # identity the runner does not hold, so codesign fails with
-        # "no identity found". Import the .p12 into a throwaway keychain.
-        #
-        # APPLE_CERTIFICATE is the base64 of an exported Developer ID Application
-        # .p12; APPLE_CERTIFICATE_PASSWORD is the password set during that export.
         if: env.HAS_CERTIFICATE == 'true'
         env:
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
@@ -110,22 +97,13 @@ jobs:
           security import "$CERT_PATH" -k "$KEYCHAIN" -P "$APPLE_CERTIFICATE_PASSWORD" \
             -T /usr/bin/codesign -T /usr/bin/security
           rm -f "$CERT_PATH"
-          # Without a partition list codesign blocks on an interactive prompt
-          # that no one is there to answer.
           security set-key-partition-list -S apple-tool:,apple:,codesign: \
             -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" > /dev/null
-          # Make it the search list so `find-identity` sees it. Replacing the
-          # login keychain is safe here: nothing else on the runner signs, and
-          # notarization authenticates with APPLE_PASSWORD, not the keychain.
           security list-keychains -d user -s "$KEYCHAIN"
           security find-identity -v -p codesigning "$KEYCHAIN"
 
       - name: Build signed + notarized DMG
-        # Gated on the certificate rather than left to fail: without it the build
-        # burns ten minutes only to die at codesign. No certificate, no DMG, and
-        # the upload below tolerates the absence.
         if: env.HAS_CERTIFICATE == 'true'
-        # Without the updater key the release has no latest.json (DEVELOPMENT.md).
         env:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
@@ -162,8 +140,6 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      # Both updaters compare the tag with the version compiled into the app. A
-      # missed bump would install the update and then offer it again forever.
       - name: Verify app versions match tag
         run: |
           set -euo pipefail
@@ -188,9 +164,6 @@ jobs:
           merge-multiple: true
 
       - name: Download desktop DMG
-        # build-desktop is continue-on-error; the artifact may not exist if signing
-        # failed or was skipped. Allow missing artifacts so the release still publishes
-        # the TUI binaries.
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: desktop-dmg
@@ -204,12 +177,9 @@ jobs:
           path: updater
         continue-on-error: true
 
-      # `er update` refuses an archive that is not listed here.
       - name: Write SHA256SUMS
         run: sha256sum er-*.tar.gz > SHA256SUMS
 
-      # Only when the signed archive exists: a manifest pointing at a missing
-      # file would fail every desktop update instead of falling back.
       - name: Write updater manifest
         run: |
           set -euo pipefail
@@ -249,10 +219,6 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    # Opt-in: set repo variable PUBLISH_NPM=true. Publishing authenticates with
-    # npm trusted publishing (OIDC), configured per package on npmjs.com for
-    # this repo and release.yml. A token secret expired silently and every
-    # publish from 0.5.10 to 0.6.1 failed with E404, so there is no token path.
     if: ${{ vars.PUBLISH_NPM == 'true' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -262,7 +228,6 @@ jobs:
           node-version: "22"
           registry-url: "https://registry.npmjs.org"
 
-      # Trusted publishing needs npm 11.5.1+; Node 22 ships npm 10.
       - name: Upgrade npm
         run: npm install -g npm@^11.5.1
 
