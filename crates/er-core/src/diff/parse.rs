@@ -20,11 +20,17 @@ pub(crate) fn path_from_diff_git_line(line: &str) -> String {
     let Some(after_a) = line.strip_prefix("diff --git a/") else {
         return line.split(" b/").last().unwrap_or("").to_string();
     };
-    let path_len = (after_a.len().saturating_sub(3)) / 2;
-    match (after_a.get(..path_len), after_a.get(path_len + 3..)) {
-        (Some(old), Some(new)) if path_len > 0 && old == new => old.to_string(),
-        _ => after_a.split(" b/").last().unwrap_or("").to_string(),
-    }
+    same_path_on_both_sides(after_a)
+        .unwrap_or_else(|| after_a.split(" b/").last().unwrap_or(""))
+        .to_string()
+}
+
+fn same_path_on_both_sides(after_a: &str) -> Option<&str> {
+    const SEPARATOR: &str = " b/";
+    let path_len = after_a.len().checked_sub(SEPARATOR.len())? / 2;
+    let old = after_a.get(..path_len)?;
+    let new = after_a.get(path_len + SEPARATOR.len()..)?;
+    (path_len > 0 && old == new).then_some(old)
 }
 
 fn quoted_new_path(line: &str) -> Option<String> {
