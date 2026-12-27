@@ -18,7 +18,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 /// against. `rel_path` comes from user-configured glob patterns, so an
 /// absolute path or a `..` component is refused.
 pub fn save_snapshot(repo_root: &str, rel_path: &str, snapshots_dir: &str) -> io::Result<()> {
-    let src = join_within(repo_root, rel_path)?;
+    let src = regular_file_within(repo_root, rel_path)?;
     let dst = join_within(snapshots_dir, rel_path)?;
     if let Some(parent) = dst.parent() {
         std::fs::create_dir_all(parent)?;
@@ -42,6 +42,31 @@ fn snapshot_tmp_path(dst: &Path) -> PathBuf {
         .and_then(|name| name.to_str())
         .unwrap_or("snapshot");
     dst.with_file_name(format!("{name}.tmp-snapshot.{}.{nth}", std::process::id()))
+}
+
+fn regular_file_within(root: &str, rel_path: &str) -> io::Result<PathBuf> {
+    let path = join_within(root, rel_path)?;
+    let escapes = || {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("Watched file path escapes its root: {rel_path}"),
+        )
+    };
+    let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
+        return Err(escapes());
+    };
+    let parent = std::fs::canonicalize(parent)?;
+    if !parent.starts_with(std::fs::canonicalize(root)?) {
+        return Err(escapes());
+    }
+    let file = parent.join(name);
+    if !std::fs::symlink_metadata(&file)?.file_type().is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("Watched file is not a regular file: {rel_path}"),
+        ));
+    }
+    Ok(file)
 }
 
 /// The same check er-git makes on the read side, with the same message.
@@ -109,6 +134,20 @@ mod tests {
                 error.to_string(),
                 format!("Watched file path escapes its root: {rel}")
             );
+        }
+        assert!(!Path::new(&snapshots).exists(), "a refused save wrote");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_out_of_the_root_is_not_copied() {
+        let (dir, repo, snapshots) = dirs();
+        let secret = dir.path().join("secret.env");
+        std::fs::write(&secret, "TOKEN=northwind\n").unwrap();
+        std::os::unix::fs::symlink(&secret, Path::new(&repo).join("config/link.env")).unwrap();
+        std::os::unix::fs::symlink(dir.path(), Path::new(&repo).join("up")).unwrap();
+        for rel in ["config/link.env", "up/secret.env"] {
+            assert!(save_snapshot(&repo, rel, &snapshots).is_err(), "{rel}");
         }
         assert!(!Path::new(&snapshots).exists(), "a refused save wrote");
     }

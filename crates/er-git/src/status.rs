@@ -178,6 +178,15 @@ pub(crate) fn patch_command(subcommand: &str, dir: &str) -> Command {
     command
 }
 
+fn exit_failure(context: impl Into<String>, output: &std::process::Output) -> GitError {
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    if stderr.trim().is_empty() {
+        failed(context, &output.status.to_string())
+    } else {
+        failed(context, &stderr)
+    }
+}
+
 fn nul_separated(bytes: &[u8]) -> Vec<String> {
     String::from_utf8_lossy(bytes)
         .split('\0')
@@ -210,12 +219,10 @@ pub(crate) fn git_diff_raw(
         .output()
         .map_err(|e| spawn_error("Failed to run git diff", e))?;
 
-    let stdout = String::from_utf8_lossy(&output.stdout).to_string();
-    let stderr = String::from_utf8_lossy(&output.stderr).to_string();
-
-    if !stderr.is_empty() && !output.status.success() {
-        return Err(failed("git diff failed", &stderr));
+    if !output.status.success() {
+        return Err(exit_failure("git diff failed", &output));
     }
+    let stdout = String::from_utf8_lossy(&output.stdout).to_string();
 
     if mode == "unstaged" {
         return append_untracked_synthetic_diffs(repo_root, stdout);
@@ -251,14 +258,10 @@ pub(crate) fn git_diff_raw_file(
         .output()
         .map_err(|e| spawn_error("Failed to run git diff for single file", e))?;
 
-    let stdout = String::from_utf8_lossy(&output.stdout).to_string();
-    let stderr = String::from_utf8_lossy(&output.stderr).to_string();
-
-    if !stderr.is_empty() && !output.status.success() {
-        return Err(failed(format!("git diff failed for {path}"), &stderr));
+    if !output.status.success() {
+        return Err(exit_failure(format!("git diff failed for {path}"), &output));
     }
-
-    Ok(stdout)
+    Ok(String::from_utf8_lossy(&output.stdout).to_string())
 }
 
 pub(crate) fn append_untracked_synthetic_diffs(
@@ -270,18 +273,62 @@ pub(crate) fn append_untracked_synthetic_diffs(
         return Ok(combined);
     }
     let mut combined = combined;
+    let mut budget = UntrackedReadBudget::default();
     for path in untracked {
         let full_path = Path::new(repo_root).join(&path);
-        let Some(meta) = std::fs::metadata(&full_path).ok().filter(|m| m.is_file()) else {
+        let Ok(meta) = std::fs::symlink_metadata(&full_path) else {
             continue;
         };
-        if meta.len() > UNTRACKED_READ_LIMIT {
+        if meta.file_type().is_symlink() {
+            if let Ok(target) = std::fs::read_link(&full_path) {
+                combined.push_str(&symlink_new_file_diff(&path, &target.to_string_lossy()));
+            }
+            continue;
+        }
+        if !meta.is_file() {
+            continue;
+        }
+        if !budget.take(meta.len()) {
             combined.push_str(&unread_new_file_diff(&path, &meta));
-        } else if let Ok(content) = std::fs::read_to_string(&full_path) {
-            combined.push_str(&synthetic_new_file_diff(&path, &content));
+            continue;
+        }
+        let Ok(bytes) = std::fs::read(&full_path) else {
+            continue;
+        };
+        match text_content(bytes) {
+            Some(content) => combined.push_str(&synthetic_new_file_diff(&path, &content)),
+            None => combined.push_str(&binary_new_file_diff(&path)),
         }
     }
     Ok(combined)
+}
+
+#[derive(Default)]
+struct UntrackedReadBudget {
+    files: usize,
+    bytes: u64,
+}
+
+impl UntrackedReadBudget {
+    fn take(&mut self, len: u64) -> bool {
+        if len > UNTRACKED_READ_LIMIT
+            || self.files >= UNTRACKED_READ_FILES
+            || self.bytes.saturating_add(len) > UNTRACKED_READ_TOTAL
+        {
+            return false;
+        }
+        self.files += 1;
+        self.bytes += len;
+        true
+    }
+}
+
+fn text_content(bytes: Vec<u8>) -> Option<String> {
+    let sniffed = bytes.len().min(BINARY_SNIFF_BYTES);
+    if bytes[..sniffed].contains(&0) {
+        return None;
+    }
+    String::from_utf8(bytes).ok()
 }
 
 fn untracked_files(repo_root: &str) -> Result<Vec<String>, GitError> {
@@ -295,6 +342,8 @@ fn untracked_files(repo_root: &str) -> Result<Vec<String>, GitError> {
 }
 
 const UNTRACKED_READ_LIMIT: u64 = 4 * 1024 * 1024;
+const UNTRACKED_READ_FILES: usize = 2_000;
+const UNTRACKED_READ_TOTAL: u64 = 64 * 1024 * 1024;
 
 fn patch_name(side: &str, path: &str) -> String {
     if !path.contains(|c: char| matches!(c, '"' | '\\') || c.is_ascii_control()) {
@@ -313,8 +362,28 @@ fn patch_name(side: &str, path: &str) -> String {
 }
 
 fn new_file_header(path: &str) -> String {
+    new_file_header_with_mode(path, "100644")
+}
+
+fn new_file_header_with_mode(path: &str, mode: &str) -> String {
     let (old, new) = (patch_name("a", path), patch_name("b", path));
-    format!("diff --git {old} {new}\nnew file mode 100644\n")
+    format!("diff --git {old} {new}\nnew file mode {mode}\n")
+}
+
+fn binary_new_file_diff(path: &str) -> String {
+    format!(
+        "{}Binary files /dev/null and {} differ\n",
+        new_file_header(path),
+        patch_name("b", path)
+    )
+}
+
+fn symlink_new_file_diff(path: &str, target: &str) -> String {
+    format!(
+        "{}--- /dev/null\n+++ {}\n@@ -0,0 +1 @@\n+{target}\n\\ No newline at end of file\n",
+        new_file_header_with_mode(path, "120000"),
+        patch_name("b", path)
+    )
 }
 
 fn unread_new_file_diff(path: &str, meta: &std::fs::Metadata) -> String {
@@ -542,14 +611,10 @@ pub(crate) fn git_diff_raw_range(
         .output()
         .map_err(|e| spawn_error("Failed to run git diff for range", e))?;
 
-    let stdout = String::from_utf8_lossy(&output.stdout).to_string();
-    let stderr = String::from_utf8_lossy(&output.stderr).to_string();
-
-    if !stderr.is_empty() && !output.status.success() {
-        return Err(failed(format!("git diff {range} failed"), &stderr));
+    if !output.status.success() {
+        return Err(exit_failure(format!("git diff {range} failed"), &output));
     }
-
-    Ok(stdout)
+    Ok(String::from_utf8_lossy(&output.stdout).to_string())
 }
 
 pub(crate) fn git_diff_checkout_against_base(root: &str, base: &str) -> Result<String, GitError> {
@@ -983,9 +1048,47 @@ pub(crate) fn gitignored_paths(
     .unwrap_or_default()
 }
 
+fn contained_path(repo_root: &str, rel_path: &str) -> Result<std::path::PathBuf> {
+    let path = join_within(repo_root, rel_path)?;
+    let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
+        anyhow::bail!("Watched file path names no file: {rel_path}");
+    };
+    let root = std::fs::canonicalize(repo_root)?;
+    let parent = std::fs::canonicalize(parent)?;
+    if !parent.starts_with(&root) {
+        anyhow::bail!("Watched file path escapes its root: {rel_path}");
+    }
+    Ok(parent.join(name))
+}
+
+pub(crate) fn watched_regular_file(
+    repo_root: &str,
+    rel_path: &str,
+) -> Result<(std::path::PathBuf, std::fs::Metadata)> {
+    let path = contained_path(repo_root, rel_path)
+        .with_context(|| format!("Failed to read watched file: {rel_path}"))?;
+    let meta = std::fs::symlink_metadata(&path)
+        .with_context(|| format!("Failed to read watched file: {rel_path}"))?;
+    if !meta.file_type().is_file() {
+        anyhow::bail!("Watched file is not a regular file: {rel_path}");
+    }
+    Ok((path, meta))
+}
+
+const WATCHED_READ_LIMIT: u64 = 4 * 1024 * 1024;
+
 pub fn read_watched_file_content(repo_root: &str, rel_path: &str) -> Result<Option<String>> {
-    let full_path = join_within(repo_root, rel_path)?;
-    let bytes = std::fs::read(&full_path)
+    use std::io::Read;
+    let (full_path, meta) = watched_regular_file(repo_root, rel_path)?;
+    if meta.len() > WATCHED_READ_LIMIT {
+        anyhow::bail!(
+            "Watched file is too large to show: {rel_path} ({} bytes)",
+            meta.len()
+        );
+    }
+    let mut bytes = Vec::new();
+    std::fs::File::open(&full_path)
+        .and_then(|file| file.take(WATCHED_READ_LIMIT).read_to_end(&mut bytes))
         .with_context(|| format!("Failed to read watched file: {}", rel_path))?;
 
     let check_len = bytes.len().min(8192);
@@ -999,16 +1102,7 @@ pub fn read_watched_file_content(repo_root: &str, rel_path: &str) -> Result<Opti
 }
 
 pub fn delete_watched_file(repo_root: &str, rel_path: &str) -> Result<()> {
-    let path = join_within(repo_root, rel_path)?;
-    let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
-        anyhow::bail!("Watched file path names no file: {rel_path}");
-    };
-    let root = std::fs::canonicalize(repo_root)?;
-    let parent = std::fs::canonicalize(parent)?;
-    if !parent.starts_with(&root) {
-        anyhow::bail!("Watched file path escapes its root: {rel_path}");
-    }
-    std::fs::remove_file(parent.join(name))?;
+    std::fs::remove_file(contained_path(repo_root, rel_path)?)?;
     Ok(())
 }
 
@@ -1571,11 +1665,11 @@ pub(crate) fn git_update_ref(root: &str, name: &str, target: &str) -> Result<(),
 
 pub(crate) fn git_diff_revs(root: &str, revs: &[&str]) -> Result<String, GitError> {
     let unified_arg = format!("--unified={}", crate::DEFAULT_CONTEXT_LINES);
-    let output = patch_command("diff", root)
-        .args(revs)
-        .arg(&unified_arg)
-        .output()
-        .map_err(|e| spawn_error("Failed to run git diff", e))?;
+    let output = crate::proc::run_group_with_timeout(
+        patch_command("diff", root).args(revs).arg(&unified_arg),
+        crate::proc::GIT_LAZY_DIFF_TIMEOUT,
+    )
+    .map_err(|e| spawn_error("Failed to run git diff", e))?;
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
@@ -2660,5 +2754,135 @@ mod tests {
         run_git(dir.path(), &["init", "-q"]);
         std::fs::write(dir.path().join(".git/config"), "[broken").expect("write");
         assert!(git_config_list_all(dir.path().to_str().expect("utf8"), &isolated()).is_err());
+    }
+
+    fn untracked_repo() -> tempfile::TempDir {
+        let dir = tempfile::tempdir().expect("tempdir");
+        run_git(dir.path(), &["init", "-q"]);
+        dir
+    }
+
+    fn untracked_diff(dir: &tempfile::TempDir) -> String {
+        append_untracked_synthetic_diffs(dir.path().to_str().expect("utf8"), String::new())
+            .expect("diff")
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_untracked_link_shows_its_target_text_and_never_the_targets_content() {
+        let outside = tempfile::tempdir().expect("tempdir");
+        let secret = outside.path().join("credentials");
+        std::fs::write(&secret, "token = northwind-secret\n").expect("write");
+        let dir = untracked_repo();
+        std::os::unix::fs::symlink(&secret, dir.path().join("creds.txt")).expect("link");
+
+        let diff = untracked_diff(&dir);
+
+        assert!(!diff.contains("northwind-secret"), "{diff}");
+        assert!(diff.contains("new file mode 120000"), "{diff}");
+        assert!(diff.contains(&format!("+{}", secret.display())), "{diff}");
+        let parsed = er_core::diff::parse_diff(&diff);
+        assert_eq!(parsed.len(), 1);
+        assert_eq!(parsed[0].adds, 1);
+    }
+
+    #[test]
+    fn an_untracked_binary_or_non_utf8_file_is_listed_as_binary() {
+        let dir = untracked_repo();
+        std::fs::write(
+            dir.path().join("logo.png"),
+            [0x89, b'P', b'N', b'G', 0, 1, 2],
+        )
+        .expect("w");
+        std::fs::write(
+            dir.path().join("latin1.txt"),
+            [b'c', b'a', b'f', 0xe9, b'\n'],
+        )
+        .expect("w");
+
+        let diff = untracked_diff(&dir);
+
+        for name in ["logo.png", "latin1.txt"] {
+            assert!(
+                diff.contains(&format!("Binary files /dev/null and b/{name} differ")),
+                "{diff}"
+            );
+        }
+        let parsed = er_core::diff::parse_diff(&diff);
+        assert_eq!(parsed.len(), 2, "{diff}");
+        assert!(parsed.iter().all(|file| file.status == FileStatus::Added));
+    }
+
+    #[test]
+    fn untracked_files_past_the_read_budget_are_listed_unread() {
+        let mut budget = UntrackedReadBudget::default();
+        assert!(budget.take(UNTRACKED_READ_LIMIT));
+        assert!(!budget.take(UNTRACKED_READ_LIMIT + 1));
+        let mut bytes = UNTRACKED_READ_LIMIT;
+        while bytes + UNTRACKED_READ_LIMIT <= UNTRACKED_READ_TOTAL {
+            assert!(budget.take(UNTRACKED_READ_LIMIT));
+            bytes += UNTRACKED_READ_LIMIT;
+        }
+        assert!(!budget.take(UNTRACKED_READ_LIMIT));
+        assert!(budget.take(UNTRACKED_READ_TOTAL - bytes));
+
+        let mut count = UntrackedReadBudget::default();
+        for _ in 0..UNTRACKED_READ_FILES {
+            assert!(count.take(1));
+        }
+        assert!(!count.take(1));
+    }
+
+    #[test]
+    fn a_failure_with_no_stderr_still_fails() {
+        let output = Command::new("sh")
+            .args(["-c", "exit 3"])
+            .output()
+            .expect("sh");
+        let error = exit_failure("git diff failed", &output);
+        assert!(
+            matches!(&error, GitError::Failed { stderr, .. } if stderr.contains('3')),
+            "{error:?}"
+        );
+    }
+
+    #[test]
+    fn a_diff_of_a_missing_base_is_an_error_not_an_empty_diff() {
+        let dir = untracked_repo();
+        let root = dir.path().to_str().expect("utf8");
+        assert!(git_diff_raw("branch", "no-such-base", root, None).is_err());
+        assert!(git_diff_raw_range("no-such-base", "HEAD", root).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_watched_link_or_a_path_through_a_linked_dir_is_not_read() {
+        let outside = tempfile::tempdir().expect("tempdir");
+        std::fs::write(outside.path().join("id_key"), "northwind-key\n").expect("write");
+        let (dir, root) = checkout(&[("docs/plain.md", "hello\n")]);
+        std::os::unix::fs::symlink(
+            outside.path().join("id_key"),
+            dir.path().join("docs/notes.md"),
+        )
+        .expect("link");
+        std::os::unix::fs::symlink(outside.path(), dir.path().join("linked")).expect("link");
+
+        assert_eq!(
+            read_watched_file_content(&root, "docs/plain.md").expect("read"),
+            Some("hello\n".to_string())
+        );
+        for rel in ["docs/notes.md", "linked/id_key"] {
+            let error = read_watched_file_content(&root, rel).expect_err(rel);
+            assert!(!format!("{error:#}").contains("northwind-key"), "{error:#}");
+        }
+    }
+
+    #[test]
+    fn a_watched_file_over_the_read_limit_is_refused() {
+        let (dir, root) = checkout(&[]);
+        let file = std::fs::File::create(dir.path().join("big.log")).expect("create");
+        file.set_len(WATCHED_READ_LIMIT + 1).expect("grow");
+        let error = read_watched_file_content(&root, "big.log").expect_err("too large");
+        assert!(format!("{error:#}").contains("too large"), "{error:#}");
     }
 }

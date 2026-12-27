@@ -3,7 +3,7 @@
 //! managed directory.
 
 use crate::error::{invalid, spawn_error, GitError};
-use crate::status::{join_within, patch_command};
+use crate::status::{join_within, patch_command, watched_regular_file};
 
 /// Diff a watched file against its snapshot using `git diff --no-index`.
 /// Writes nothing: with no snapshot yet it answers `None`.
@@ -15,11 +15,12 @@ pub fn read_watched_snapshot_diff(
     rel_path: &str,
     snapshots_dir: &str,
 ) -> Result<Option<String>, GitError> {
-    let current_path = join_within(repo_root, rel_path).map_err(|e| invalid(e.to_string()))?;
     let snapshot_path = join_within(snapshots_dir, rel_path).map_err(|e| invalid(e.to_string()))?;
     if !snapshot_path.exists() {
         return Ok(None);
     }
+    let (current_path, _) =
+        watched_regular_file(repo_root, rel_path).map_err(|e| invalid(format!("{e:#}")))?;
 
     let unified_arg = format!("--unified={}", crate::DEFAULT_CONTEXT_LINES);
     let output = patch_command("diff", repo_root)
