@@ -38,6 +38,7 @@
   .document-markdown :global(th) { font-weight: 600; background: var(--color-card); }
   .document-markdown :global(a) { color: var(--color-action); text-decoration: underline; }
   .document-markdown :global(img) { max-width: 100%; height: auto; }
+  .document-markdown :global(.document-image-blocked) { font-size: 0.75rem; color: var(--color-fg-3); }
   .document-markdown :global(hr) { border: 0; border-top: 1px solid var(--color-border); margin: 1rem 0; }
   .document-markdown :global(summary) { cursor: pointer; }
   .document-markdown :global(.document-mermaid) { margin: 0 0 0.8rem; padding: 0.75rem; border: 1px solid var(--color-border); border-radius: 4px; }

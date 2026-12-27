@@ -17,12 +17,13 @@
   interface Props {
     identifier: string;
     usages: UsageLine[];
+    capped: boolean;
     status: string | null;
     anchor: { x: number; y: number } | null;
     onJump: (usage: UsageLine) => void;
     getContext: (u: UsageLine) => UsageContextLine[];
   }
-  const { identifier, usages, status, anchor, onJump, getContext }: Props = $props();
+  const { identifier, usages, capped, status, anchor, onJump, getContext }: Props = $props();
 
   const USAGE_CAP = 100;
   const grouped = $derived(groupUsagesByFile(usages, USAGE_CAP));
@@ -137,7 +138,7 @@
   <div class="flex items-baseline gap-2 px-3 py-1.5 border-b border-hairline bg-ink-870 shrink-0 min-w-0">
     <span class="mono text-xs text-fg truncate">{identifier}</span>
     <span class="text-[11px] text-muted whitespace-nowrap ml-auto">
-      {grouped.total} {grouped.total === 1 ? "usage" : "usages"} · {fileCount} {fileCount === 1 ? "file" : "files"}{#if status !== null}<span role="status">{` · ${status}`}</span>{/if}
+      {grouped.total}{capped ? "+" : ""} {grouped.total === 1 && !capped ? "usage" : "usages"} · {fileCount} {fileCount === 1 ? "file" : "files"}{#if status !== null}<span role="status">{` · ${status}`}</span>{/if}
     </span>
   </div>
 
@@ -217,7 +218,7 @@
 
   {#if overflow > 0}
     <div class="px-3 py-1 border-t border-hairline text-[11px] text-muted shrink-0">
-      +{overflow} more
+      +{overflow}{capped ? "+" : ""} more
     </div>
   {/if}
 </div>

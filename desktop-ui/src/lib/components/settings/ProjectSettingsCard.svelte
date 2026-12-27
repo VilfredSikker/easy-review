@@ -180,7 +180,7 @@
         aria-label="Pattern to ignore"
         aria-invalid={!!globError}
         aria-describedby={globError ? `glob-error-${project.id}` : undefined}
-        placeholder="*.lock, dist/**, or a file name"
+        placeholder="*.lock, dist/**, **/*.pem, or a file name"
         bind:value={addGlob}
         oninput={() => (globError = null)}
         onkeydown={(e) => e.stopPropagation()}
