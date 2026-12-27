@@ -436,6 +436,10 @@ fn remove_path(path: &Path) -> std::io::Result<()> {
     }
 }
 
+#[cfg(unix)]
+const TRIM_CUR: &str =
+    r#"cur="${cur#"${cur%%[![:space:]]*}"}"; cur="${cur%"${cur##*[![:space:]]}"}";"#;
+
 pub fn schedule_deferred_removal(paths: &[PathBuf]) -> std::io::Result<()> {
     if paths.is_empty() {
         return Ok(());
@@ -455,7 +459,7 @@ pub fn schedule_deferred_removal(paths: &[PathBuf]) -> std::io::Result<()> {
         let script = format!(
             "pid={pid}; start={start_q}; i=0; do_rm=0; \
              while kill -0 \"$pid\" 2>/dev/null; do \
-               cur=$(ps -p \"$pid\" -o lstart= 2>/dev/null || true); \
+               cur=$(ps -p \"$pid\" -o lstart= 2>/dev/null || true); {TRIM_CUR} \
                if [ -n \"$start\" ] && [ \"$cur\" != \"$start\" ]; then do_rm=1; break; fi; \
                i=$((i+1)); [ \"$i\" -gt 120 ] && break; sleep 0.5; \
              done; \
@@ -572,6 +576,30 @@ mod tests {
     use super::*;
     use std::fs;
     use tempfile::TempDir;
+
+    #[cfg(unix)]
+    #[test]
+    fn the_waiter_reads_a_live_process_start_as_the_token_it_was_given() {
+        let pid = std::process::id();
+        let Some(start) = crate::os_launch::process_start_token(pid) else {
+            return;
+        };
+        let check = format!(
+            "pid={pid}; start={}; cur=$(ps -p \"$pid\" -o lstart=); {TRIM_CUR} [ \"$cur\" = \"$start\" ]",
+            shell_single_quote(&start)
+        );
+        let same = std::process::Command::new("sh")
+            .args(["-c", &check])
+            .status()
+            .unwrap();
+        assert!(same.success(), "{check}");
+        let padded = format!("cur=' Sun Dec  7 10:00:00 2026 '; {TRIM_CUR} [ \"$cur\" = 'Sun Dec  7 10:00:00 2026' ]");
+        let trimmed = std::process::Command::new("sh")
+            .args(["-c", &padded])
+            .status()
+            .unwrap();
+        assert!(trimmed.success(), "{padded}");
+    }
 
     #[test]
     fn execute_removes_directories() {

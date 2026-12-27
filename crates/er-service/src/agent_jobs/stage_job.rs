@@ -1069,7 +1069,11 @@ pub(crate) fn validate_claude_read_only_user_config(label: &str, args: &[String]
 }
 
 pub(crate) fn debug_agent_log_enabled() -> bool {
-    std::env::var("ER_DEBUG").is_ok()
+    debug_flag_on(std::env::var("ER_DEBUG").ok().as_deref())
+}
+
+fn debug_flag_on(value: Option<&str>) -> bool {
+    matches!(value, Some("1" | "true"))
 }
 
 pub(crate) fn agent_stderr_snippet(stderr_lines: &[String]) -> String {
@@ -2367,5 +2371,15 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let (work_dir, target) = work_dir_for(tmp.path(), true);
         assert_eq!(work_dir, target.repo_root);
+    }
+
+    #[test]
+    fn er_debug_turns_on_only_for_one_or_true() {
+        for on in ["1", "true"] {
+            assert!(debug_flag_on(Some(on)), "{on}");
+        }
+        for off in [None, Some(""), Some("0"), Some("false"), Some("TRUE")] {
+            assert!(!debug_flag_on(off), "{off:?}");
+        }
     }
 }

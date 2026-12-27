@@ -128,33 +128,54 @@ impl RouteSet {
     }
 }
 
-pub struct RouteTable<'a, O> {
-    routes: Vec<((bool, usize), &'a O, Vec<Pattern>)>,
+#[derive(Debug, Clone)]
+pub struct RouteTable<O> {
+    routes: Vec<((bool, usize), O, Vec<Pattern>)>,
 }
 
-impl<'a, O> RouteTable<'a, O> {
-    pub fn new<R: AsRef<[String]>>(routes_by_owner: &'a [(O, R)]) -> Self {
+impl<O> Default for RouteTable<O> {
+    fn default() -> Self {
+        Self { routes: Vec::new() }
+    }
+}
+
+impl<O: Clone> RouteTable<O> {
+    pub fn new<R: AsRef<[String]>>(routes_by_owner: &[(O, R)]) -> Self {
+        Self::from_owners(
+            routes_by_owner
+                .iter()
+                .map(|(owner, routes)| (owner.clone(), routes.as_ref())),
+        )
+    }
+}
+
+impl<O> RouteTable<O> {
+    pub fn from_owners<'r, I>(routes_by_owner: I) -> Self
+    where
+        I: IntoIterator<Item = (O, &'r [String])>,
+        O: Clone,
+    {
         let routes = routes_by_owner
-            .iter()
+            .into_iter()
             .flat_map(|(owner, routes)| {
-                routes.as_ref().iter().filter_map(move |route| {
+                routes.iter().filter_map(move |route| {
                     compile(route)
                         .ok()
-                        .map(|patterns| (specificity(route), owner, patterns))
+                        .map(|patterns| (specificity(route), owner.clone(), patterns))
                 })
             })
             .collect();
         Self { routes }
     }
 
-    pub fn owner_of(&self, path: &str) -> Option<&'a O> {
-        let mut best: Option<((bool, usize), &'a O)> = None;
+    pub fn owner_of(&self, path: &str) -> Option<&O> {
+        let mut best: Option<((bool, usize), &O)> = None;
         for (score, owner, patterns) in &self.routes {
             if best.is_some_and(|(top, _)| *score <= top) {
                 continue;
             }
             if matches(patterns, path) {
-                best = Some((*score, *owner));
+                best = Some((*score, owner));
             }
         }
         best.map(|(_, owner)| owner)

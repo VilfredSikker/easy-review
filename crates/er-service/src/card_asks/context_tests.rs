@@ -1236,3 +1236,60 @@ fn a_finding_thread_ask_keeps_the_finding_inside_the_fence() {
     }
     assert!(user.ends_with(&format!("\n{end_line}\n\nIs this real?")));
 }
+
+fn bare_tab(ai: &er_core::ai_state::AiState) -> AskTab<'_> {
+    AskTab {
+        repo_root: "/repo",
+        base_branch: "main",
+        current_branch: "feature",
+        work_dir: "/repo".into(),
+        shown_root: "/repo".into(),
+        head: None,
+        pr_number: None,
+        files: Vec::new(),
+        raw_diff: None,
+        ai,
+    }
+}
+
+#[test]
+fn a_finding_ask_sends_the_finding_once() {
+    let mut ai = er_core::ai_state::AiState::default();
+    ai.review = Some(
+        serde_json::from_value(serde_json::json!({
+            "version": 1, "diff_hash": "h", "files": {"a.rs": {"risk": "low", "findings": [
+                {"id": "f-1", "severity": "high", "title": "Ledger total drifts", "line_start": 1,
+                 "description": "The rounding runs before the sum.",
+                 "responses": [{"id": "r-1", "text": "The sum now rounds last."}]}
+            ]}}
+        }))
+        .unwrap(),
+    );
+    let ask = finding_ask(bare_tab(&ai), "f-1").unwrap();
+    let user = ask.user_prompt("Is this fixed?");
+    for text in ["Ledger total drifts", "The rounding runs before the sum."] {
+        assert_eq!(user.matches(text).count(), 1, "{text} appears once");
+    }
+    assert!(user.contains("## Thread\n\n**AI** replied:\nThe sum now rounds last."));
+}
+
+#[test]
+fn a_long_thread_keeps_its_newest_reply() {
+    let mut ai = er_core::ai_state::AiState::default();
+    ai.questions = Some(
+        serde_json::from_value(serde_json::json!({
+            "version": 1, "diff_hash": "h", "questions": [
+                {"id": "q-1", "file": "a.rs", "hunk_index": 0, "line_start": 1,
+                 "text": "x".repeat(20 * 1024), "author": "you"},
+                {"id": "q-2", "file": "a.rs", "hunk_index": 0, "line_start": 1,
+                 "text": "newest reply: does the guard still run?", "author": "you",
+                 "in_reply_to": "q-1"}
+            ]
+        }))
+        .unwrap(),
+    );
+    let (ask, _) = thread_ask(bare_tab(&ai), "q-1").unwrap();
+    let user = ask.user_prompt("Still true?");
+    assert!(user.contains("newest reply: does the guard still run?"));
+    assert!(user.contains("earlier thread truncated"));
+}

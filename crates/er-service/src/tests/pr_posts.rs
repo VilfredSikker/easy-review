@@ -473,3 +473,19 @@ fn an_edit_is_routed_by_its_id_and_the_stored_row() -> anyhow::Result<()> {
     })?;
     Ok(())
 }
+
+#[test]
+fn github_refusing_an_own_pr_approval_reads_as_the_plain_refusal() {
+    let refused = WorkspaceError::Github(GhError::Unprocessable {
+        message: "Unprocessable Entity (HTTP 422): Review Can not approve your own pull request"
+            .to_string(),
+    });
+    assert_eq!(
+        crate::review_write_message(refused),
+        OWN_PR_APPROVAL_REFUSED
+    );
+    let stale = WorkspaceError::Github(GhError::Unprocessable {
+        message: "Unprocessable Entity (HTTP 422): Line could not be resolved".to_string(),
+    });
+    assert!(crate::review_write_message(stale).contains("Likely causes:"));
+}

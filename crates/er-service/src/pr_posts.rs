@@ -7,7 +7,7 @@ use crate::github_comments::{post, post_with};
 use crate::github_posts::post::PrPostTarget;
 use crate::github_posts::session::NewGitHubComment;
 use crate::github_sync::{pr_target, Fetched};
-use crate::pending_review::{refuse_moved_head, refuse_own_pr};
+use crate::pending_review::{refuse_moved_head, refuse_own_pr, OWN_PR_APPROVAL_REFUSED};
 use crate::protocol::{PrRef, ReviewEvent, ReviewLineTarget, TabContext};
 
 fn pr_ref(pr: &PrPostTarget) -> PrRef {
@@ -134,8 +134,15 @@ pub(crate) fn submit_decision(
     Ok(posted(context, pr, true))
 }
 
+const GITHUB_OWN_PR_APPROVAL: &str = "Can not approve your own pull request";
+
 pub fn review_write_message(error: WorkspaceError) -> String {
     match error {
+        WorkspaceError::Github(er_github::GhError::Unprocessable { message })
+            if message.contains(GITHUB_OWN_PR_APPROVAL) =>
+        {
+            OWN_PR_APPROVAL_REFUSED.to_string()
+        }
         WorkspaceError::Github(gh) => {
             let unprocessable = matches!(gh, er_github::GhError::Unprocessable { .. });
             with_review_hints(gh.to_string(), unprocessable)

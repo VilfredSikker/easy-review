@@ -318,14 +318,10 @@ fn docs_touched(store: &ArtifactStore, owner: &str, repo: &str, files: &BTreeSet
     let Some(knowledge) = load_knowledge(owner, repo, store) else {
         return false;
     };
-    let table: Vec<((), &[String])> = knowledge
-        .docs
-        .iter()
-        .map(|doc| ((), doc.routes.as_slice()))
-        .collect();
-    files
-        .iter()
-        .any(|file| er_core::routes::owner_of(file, &table).is_some())
+    let table = er_core::routes::RouteTable::from_owners(
+        (knowledge.docs.iter()).map(|doc| ((), doc.routes.as_slice())),
+    );
+    files.iter().any(|file| table.owner_of(file).is_some())
 }
 
 fn subjects(files: BTreeSet<String>) -> Vec<String> {
