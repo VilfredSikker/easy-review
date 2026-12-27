@@ -93,7 +93,7 @@ cargo check -p er-service
 cargo test -p er-service
 ./scripts/er-tui.sh test -p er-service
 
-# Debug logging (agent runs). Any value of ER_DEBUG turns it on, 0 and empty too.
+# Debug logging (agent runs). On only when ER_DEBUG is 1 or true.
 ER_DEBUG=1 ./scripts/er-tui.sh run -p er-tui   # keeps each agent run's full transcript in <er dir>/debug-agent.log
 ```
 
@@ -170,6 +170,8 @@ CI installs the Bun version named in `.bun-version`. Bump it on purpose and run 
 `just test-er-map` runs the er Map tests in `tools/er-arch-map/test` with `node --test` (Node 22). The page tests launch a local Chrome through the Playwright package that `desktop-ui` pins, so the script installs `desktop-ui` first if it has no `node_modules/playwright`; `ER_PLAYWRIGHT_FROM` points them at another folder that has it. CI runs them in the `er Map` job when `tools/er-arch-map` changes.
 
 With Storybook running, `just check-overview-overflow` loads the Overview stories at five widths and fails on horizontal overflow. Set `CHROMIUM_PATH` to a Chromium binary; `OVERVIEW_STORYBOOK_URL` overrides the default `http://127.0.0.1:6006`.
+
+With Storybook running, `just check-document-previews` drives the Document Preview stories and fails if a preview does not span the diff column, grow when its image loads or switch back to the raw diff. It uses the Chromium that Playwright installs (`just test-ui-browser` fetches the headless shell); `DOCUMENT_STORYBOOK_URL` overrides the same default address.
 
 ## Desktop UI pages
 

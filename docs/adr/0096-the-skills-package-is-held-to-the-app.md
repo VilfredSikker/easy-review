@@ -4,8 +4,7 @@ _Area: tooling._
 
 The agent skills in `npm/skills` tell an agent where the app keeps its files
 and how to handle a review export. An agent follows them literally, so tests
-hold them to what the app actually writes, and the scripts they call treat
-what they read from a review as untrusted.
+hold them to what the app actually writes.
 
 ## Choices that would surprise a reader
 
@@ -18,8 +17,5 @@ what they read from a review as untrusted.
   list once), so a skill naming one sends an agent to files the app no longer
   writes. The test reads the built copies, so it relies on the sync test in the
   same file running first.
-- **`scripts/er-freshness-check.sh` verifies the base is a real git ref before
-  using it.** The base comes from a review file in the repository, which a
-  crafted repository controls.
 - **The installer decides it is interactive from `stdout.isTTY`, not stdin.**
   `bunx` often leaves `stdin.isTTY` false while stdout is a real terminal.

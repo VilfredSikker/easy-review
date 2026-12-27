@@ -26,8 +26,7 @@ target dirs. Cargo aliases, per-crate dev loops, desktop dev, and signing live i
   headless or piped invocation fails. Run it in a pty — a tmux session is the
   usual answer.
 - **`ER_DEBUG=1 er` keeps each agent run's full transcript in `debug-agent.log`
-  in the er dir.** Setting the variable to any value turns it on, `0` and empty
-  included, so unset it to turn it off. It no longer writes a log for git diff calls.
+  in the er dir.** It is on only when the variable is `1` or `true`. It no longer writes a log for git diff calls.
   (`crates/er-service/src/agent_jobs/stage_job.rs`)
 
 ## GitHub repo metadata
