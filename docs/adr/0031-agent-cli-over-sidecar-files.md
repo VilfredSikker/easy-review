@@ -43,5 +43,5 @@ already runs.
 - The agent runs with the process's own permissions. Where a prompt carries
   untrusted diff content, the write stays with the host and the agent's output
   arrives on stdout (`docs/adr/0022-host-written-diagram-sidecars.md`).
-- Sidecar paths resolve through `crates/er-engine/src/storage.rs`, never by hand
+- Sidecar paths resolve through `crates/er-store/src/layout.rs`, never by hand
   (`docs/adr/0003-managed-review-storage.md`).
