@@ -231,16 +231,25 @@ fn github_file_url(tab: &SourceTab, file_path: &str, line_num: usize) -> Option<
         return None;
     }
     if let Some(slug) = tab.remote_repo.as_ref() {
-        return Some(format!(
-            "https://github.com/{slug}/blob/{branch_ref}/{file_path}#L{line_num}"
-        ));
+        return github_blob_url(slug, &branch_ref, file_path, line_num);
     }
 
     let remote = tab.git.remote_url(&tab.repo_root, "origin").ok()?;
     let slug = parse_github_slug(&remote)?;
-    Some(format!(
-        "https://github.com/{slug}/blob/{branch_ref}/{file_path}#L{line_num}"
-    ))
+    github_blob_url(&slug, &branch_ref, file_path, line_num)
+}
+
+fn github_blob_url(slug: &str, branch: &str, file_path: &str, line_num: usize) -> Option<String> {
+    let mut url = url::Url::parse("https://github.com/").ok()?;
+    url.path_segments_mut()
+        .ok()?
+        .clear()
+        .extend(slug.split('/'))
+        .push("blob")
+        .extend(branch.split('/'))
+        .extend(file_path.split('/'));
+    url.set_fragment(Some(&format!("L{line_num}")));
+    Some(url.into())
 }
 
 fn parse_github_slug(remote: &str) -> Option<String> {
@@ -403,6 +412,14 @@ mod tests {
                 "{name} must run its body with {moves}"
             );
         }
+    }
+
+    #[test]
+    fn a_github_url_encodes_the_branch_and_path_and_keeps_the_line() {
+        assert_eq!(
+            github_blob_url("o/r", "feat/x#1", "docs/C#/a?b%.md", 4).as_deref(),
+            Some("https://github.com/o/r/blob/feat/x%231/docs/C%23/a%3Fb%25.md#L4")
+        );
     }
 
     #[test]
