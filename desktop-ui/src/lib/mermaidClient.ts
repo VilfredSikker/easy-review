@@ -1,12 +1,3 @@
-/**
- * Lazy-loaded mermaid renderer with a small SVG cache.
- *
- * Mermaid is a heavy dependency (~2 MB), so it is loaded on first use via
- * dynamic import and configured with `securityLevel: "strict"` (diagram source
- * is AI-generated — no click handlers, links, or raw HTML). Renders are cached
- * by `theme::source` so re-polls and modal open/close don't re-render.
- */
-
 import type { MermaidConfig } from "mermaid";
 import type { AppTheme } from "./themes";
 
@@ -36,7 +27,6 @@ async function getMermaid(): Promise<Mermaid> {
   return mermaidPromise;
 }
 
-/** Mermaid `themeVariables` derived from an app theme (pure — exported for tests). */
 export function mermaidThemeVariables(t: AppTheme): MermaidConfig["themeVariables"] {
   return {
     background: t.surface,
@@ -70,7 +60,6 @@ export function mermaidThemeVariables(t: AppTheme): MermaidConfig["themeVariable
   };
 }
 
-/** (Re-)initialize mermaid for the given app theme. Idempotent per theme name. */
 async function ensureInitialized(theme: AppTheme): Promise<Mermaid> {
   const mermaid = await getMermaid();
   if (initializedTheme === theme.name) return mermaid;
@@ -79,8 +68,6 @@ async function ensureInitialized(theme: AppTheme): Promise<Mermaid> {
     startOnLoad: false,
     securityLevel: "strict",
     theme: "base",
-    // Mermaid injects an error graphic into the DOM on parse failure by
-    // default; the component renders its own error state instead.
     suppressErrorRendering: true,
     fontFamily: "inherit",
     flowchart: { htmlLabels: false, curve: "basis" },

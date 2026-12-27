@@ -37,7 +37,6 @@ function rowOfLine(rows: RowsOfFile | undefined, hunkIdx: number, lineIdx: numbe
   return rows.byKey.size > 0 ? (rows.byKey.get(sourceKey(hunkIdx, line)) ?? -1) : -1;
 }
 
-/** Syntax highlighting can replace line objects while split rows retain their source anchors. */
 export function collectDiffUsageSources(files: FileView[], model: RowModel): UsageSource[] {
   const byPath = rowsOfFiles(files, model);
   const sources: UsageSource[] = [];

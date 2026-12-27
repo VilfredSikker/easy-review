@@ -6,11 +6,7 @@ export interface SideBlockSpan {
   key: string;
   filePath: string;
   block: DocumentBlock;
-  /** Global row index of the block's first raw line. */
   firstRow: number;
-  /** Last row the block covers: everything up to the next block, a hunk
-   *  break or the file end, so padding lands after trailing blank lines,
-   *  deleted lines and comment cards rather than in the middle of them. */
   lastRow: number;
   changed: boolean;
 }
@@ -27,10 +23,6 @@ function endsSpan(row: CrossFileFlatRow): boolean {
     row.type === "fallback-thread" || row.type === "fallback-finding";
 }
 
-/**
- * Match each block to the rows showing its new-side lines. Blocks with no line
- * in the diff are skipped: an edited document shows only its changed sections.
- */
 export function sideBlockSpans(
   blocks: readonly DocumentBlock[],
   rows: readonly CrossFileFlatRow[],
@@ -45,7 +37,6 @@ export function sideBlockSpans(
     const raw = newSideLine(rows[i], file);
     if (raw === null) continue;
     const line = raw.new_num ?? 0;
-    // New-side line numbers only grow down the file, so one forward walk does.
     while (blockIdx < blocks.length && blocks[blockIdx].endLine < line) blockIdx++;
     const block = blocks[blockIdx];
     if (!block || block.startLine > line) continue;
@@ -71,11 +62,6 @@ export function sideBlockSpans(
   return spans;
 }
 
-/**
- * Extra height after each block's last row, so the raw lines are never shorter
- * than the rendered block beside them. Keyed by row index; read from offsets
- * that exclude this padding, so it cannot feed back into itself.
- */
 export function sideBlockPadding(
   spans: readonly SideBlockSpan[],
   offsets: readonly number[],

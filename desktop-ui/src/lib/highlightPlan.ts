@@ -170,11 +170,6 @@ export function withHunkSpansIfChanged(file: FileView, hunks: HunkHighlight[]): 
   return { ...file, hunks: newHunks };
 }
 
-/**
- * Skip re-applying cached highlights only when spans are already on the live file.
- * After a backend poll replaces the snapshot, lines lose client-side spans but the
- * applied-key may still be set — do not skip in that case.
- */
 export function shouldSkipHighlightApply(
   file: FileView,
   spanKeyAlreadyApplied: boolean,

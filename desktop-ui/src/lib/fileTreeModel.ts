@@ -1,8 +1,6 @@
 import { findingPassesTrust } from "$lib/diffAnnotations";
 import type { Ai, Confidence } from "$lib/pageTypes";
 
-/// Findings the confidence gate is holding back, counted per file. `minTrust`
-/// resolves the reader's gate from the engine's default.
 export function hiddenFindingCounts(
   ai: Pick<Ai, "findings" | "min_trust_default"> | null | undefined,
   minTrust: (fallback: Confidence) => Confidence,
@@ -17,8 +15,6 @@ export function hiddenFindingCounts(
   return counts;
 }
 
-/// A fresh selection with `path` flipped; the input is never mutated, because
-/// the parent owns it and decides whether to accept the change.
 export function toggledPath(selected: ReadonlySet<string> | undefined, path: string): Set<string> {
   const next = new Set(selected ?? []);
   if (next.has(path)) next.delete(path);
