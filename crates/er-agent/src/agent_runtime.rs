@@ -851,6 +851,39 @@ mod tests {
 
     const OID: &str = "4f2a9c1e7b3d5a6f8e0c2b4d6a8f0e1c3b5d7a9f";
 
+    fn rules(args: &[String], flag: &str) -> Vec<String> {
+        args.iter()
+            .filter_map(|arg| arg.strip_prefix(flag))
+            .flat_map(|list| list.split(','))
+            .map(str::to_string)
+            .collect()
+    }
+
+    fn wildcard_matches(pattern: &[u8], text: &[u8]) -> bool {
+        match pattern.split_first() {
+            None => text.is_empty(),
+            Some((b'*', rest)) => {
+                (0..=text.len()).any(|skip| wildcard_matches(rest, &text[skip..]))
+            }
+            Some((byte, rest)) => text
+                .split_first()
+                .is_some_and(|(head, tail)| head == byte && wildcard_matches(rest, tail)),
+        }
+    }
+
+    fn any_matches(rules: &[String], command: &str) -> bool {
+        rules.iter().any(|rule| {
+            rule.strip_prefix("Bash(")
+                .and_then(|rule| rule.strip_suffix(')'))
+                .is_some_and(|pattern| {
+                    let pattern = pattern
+                        .strip_suffix(":*")
+                        .map_or_else(|| pattern.to_string(), |prefix| format!("{prefix} *"));
+                    wildcard_matches(pattern.as_bytes(), command.as_bytes())
+                })
+        })
+    }
+
     #[test]
     fn a_read_only_claude_run_has_a_tool_ceiling_and_reads_only_the_named_revision() {
         let config = hub_with("claude", "claude", &["--print", "-p", "{prompt}"]);
@@ -872,17 +905,26 @@ mod tests {
                 [&approved],
                 "{args:?}"
             );
-            let denied = args
-                .iter()
-                .find(|arg| arg.starts_with("--disallowedTools="))
-                .unwrap();
-            for rule in [
-                "Bash(git grep *-O*)",
-                "Bash(git grep *--open-files-in-pager*)",
-                "Bash(git show *--output*)",
+            let allowed = rules(args, "--allowedTools=");
+            let denied = rules(args, "--disallowedTools=");
+            for command in [
+                format!("git grep --open='touch pwned #' -e hello -e {OID}"),
+                format!("git grep --open-files-in-pager=vim -e hello -e {OID}"),
+                format!("git grep -iO'touch pwned #' -e hello -e {OID}"),
+                format!("git grep -O'touch pwned #' hello -- {OID}"),
+                format!("git grep '-inOtouch pwned #' -e hello {OID}"),
             ] {
-                assert!(denied.contains(rule), "{rule} is not denied: {denied}");
+                assert!(any_matches(&allowed, &command), "{command}: {allowed:?}");
+                assert!(any_matches(&denied, &command), "{command}: {denied:?}");
             }
+            assert!(any_matches(
+                &denied,
+                &format!("git show {OID} --output=/tmp/x")
+            ));
+            let search = format!("git grep -n hello {OID}");
+            assert!(any_matches(&allowed, &search), "{allowed:?}");
+            assert!(!any_matches(&denied, &search), "{denied:?}");
+            assert!(!any_matches(&denied, "git grep -n TODO"), "{denied:?}");
         }
         let unnamed = resolved(&config, AgentAccessProfile::ReadOnly).args;
         assert!(
@@ -947,7 +989,16 @@ mod tests {
             "claude",
             &["--tools=Read,Grep", "--print", "{prompt}"],
         );
-        assert!(provider_spec(&narrower.ai_hub, "probe", "m", None, Some("/run"), None).is_ok());
+        let args = provider_spec(&narrower.ai_hub, "probe", "m", None, Some("/run"), None)
+            .unwrap()
+            .args;
+        assert_eq!(
+            args.iter()
+                .filter(|arg| arg.starts_with("--tools"))
+                .collect::<Vec<_>>(),
+            ["--tools=Read,Grep"],
+            "{args:?}"
+        );
     }
 
     #[test]

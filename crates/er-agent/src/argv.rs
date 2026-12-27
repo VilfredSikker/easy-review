@@ -269,11 +269,7 @@ pub fn apply_readonly_spawn(family: CliFamily, args: &mut Vec<String>) {
 pub const CLAUDE_READ_ONLY_TOOLS: &[&str] = &["Read", "Grep", "Glob"];
 pub const CLAUDE_READ_ONLY_TOOL_CEILING: &[&str] = &["Read", "Glob", "Grep", "Bash"];
 const CLAUDE_WRITE_TOOLS: &str = "Write,Edit,MultiEdit,NotebookEdit";
-const CLAUDE_GIT_DENY_RULES: &[&str] = &[
-    "Bash(git grep *-O*)",
-    "Bash(git grep *--open-files-in-pager*)",
-    "Bash(git show *--output*)",
-];
+const CLAUDE_SHOW_DENY_RULE: &str = "Bash(git show *--output*)";
 const CLAUDE_APPROVAL_OVERRIDES: &[&str] = &[
     "--dangerously-skip-permissions",
     "--allow-dangerously-skip-permissions",
@@ -334,6 +330,13 @@ pub fn claude_revision_read_rules(revision: &str) -> Option<[String; 2]> {
     })
 }
 
+fn claude_revision_deny_rules(revision: &str) -> [String; 2] {
+    [
+        format!("Bash(git grep *-*O* {revision})"),
+        format!("Bash(git grep *--op* {revision})"),
+    ]
+}
+
 fn split_tool_list<'a>(values: impl IntoIterator<Item = &'a str>) -> Vec<&'a str> {
     values
         .into_iter()
@@ -375,6 +378,7 @@ pub fn enforce_read_only_launch(
                     );
                 }
             }
+            let tools_configured = has_flag(args, "--tools");
             let widened = split_tool_list(variadic_flag_values(args, "--tools"))
                 .into_iter()
                 .any(|tool| !CLAUDE_READ_ONLY_TOOL_CEILING.contains(&tool));
@@ -383,24 +387,39 @@ pub fn enforce_read_only_launch(
                     "a read-only run refuses Claude tools beyond Read, Glob, Grep and Bash"
                 );
             }
+            let read_revision =
+                revision.filter(|revision| claude_revision_read_rules(revision).is_some());
             let approved: Vec<String> = CLAUDE_READ_ONLY_TOOLS
                 .iter()
                 .map(|tool| (*tool).to_string())
                 .chain(
-                    revision
+                    read_revision
                         .and_then(claude_revision_read_rules)
                         .into_iter()
                         .flatten(),
                 )
                 .collect();
-            let denied: Vec<&str> = std::iter::once(CLAUDE_WRITE_TOOLS)
-                .chain(CLAUDE_GIT_DENY_RULES.iter().copied())
+            let denied: Vec<String> = [CLAUDE_WRITE_TOOLS, CLAUDE_SHOW_DENY_RULE]
+                .into_iter()
+                .map(str::to_string)
+                .chain(
+                    read_revision
+                        .map(claude_revision_deny_rules)
+                        .into_iter()
+                        .flatten(),
+                )
                 .collect();
-            let mut ceiling = vec![
-                format!("--tools={}", CLAUDE_READ_ONLY_TOOL_CEILING.join(",")),
+            let mut ceiling = Vec::new();
+            if !tools_configured {
+                ceiling.push(format!(
+                    "--tools={}",
+                    CLAUDE_READ_ONLY_TOOL_CEILING.join(",")
+                ));
+            }
+            ceiling.extend([
                 format!("--allowedTools={}", approved.join(",")),
                 format!("--disallowedTools={}", denied.join(",")),
-            ];
+            ]);
             if modes.is_empty() {
                 ceiling.extend(["--permission-mode".to_string(), "default".to_string()]);
             }

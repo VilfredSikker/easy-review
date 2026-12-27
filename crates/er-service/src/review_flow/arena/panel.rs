@@ -280,7 +280,7 @@ impl Panel {
                     .map(er_agent::prompts::ReviewedRef::revision),
             },
         )
-        .map_err(|error| JobFailure::Failed(error.to_string()))?;
+        .map_err(|error| JobFailure::Failed(format!("{error:#}")))?;
         run_arena_job(
             self.ctx.control.jobs(),
             arena_limits(&self.ctx.config),
@@ -926,6 +926,27 @@ mod tests {
                 progress.failed
             );
         });
+    }
+
+    #[test]
+    fn a_custom_cli_reviewer_fails_with_the_refusal_reason() {
+        let _env = ArenaEnv::take();
+        let dir = tempfile::tempdir().unwrap();
+        let bucket = bucket(dir.path());
+        let mut config = config("/opt/ledger/bin/my-agent", vec!["{prompt}".into()], &["m1"]);
+        for provider in config.ai_hub.providers.values_mut() {
+            provider.family = None;
+        }
+        let harness = harness(&bucket, &config, "run-custom-cli");
+        let outcome = harness.panel.round1(&[reviewer("fake-a")]).unwrap();
+        assert_eq!(outcome.failed.len(), 1, "{:?}", outcome.failed);
+        assert!(
+            outcome.failed[0]
+                .1
+                .contains(er_agent::argv::CUSTOM_CLI_READ_ONLY_REFUSAL),
+            "{:?}",
+            outcome.failed
+        );
     }
 
     #[test]

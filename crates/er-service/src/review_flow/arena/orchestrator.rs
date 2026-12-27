@@ -1150,7 +1150,7 @@ pub(super) fn run_round1_parallel(
             ) {
                 Ok(spec) => spec,
                 Err(e) => {
-                    record_reviewer_failure(&control, &failed, &reviewer.id, 1, e.to_string());
+                    record_reviewer_failure(&control, &failed, &reviewer.id, 1, format!("{e:#}"));
                     continue;
                 }
             };
@@ -1292,7 +1292,13 @@ pub(super) fn run_round2_parallel(
             ) {
                 Ok(spec) => spec,
                 Err(e) => {
-                    record_reviewer_failure(&control, &failed, &reviewer.id, round, e.to_string());
+                    record_reviewer_failure(
+                        &control,
+                        &failed,
+                        &reviewer.id,
+                        round,
+                        format!("{e:#}"),
+                    );
                     continue;
                 }
             };
@@ -1652,7 +1658,7 @@ fn run_arbiter(
                 &ProgressEvent::ReviewerFailed {
                     reviewer_id: ARBITER_REVIEWER_ID.to_string(),
                     round,
-                    reason: e.to_string(),
+                    reason: format!("{e:#}"),
                 },
             );
             return Err(e);
