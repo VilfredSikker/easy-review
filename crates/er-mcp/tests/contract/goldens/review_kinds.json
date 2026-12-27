@@ -99,7 +99,7 @@
                             },
                             {
                               "const": "info",
-                              "description": "Default: no signal. Also where an unrecognised value lands — see\n`lenient_risk_level`.",
+                              "description": "Default: no signal. Also where an unrecognised value lands — see `lenient_risk_level`.",
                               "type": "string"
                             }
                           ]
@@ -637,7 +637,7 @@
                           "oneOf": [
                             {
                               "const": "tentative",
-                              "description": "Default for older review.json files. Review pass uses this when a finding\ncouldn't be verified within the read budget. Validate pass should resolve.",
+                              "description": "Default for older review.json files. Review pass uses this when a finding couldn't be verified within the read budget. Validate pass should resolve.",
                               "type": "string"
                             },
                             {
@@ -725,7 +725,7 @@
                           "properties": {
                             "category": {
                               "default": "",
-                              "description": "What kind of defect this finding describes (`correctness`, …). Orthogonal\nto `lens` — the security lens can raise a correctness finding.",
+                              "description": "What kind of defect this finding describes (`correctness`, …). Orthogonal to `lens` — the security lens can raise a correctness finding.",
                               "type": "string"
                             },
                             "confidence": {
@@ -735,7 +735,7 @@
                                 }
                               ],
                               "default": "tentative",
-                              "description": "AI's confidence in this finding. Set by review (mostly confirmed/informational/tentative)\nand refined by validate (confirmed/informational/dropped)."
+                              "description": "AI's confidence in this finding. Set by review (mostly confirmed/informational/tentative) and refined by validate (confirmed/informational/dropped)."
                             },
                             "description": {
                               "default": "",
@@ -778,12 +778,12 @@
                             },
                             "lens": {
                               "default": "",
-                              "description": "Who produced this finding — an expert id, or `general` / `professor` /\n`arbiter`. Set at load time by whichever merge path owns the sidecar, so\na producer never writes it. See CONTEXT.md, \"Lens\". Empty on sidecars\nwritten before the field existed; backfilled from the finding id prefix.",
+                              "description": "Who produced this finding — an expert id, or `general` / `professor` / `arbiter`. Set at load time by whichever merge path owns the sidecar, so a producer never writes it. See CONTEXT.md, \"Lens\". Empty on sidecars written before the field existed; backfilled from the finding id prefix.",
                               "type": "string"
                             },
                             "line_content": {
                               "default": "",
-                              "description": "Text of the line this finding anchors to, as it was when the finding was\nwritten. Mirrors the comment types. Empty for file- and hunk-level\nfindings, which cannot go stale individually.",
+                              "description": "Text of the line this finding anchors to, as it was when the finding was written. Mirrors the comment types. Empty for file- and hunk-level findings, which cannot go stale individually.",
                               "type": "string"
                             },
                             "line_end": {
@@ -818,7 +818,7 @@
                               "type": "boolean"
                             },
                             "promoted_to": {
-                              "description": "ID of the GitHub comment this finding was promoted to (if any).\nPopulated from a sibling `.er/finding-promotions.json` mapping at load time\nto avoid writing into AI-owned `.er/review.json`.",
+                              "description": "ID of the GitHub comment this finding was promoted to (if any). Populated from a sibling `.er/finding-promotions.json` mapping at load time to avoid writing into AI-owned `.er/review.json`.",
                               "type": [
                                 "string",
                                 "null"
@@ -834,7 +834,7 @@
                             },
                             "raised_by": {
                               "default": [],
-                              "description": "Every lens that raised this claim. `lens` names the one it is filed\nunder; this is the full set, so a claim several experts independently\nfound reads as such. Empty on sidecars written before it existed, and\ntreated as `[lens]` when read.",
+                              "description": "Every lens that raised this claim. `lens` names the one it is filed under; this is the full set, so a claim several experts independently found reads as such. Empty on sidecars written before it existed, and treated as `[lens]` when read.",
                               "items": {
                                 "type": "string"
                               },
@@ -849,7 +849,7 @@
                             },
                             "resolved": {
                               "default": false,
-                              "description": "User has fixed (or otherwise addressed) this finding. Set by validate\nwhen the issue is no longer present in the current diff/file. Orthogonal\nto `confidence` — a Confirmed finding can become resolved.",
+                              "description": "User has fixed (or otherwise addressed) this finding. Set by validate when the issue is no longer present in the current diff/file. Orthogonal to `confidence` — a Confirmed finding can become resolved.",
                               "type": "boolean"
                             },
                             "resolved_at": {
@@ -859,7 +859,7 @@
                             },
                             "resolved_note": {
                               "default": "",
-                              "description": "One-line summary of what changed that resolved the finding (e.g.\n\"line 42 now has the null check\", \"function deleted\").",
+                              "description": "One-line summary of what changed that resolved the finding (e.g. \"line 42 now has the null check\", \"function deleted\").",
                               "type": "string"
                             },
                             "responses": {
@@ -888,7 +888,7 @@
                             },
                             "verification_plan": {
                               "default": "",
-                              "description": "One-line description of what would resolve a Tentative finding —\nwhat file/symbol/test the validate pass should read or grep.",
+                              "description": "One-line description of what would resolve a Tentative finding — what file/symbol/test the validate pass should read or grep.",
                               "type": "string"
                             }
                           },
@@ -932,7 +932,7 @@
                             },
                             {
                               "const": "info",
-                              "description": "Default: no signal. Also where an unrecognised value lands — see\n`lenient_risk_level`.",
+                              "description": "Default: no signal. Also where an unrecognised value lands — see `lenient_risk_level`.",
                               "type": "string"
                             }
                           ]
