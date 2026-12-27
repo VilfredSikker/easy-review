@@ -165,7 +165,19 @@ pub fn owner_of<'a, O, R: AsRef<[String]>>(
     path: &str,
     routes_by_owner: &'a [(O, R)],
 ) -> Option<&'a O> {
-    RouteTable::new(routes_by_owner).owner_of(path)
+    let mut best: Option<((bool, usize), &O)> = None;
+    for (owner, routes) in routes_by_owner {
+        for route in routes.as_ref() {
+            let score = specificity(route);
+            if best.is_some_and(|(top, _)| score <= top) {
+                continue;
+            }
+            if compile(route).is_ok_and(|patterns| matches(&patterns, path)) {
+                best = Some((score, owner));
+            }
+        }
+    }
+    best.map(|(_, owner)| owner)
 }
 
 #[cfg(test)]
