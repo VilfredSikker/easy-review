@@ -1,12 +1,3 @@
-//! The AI hub and the provider, model and effort pickers, built from
-//! the settings view and rebuilt when its revision moves. A pick saves the
-//! default selection through the settings actor (decision 11), and a model
-//! refresh is the actor's `RefreshAiModels`.
-//!
-//! The run rows plan on the service (P74.2), "Copy context" copies from the
-//! tab (P75.1), and the Review rows send flow requests (P74.3). The
-//! Specialized review and the Verify hubs are pickers here too.
-
 use er_service::front_end::ai::AiState;
 use er_service::front_end::config::{effort_display_label, AiHubConfig, ErConfig};
 use er_service::{SettingsCommand, SettingsView};
@@ -20,8 +11,6 @@ use super::tui_view::Overlay;
 use crate::input::keys::OverlayAction;
 use crate::screen::view::{HubItem, HubKind};
 
-/// The AI hub's rows with no review flow: a label and
-/// its key hint. `None` is the Advanced header.
 const AI_HUB_ROWS: [Option<(&str, &str)>; 24] = [
     Some(("Review", "")),
     Some(("Triage branch", "")),
@@ -116,8 +105,6 @@ impl HubFacts {
     }
 }
 
-/// The layer rows the hub lists: label, description and row. Toggle AI
-/// findings is live only with AI data.
 const LAYER_ROWS: [(&str, &str, HubRow); 6] = [
     (
         "Toggle AI findings",
@@ -151,7 +138,6 @@ const LAYER_ROWS: [(&str, &str, HubRow); 6] = [
     ),
 ];
 
-/// Which list a picker shows, so it can be built again from a newer view.
 #[derive(Clone)]
 enum Of {
     AiHub(HubFacts),
@@ -165,7 +151,6 @@ enum Of {
 
 #[derive(Clone)]
 enum Pick {
-    /// A header, or a row whose command is not set: it runs nothing.
     Nothing,
     Layer(HubRow),
     Run(Start),
@@ -214,8 +199,6 @@ impl Picker {
         }
     }
 
-    /// Rebuilds the rows once the settings revision moves, so a refresh that
-    /// lands while a picker is open shows in it.
     pub fn sync(&mut self, view: &SettingsView, ai_label: &str) {
         if view.revision == self.revision {
             return;
@@ -250,9 +233,6 @@ fn row(label: String, hint: &str, description: String, enabled: bool) -> HubItem
     }
 }
 
-/// A layer row, live by `HubFacts`. Every AI hub label is a run or a
-/// layer (`every_ai_hub_row_runs_or_toggles`); any other label is an empty
-/// row.
 fn layer(label: &str, hint: &str, facts: &HubFacts) -> (HubItem, Pick) {
     match LAYER_ROWS.iter().find(|row| row.0 == label) {
         Some(&(_, description, layer)) => {
@@ -518,8 +498,6 @@ fn open_providers(view: &SettingsView, ai_label: &str) -> Step {
     opened(Of::Provider, view, ai_label, None)
 }
 
-/// Opens a provider's models. Opening asks for a refresh that runs only when
-/// the provider's cached listing is stale.
 fn open_models(view: &SettingsView, ai_label: &str, provider_id: &str) -> Step {
     let Some(provider) = view.config.ai_hub.providers.get(provider_id) else {
         return Step::Notify("Unknown AI provider".into());
@@ -589,7 +567,6 @@ fn select(picker: &Picker, view: &SettingsView, label: &str) -> Step {
     if row.is_header {
         return Step::Close;
     }
-    // A disabled row says why, whatever it would run.
     match choice {
         _ if !row.enabled => Step::Notify(row.description.clone()),
         Pick::Nothing => Step::Close,

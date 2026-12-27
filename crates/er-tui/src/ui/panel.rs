@@ -140,10 +140,6 @@ fn render_panel(f: &mut Frame, area: Rect, screen: &Screen, content: PanelConten
         .style(Style::default().bg(styles::SURFACE()))
         .padding(Padding::new(0, 1, 0, 0));
 
-    // `drain_agent_log` tracks auto-scroll in *entries*, but each entry word-wraps into one
-    // or more lines — so the stored offset under-shoots the bottom. Recompute here, where
-    // the wrapped line count is known. Only borders LEFT + horizontal padding, so the inner
-    // height is the full area height.
     let scroll = if content == PanelContent::AgentLog {
         lines
             .len()
@@ -214,7 +210,6 @@ fn render_file_detail<'a>(lines: &mut Vec<Line<'a>>, area: Rect, screen: &'a Scr
         lines.push(Line::from(""));
     }
 
-    // AI file risk (assessment metadata — distinct from line-anchored findings below)
     if tab.layers.show_ai_findings {
         if let Some(fr) = ai.file_review(path) {
             let risk_label = match fr.risk {
@@ -266,9 +261,6 @@ fn render_file_detail<'a>(lines: &mut Vec<Line<'a>>, area: Rect, screen: &'a Scr
 
     render_file_findings(lines, area, screen, path);
 
-    // Comments section — collect all top-level comments for this file across all hunks
-    // hunk_count comes from the current diff model, not the AI sidecar; a stale
-    // sidecar may reference hunks beyond it, which the comment lookups tolerate.
     let selected_file = screen.data.file(tab.selected_file);
     let hunk_count = selected_file.map(|f| f.hunks.len()).unwrap_or(0);
 
@@ -335,7 +327,6 @@ fn render_file_detail<'a>(lines: &mut Vec<Line<'a>>, area: Rect, screen: &'a Scr
         } else {
             styles::CYAN()
         };
-        // Notes get a distinct bullet so they read apart from questions/comments.
         let bullet = if is_note { "▪" } else { "◆" };
 
         let at = ai.comment_placed(comment);
@@ -448,9 +439,6 @@ fn render_file_findings(lines: &mut Vec<Line<'_>>, area: Rect, screen: &Screen, 
 
     let sorted_findings = sorted_file_findings(fr);
 
-    // The count describes what the list is about to draw, and names
-    // what it is not drawing. A number that counts hidden rows is
-    // how a filter stops being trusted.
     let passing = sorted_findings
         .iter()
         .filter(|f| f.passes(tab.layers))
@@ -584,9 +572,6 @@ fn push_arbiter_effect(
 ) {
     let tab = &screen.tab;
     let ai = screen.data.ai;
-    // A filter that hides things without saying so is how people
-    // stop trusting it, so the arbiter's rulings are counted here
-    // rather than the list just being shorter.
     let effect = ai.arbiter_effect;
     let mut parts = Vec::new();
     if effect.dropped > 0 {
@@ -611,29 +596,20 @@ fn push_arbiter_effect(
             Style::default().fg(styles::DIM()),
         )]));
     }
-    if !parts.is_empty() || not_posted.is_some() {
-        // The claims the arbiter removed, on request. The count is
-        // the signal; the rows are what you read when it surprises
-        // you, and without them a drop is indistinguishable from a
-        // finding that was never raised.
-        if tab.layers.show_dropped {
-            for finding in findings
-                .iter()
-                .filter(|f| matches!(f.confidence, Confidence::Dropped))
-            {
-                let anchor = finding
-                    .line_start
-                    .map_or_else(|| "file".to_string(), |l| format!("line {l}"));
-                lines.push(Line::from(vec![Span::styled(
-                    format!("   ⊘ {} · {}", anchor, finding.title),
-                    Style::default().fg(styles::DIM()),
-                )]));
-            }
+    if (!parts.is_empty() || not_posted.is_some()) && tab.layers.show_dropped {
+        for finding in findings
+            .iter()
+            .filter(|f| matches!(f.confidence, Confidence::Dropped))
+        {
+            let anchor = finding
+                .line_start
+                .map_or_else(|| "file".to_string(), |l| format!("line {l}"));
+            lines.push(Line::from(vec![Span::styled(
+                format!("   ⊘ {} · {}", anchor, finding.title),
+                Style::default().fg(styles::DIM()),
+            )]));
         }
     }
-    // Verdicts that matched nothing mean the arbiter's grades exist
-    // but no longer describe this review — worth saying, because the
-    // pass did nothing and that reads as a clean result otherwise.
     if effect.unmatched > 0 {
         lines.push(Line::from(vec![Span::styled(
             format!(
@@ -739,7 +715,6 @@ fn push_finding(
     let prefix = if is_focused { "▸" } else { " " };
 
     let sev_style = if finding.resolved {
-        // Resolved findings render dimmed + strikethrough regardless of severity.
         Style::default()
             .fg(styles::MUTED())
             .add_modifier(Modifier::CROSSED_OUT)
@@ -755,8 +730,6 @@ fn push_finding(
         }
     };
 
-    // Confidence badge: a one-glyph tag rendered before the title.
-    // Resolved findings always show green ✓, overriding the confidence badge.
     let (conf_glyph, conf_style) = if finding.resolved {
         ("✓ ", Style::default().fg(styles::GREEN()).bg(bg))
     } else {
@@ -1280,7 +1253,6 @@ fn render_pr_overview<'a>(lines: &mut Vec<Line<'a>>, area: Rect, screen: &'a Scr
     ]));
     let max_w = area.width.saturating_sub(3) as usize;
     if !pr.url.is_empty() {
-        // Short display that fits narrow panels: "owner/repo#N"
         let display = er_service::front_end::github::parse_github_pr_url(&pr.url)
             .map(|pr_ref| format!("{}/{}#{}", pr_ref.owner, pr_ref.repo, pr_ref.number))
             .unwrap_or_else(|| pr.url.clone());
@@ -1317,7 +1289,6 @@ fn render_pr_overview<'a>(lines: &mut Vec<Line<'a>>, area: Rect, screen: &'a Scr
     let branch_text = format!("{} → {}", pr.head_branch, pr.base_branch);
     let wrapped_branch = word_wrap(&branch_text, max_w);
     for wrapped in &wrapped_branch {
-        // Re-split on " → " to preserve per-segment styling on the first line
         if let Some((head, base)) = wrapped.split_once(" → ") {
             lines.push(Line::from(vec![
                 Span::styled(" ", Style::default()),
@@ -1398,7 +1369,6 @@ fn render_pr_overview<'a>(lines: &mut Vec<Line<'a>>, area: Rect, screen: &'a Scr
             Style::default().fg(styles::BORDER()),
         )]));
         lines.push(Line::from(""));
-        // Deduplicate: keep latest review state per reviewer
         let mut seen: std::collections::HashMap<
             &str,
             &er_service::front_end::github::ReviewerStatus,
@@ -1603,9 +1573,6 @@ fn people_line(
     Some(Line::from(spans))
 }
 
-/// ` Reach: broad · guarded: feature_flag plates.move (src/x.ts:8)`, or
-/// nothing for triage from before reach existed. An unevidenced guard claim
-/// is left off, same as on the desktop.
 fn reach_line(reach: &er_service::front_end::ai::TriageReach) -> Option<Line<'static>> {
     use er_service::front_end::ai::ReachLevel;
     let color = match reach.level {
@@ -1820,9 +1787,6 @@ mod tests {
         .unwrap()
     }
 
-    /// The rows the File panel draws for a file, top to bottom, are the list
-    /// the panel's j/k steps through: the Gate, the order, the collapsed
-    /// duplicate and the security group come from one place.
     #[test]
     fn the_drawn_finding_rows_are_the_step_list() {
         use ratatui::{backend::TestBackend, Terminal};
@@ -1840,7 +1804,6 @@ mod tests {
                 "resolved": id == "done-row"
             })
         };
-        // The ordinary row sorts first, and the security group draws first.
         let findings = [
             row("general-row", "general", "Shared claim", 2, "confirmed"),
             row("security-row", "security", "Shared claim", 2, "confirmed"),

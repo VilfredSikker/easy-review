@@ -1,7 +1,3 @@
-//! The Open hub (`o`): its rows, one function per section.
-//! "Switch worktree" reads the worktree list the hub's opening asked the
-//! service for, so it stays disabled until that list lands.
-
 use er_service::front_end::TabKey;
 use er_service::TabContent;
 

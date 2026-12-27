@@ -1,6 +1,3 @@
-//! The view toggles: the layers, the Gate and the side panel. Each
-//! is view state on the tab's `TuiView` entry; none reaches the service.
-
 use er_service::front_end::ai::{self, Confidence, PanelContent};
 use er_service::TabContent;
 
@@ -12,7 +9,6 @@ pub enum Layer {
     Questions,
     HideResolved,
     AiFindings,
-    /// The arbiter's drops, listed in the AI summary.
     Dropped,
 }
 
@@ -62,8 +58,6 @@ pub fn toggle(state: &mut TabViewState, layer: Layer) -> &'static str {
     }
 }
 
-/// Moves the Gate to its next level and pins it, so a later AI revision
-/// leaves it; answers the level's label.
 fn next_gate(state: &mut TabViewState) -> &'static str {
     let layers = &mut state.layers;
     layers.min_trust = match layers.min_trust {
@@ -79,8 +73,6 @@ fn next_gate(state: &mut TabViewState) -> &'static str {
     }
 }
 
-/// T: the next Gate level; answers the status line's message, which says
-/// whether an arbiter has graded the review.
 pub fn cycle_gate(state: &mut TabViewState, content: &TabContent) -> String {
     let graded = if content.ai.state.arbiter_effect.graded() {
         "arbiter-graded"
@@ -97,8 +89,6 @@ pub enum HubRow {
     Gate,
 }
 
-/// Runs an AI hub layer row; answers the status line's message, whose Gate
-/// message names the level alone.
 pub fn hub_row(state: &mut TabViewState, row: HubRow) -> String {
     match row {
         HubRow::Layer(layer) => toggle(state, layer).to_string(),
@@ -106,8 +96,6 @@ pub fn hub_row(state: &mut TabViewState, row: HubRow) -> String {
     }
 }
 
-/// The Gate follows the review: each new AI revision sets it from the
-/// arbiter's effect, unless it was set by hand.
 pub fn follow(state: &mut TabViewState, content: &TabContent) {
     let revision = content.ai.revision;
     if state.gate_followed == Some(revision) {
@@ -126,8 +114,6 @@ const PANELS: [PanelContent; 4] = [
     PanelContent::AgentLog,
 ];
 
-/// Moves the side panel to the next one with something to show, closing it
-/// after the last.
 pub fn cycle_panel(state: &mut TabViewState, content: &TabContent, forward: bool) {
     state.detached.follow(content);
     let available = |panel: &PanelContent| match panel {

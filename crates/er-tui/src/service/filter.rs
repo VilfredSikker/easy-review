@@ -1,7 +1,3 @@
-//! The file filter, its presets and history, and the file search, on the
-//! TUI's view state. Each runs over the pure `visible_files`, and snaps the
-//! selection after a change that hides it.
-
 use er_service::front_end::filter::FILTER_PRESETS;
 use er_service::front_end::TabKey;
 use er_service::TabContent;
@@ -9,8 +5,6 @@ use er_service::TabContent;
 use super::tui_view::{Mode, Overlay, TuiView};
 use crate::input::keys::{Edit, NormalAction, OverlayAction};
 
-/// What a key did: the status-line message, and a diff file the snap
-/// selected, which may be a stub to parse.
 #[derive(Default)]
 pub struct Done {
     pub notice: Option<String>,
@@ -53,7 +47,6 @@ pub fn normal(
     Some(done)
 }
 
-/// A key typed into the search: Enter keeps the query and snaps, Esc drops it.
 pub fn search(
     view: &mut TuiView,
     key: TabKey,
@@ -81,8 +74,6 @@ pub fn search(
     done
 }
 
-/// A key typed into the filter: Enter applies it and says how many files it
-/// keeps, Esc leaves the applied filter as it was.
 pub fn filter(
     view: &mut TuiView,
     key: TabKey,
@@ -118,8 +109,6 @@ pub fn filter(
     done
 }
 
-/// A key on the history overlay: its rows are the presets, then the
-/// history. Enter closes it and applies the row's filter.
 pub fn history(
     view: &mut TuiView,
     key: TabKey,

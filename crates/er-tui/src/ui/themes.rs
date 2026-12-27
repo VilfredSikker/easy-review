@@ -12,13 +12,11 @@ pub struct Theme {
     )]
     pub name: String,
 
-    /// Canvas beneath the app frame — one step deeper than `bg`.
     pub ground: Color,
     pub bg: Color,
     pub surface: Color,
     pub panel: Color,
     pub border: Color,
-    /// Hairline divider, fainter than `border`.
     pub line: Color,
 
     pub text: Color,
@@ -34,9 +32,6 @@ pub struct Theme {
     pub purple: Color,
     pub orange: Color,
 
-    // Annotation kinds — the same mapping `cssVarsFor` emits in themes.ts
-    // (ADR 0030): no two kinds share a hue, and a finding never wears a
-    // question's colour.
     pub comment: Color,
     pub question: Color,
     pub note: Color,
@@ -70,22 +65,9 @@ pub struct Theme {
     )]
     pub syntect_theme: String,
 
-    /// Categorical series for per-commit marks; the accent ladder, so it
-    /// follows every theme without new hex.
     pub commit_series: [Color; 6],
 }
 
-// ─────────────────────────────────────────────────────────────────────────
-// Token system — mirrors the design source of truth (`theme-tokens.js`).
-//
-// Each theme is a pure data swap of role tokens; every interactive/status
-// color the TUI needs that isn't a raw design token is *derived* from the
-// tokens below (alpha-composited over the canvas), so adding or editing a
-// theme touches data alone — matching the design's token philosophy.
-// ─────────────────────────────────────────────────────────────────────────
-
-/// Raw role tokens for one theme. Hex strings mirror `theme-tokens.js`.
-/// `line2` may carry an 8-digit alpha suffix (e.g. `ffffff26`).
 struct Tokens {
     name: &'static str,
     bg: &'static str,
@@ -141,7 +123,6 @@ fn over(fg: Rgb, a: f32, bg: Rgb) -> Rgb {
     (f(fg.0, bg.0), f(fg.1, bg.1), f(fg.2, bg.2))
 }
 
-/// Linear blend; t=0 → a, t=1 → b.
 fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
     let f = |x: u8, y: u8| {
         (f32::from(y) - f32::from(x))
@@ -151,14 +132,11 @@ fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
     (f(a.0, b.0), f(a.1, b.1), f(a.2, b.2))
 }
 
-/// Ground recedes from the canvas toward black (barely on light palettes) and
-/// the hairline is the border pulled back toward the canvas — derived, not
-/// authored per theme (ADR 0030). Keep in step with `themes.ts`.
+// ADR 0030
 const GROUND_DEPTH_DARK: f32 = 0.5;
 const GROUND_DEPTH_LIGHT: f32 = 0.065;
 const HAIRLINE_STRENGTH: f32 = 0.55;
 
-/// Tokens carry no light flag, so lightness is read off the canvas itself.
 fn is_light(bg: Rgb) -> bool {
     u16::from(bg.0) + u16::from(bg.1) + u16::from(bg.2) > 384
 }
@@ -257,8 +235,6 @@ fn theme_lock() -> &'static RwLock<Theme> {
     CURRENT_THEME.get_or_init(|| RwLock::new(graphite()))
 }
 
-/// Every drawn frame sets the theme, and tests draw frames in parallel, so
-/// each test thread holds its own.
 #[cfg(test)]
 fn theme_lock() -> &'static RwLock<Theme> {
     thread_local! {
@@ -303,7 +279,6 @@ pub fn theme_by_name(name: &str) -> Option<Theme> {
         "contrast-dark" => Some(contrast_dark()),
         "contrast-light" => Some(contrast_light()),
 
-        // Backward-compat aliases for the retired theme set.
         "ocean-depth" => Some(graphite()),
         "moonlight" => Some(slate()),
         "high-contrast" => Some(contrast_dark()),
@@ -331,7 +306,6 @@ pub fn available_themes() -> Vec<&'static str> {
     ]
 }
 
-/// Graphite — neutral near-black. The signature default.
 pub fn graphite() -> Theme {
     build(&Tokens {
         name: "graphite",
@@ -356,7 +330,6 @@ pub fn graphite() -> Theme {
     })
 }
 
-/// Slate — cool blue-grey. Calm, high legibility.
 pub fn slate() -> Theme {
     build(&Tokens {
         name: "slate",
@@ -381,7 +354,6 @@ pub fn slate() -> Theme {
     })
 }
 
-/// Midnight — deep indigo. Keeps the loved Tokyo palette for semantics.
 pub fn midnight() -> Theme {
     build(&Tokens {
         name: "midnight",
@@ -406,7 +378,6 @@ pub fn midnight() -> Theme {
     })
 }
 
-/// Ember — warm charcoal. Easy on the eyes at night.
 pub fn ember() -> Theme {
     build(&Tokens {
         name: "ember",
@@ -431,7 +402,6 @@ pub fn ember() -> Theme {
     })
 }
 
-/// Paper — a genuinely warm white, no blue cast.
 pub fn paper() -> Theme {
     build(&Tokens {
         name: "paper",
@@ -456,7 +426,6 @@ pub fn paper() -> Theme {
     })
 }
 
-/// Daylight — crisp cool light, kept high-contrast.
 pub fn daylight() -> Theme {
     build(&Tokens {
         name: "daylight",
@@ -481,7 +450,6 @@ pub fn daylight() -> Theme {
     })
 }
 
-/// Contrast Dark — pure black, AAA text, vivid semantics.
 pub fn contrast_dark() -> Theme {
     build(&Tokens {
         name: "contrast-dark",
@@ -506,7 +474,6 @@ pub fn contrast_dark() -> Theme {
     })
 }
 
-/// Contrast Light — pure white, near-black ink, AAA.
 pub fn contrast_light() -> Theme {
     build(&Tokens {
         name: "contrast-light",
@@ -565,8 +532,6 @@ mod tests {
     #[test]
     fn available_themes_returns_all() {
         let names = available_themes();
-        // Exact ordered list from the const registry — a renamed or duplicated
-        // entry keeping the count at 8 would fail this.
         assert_eq!(
             names,
             vec![
@@ -597,7 +562,6 @@ mod tests {
 
     #[test]
     fn legacy_theme_names_alias_to_new_themes() {
-        // Old config values must keep resolving after the rebrand.
         assert_eq!(theme_by_name("ocean-depth").unwrap().name, "graphite");
         assert_eq!(theme_by_name("moonlight").unwrap().name, "slate");
         assert_eq!(
@@ -611,14 +575,12 @@ mod tests {
 
     #[test]
     fn set_and_get_roundtrip() {
-        // Static state is shared across tests; use distinct values.
         set_theme(daylight());
         assert_eq!(current().name, "daylight");
 
         set_theme_by_name("contrast-dark");
         assert_eq!(current().name, "contrast-dark");
 
-        // Restore default so other tests are unaffected.
         set_theme_by_name("graphite");
         assert_eq!(current().name, "graphite");
     }
@@ -636,7 +598,6 @@ mod tests {
         assert_eq!(t.blue, Color::Rgb(0x5f, 0x9c, 0xea));
         assert_eq!(t.green, Color::Rgb(0x46, 0xbd, 0x6c));
         assert_eq!(t.red, Color::Rgb(0xef, 0x5f, 0x5b));
-        // Border = line2 (#ffffff26 = white @ 0.149) composited over bg.
         assert_eq!(t.border, Color::Rgb(47, 47, 49));
         assert_eq!(t.selected_bg, Color::Rgb(0x28, 0x28, 0x2f));
         assert_eq!(t.syntect_theme, "OneHalfDark");
@@ -645,8 +606,6 @@ mod tests {
     #[test]
     fn ground_line_and_commit_series_derive_from_anchors() {
         let g = graphite();
-        // Same numbers are pinned in desktop-ui/src/lib/themes.test.ts, so a
-        // derivation changed on one side alone fails there (ADR 0030).
         assert_eq!(g.ground, Color::Rgb(6, 6, 7));
         assert_eq!(g.line, Color::Rgb(31, 31, 33));
         assert_eq!(
@@ -663,8 +622,6 @@ mod tests {
 
     #[test]
     fn annotation_kinds_match_the_desktop_mapping() {
-        // Mirrors cssVarsFor in desktop-ui/src/lib/themes.ts and its test
-        // (ADR 0030): comment blue, question purple, note amber, finding cyan.
         for t in [
             graphite(),
             slate(),

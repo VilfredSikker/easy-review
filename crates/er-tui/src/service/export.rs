@@ -1,6 +1,3 @@
-//! The export picker (`E`): its four sections, rendered by the
-//! engine's export renderer over the active tab's published AI state.
-
 use er_service::front_end::copy_text::Copied;
 use er_service::front_end::review_export::{render, ExportOpts, ExportSource};
 use er_service::TabContent;
@@ -11,7 +8,6 @@ use crate::input::keys::OverlayAction;
 pub enum ExportStep {
     Stay,
     Close,
-    /// Nothing was selected: the picker opens afresh and says so.
     Reopen(&'static str),
     Copy(Copied),
 }

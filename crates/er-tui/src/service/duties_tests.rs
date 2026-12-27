@@ -32,8 +32,6 @@ fn shown(shell: &mut Shell) -> String {
     rows(&shell_frame(shell, &mut Highlighter::new())).join("\n")
 }
 
-/// The update check answers on its own time: the frames and keys before it
-/// do not wait, and once it lands the status bar shows it.
 #[test]
 fn the_update_notice_lands_without_holding_a_frame() {
     let _golden = super::parity::guard();
@@ -75,8 +73,6 @@ fn ports_with(github: &Arc<FakeGitHub>) -> Ports {
     }
 }
 
-/// A `--remote` or `--pr` start checks `gh` first and stops with its error;
-/// a start on paths alone never asks.
 #[test]
 fn a_remote_or_pr_start_checks_gh_first() {
     let repo = fixture(1);
@@ -118,8 +114,6 @@ fn first_launch_dirs() -> (tempfile::TempDir, std::path::PathBuf, std::path::Pat
     (dir, base, root)
 }
 
-/// The engine's first-launch notice shows on the status line for the long
-/// dwell, and a second launch has none.
 #[test]
 fn the_first_launch_notice_shows_once_for_longer() {
     let repo = fixture(1);
@@ -149,9 +143,6 @@ fn the_first_launch_notice_shows_once_for_longer() {
     });
 }
 
-/// On exit the TUI gives the `er <args>` line: none for one
-/// working tab, both roots for two, and `--remote` with the URLs when every
-/// tab is a remote PR.
 #[test]
 fn the_resume_hint_matches_the_app() {
     let _golden = super::parity::guard();
@@ -161,7 +152,6 @@ fn the_resume_hint_matches_the_app() {
     er_store::root::with_process_test_storage_root(storage.path(), || {
         for paths in [paths[..1].to_vec(), paths.clone()] {
             let mut shell = shell(&args(paths.clone()), storage.path());
-            // Loaded, so no actor reads storage after the scope ends.
             settle(&mut shell, loaded);
             let step = format!("{} paths", paths.len());
             let rooted = |hint: Option<String>| hint.map(|hint| super::parity::tmp_rooted(&hint));
@@ -189,8 +179,6 @@ fn the_resume_hint_matches_the_app() {
     );
 }
 
-/// An outside write to the active tab's sidecars says "✓ AI data refreshed"
-/// once its reload lands; the reloads that find nothing say nothing.
 #[test]
 fn an_outside_ai_write_says_the_data_refreshed() {
     let repo = fixture(1);
