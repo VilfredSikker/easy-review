@@ -5,17 +5,10 @@ import { findingsPanelView, type FindingsPanelView } from "$lib/components/rpane
 
 export interface OverviewFindingsView extends FindingsPanelView {
   lenses: string[];
-  /** Distinct providers behind the open findings (ADR 0044/0045: raisers, never the arbiter). */
   reviewerCount: number;
   detachedCount: number;
 }
 
-/**
- * The Overview list: every open finding the Gate lets through, then the
- * resolved ones dimmed beneath (the prototype keeps them visible so the list
- * reads as a record of the review, not a to-do that shrinks). No severity tile
- * filter here: the Overview is the summary, the right panel is the filter.
- */
 export function overviewFindingsView(
   ai: Pick<Ai, "findings" | "resolved_findings"> | null,
   minTrust: Confidence,
@@ -42,20 +35,10 @@ export function confidenceWord(finding: Pick<FlatFinding, "resolved" | "confiden
   return finding.resolved ? "resolved" : finding.confidence;
 }
 
-/**
- * Promote posts a GitHub comment, and GitHub comments belong to the PR
- * (ADR 0004), so the Overview offers it only on the PR diff view. A finding
- * already promoted, or resolved, has nothing left to promote.
- */
+// ADR 0004
 export function canPromote(
   finding: Pick<FlatFinding, "resolved" | "promoted_to">,
   onPrView: boolean,
 ): boolean {
   return onPrView && !finding.resolved && finding.promoted_to == null;
 }
-
-/**
- * The comment a promotion starts from: the finding, then its replies quoted,
- * the same body the inline card's Promote opens with so both entry points
- * post the same thing.
- */

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { asErError } from "$lib/protocol/client";
   import { annotationDrafts } from "$lib/stores/annotationDrafts.svelte";
   import type { FlatFinding, ThreadView } from "$lib/pageTypes";
   import { app } from "$lib/stores/app.svelte";
@@ -45,8 +46,6 @@
   const isProfessor = $derived(agentLabel === "Professor");
   const headerKind = $derived(isProfessor ? "Insight" : "Finding");
 
-  /// The engine's `producers · category` tag, hidden when it only repeats the
-  /// agent pill beside it.
   const lensCategory = $derived(finding.lens_category.trim());
   const providerSummary = $derived(contributingProviderSummary(finding.providers ?? []));
   const showLensCategory = $derived(
@@ -75,8 +74,6 @@
 
   const mergedReplies = $derived(mergeFindingReplies(finding, thread));
 
-  // The prototype's reply box is closed until asked for; an unsent draft keeps
-  // it open so switching files never hides typed text.
   let replyOpen = $state(false);
   const replyVisible = $derived(replyOpen || draft.replyText.length > 0);
 
@@ -88,7 +85,6 @@
   function dismiss(disposition: Disposition, reason: string, remember: boolean) {
     void app.cmd(dismissCommand(disposition, reason, remember), dismissArgs(finding.id, disposition, reason));
   }
-  // Resolve keeps the finding, dimmed, where Dismiss removes it (ADR 0047).
   function toggleResolved() {
     const command = finding.resolved ? "unresolve_finding" : "resolve_finding";
     void app.cmd(command, { findingId: finding.id });
@@ -169,7 +165,7 @@
       confirmingFix = false;
       app.showToast("success", FIX_APPLIED_NOTICE);
     } catch (e) {
-      fixError = e instanceof Error ? e.message : String(e);
+      fixError = asErError(e).message;
     } finally {
       applyingFix = false;
     }
@@ -185,7 +181,7 @@
       );
       showPromote = false;
     } catch (e) {
-      promoteError = e instanceof Error ? e.message : String(e);
+      promoteError = asErError(e).message;
     }
   }
 
@@ -340,7 +336,6 @@
     <span class="ml-auto kbd">⇧R</span>
   </div>
 
-  <!-- Validation / AI replies (finding.responses + legacy thread replies) -->
   {#if mergedReplies.length > 0}
     <div class="border-t border-hairline bg-surface">
       {#each mergedReplies as entry, i (entry.key)}

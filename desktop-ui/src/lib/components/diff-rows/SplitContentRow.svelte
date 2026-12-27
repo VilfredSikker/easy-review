@@ -76,14 +76,6 @@
     return lineHasAnchorRangeHighlight(annotationIndex, filePath, ln, "new", commentVisibility);
   }
 
-  /**
-   * Reference highlight: click an identifier to highlight all
-   * occurrences across the rendered diff; click it again (or a non-identifier
-   * spot, or press Escape) to clear. Skipped when the user is selecting text.
-   * Cmd+click (Ctrl+click on non-mac) also opens the usages popover at the
-   * click point. Each code cell renders a 1-char marker (+/-/nbsp) before the
-   * line text, so the caret offset is shifted by 1.
-   */
   function onCodeClick(e: MouseEvent, lineText: string) {
     const sel = window.getSelection();
     if (sel && !sel.isCollapsed) return;
@@ -197,8 +189,6 @@
 </div>
 
 <style>
-  /* Mark lines: the gutter's add/del bar takes the colour of the commit that
-     introduced (or removed) the line. A selection keeps its own bar. */
   .diff-row:not(.is-selected) > .gutter.commit-mark {
     box-shadow: inset 3px 0 0 0 var(--cc);
   }

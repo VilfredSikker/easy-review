@@ -1,11 +1,13 @@
 <script module lang="ts">
-  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- cross-instance cache, never rendered; `thumbs` is the reactive copy
-  const thumbnailCache = new Map<string, string>();
+  import { ThumbnailCache } from "$lib/components/browserThumbnails";
+
+  const thumbnailCache = new ThumbnailCache();
   // eslint-disable-next-line svelte/prefer-svelte-reactivity -- de-dupes in-flight requests, never rendered
   const requestedAssets = new Set<string>();
 </script>
 
 <script lang="ts">
+  import { untrack } from "svelte";
   import { readBrowserAsset } from "$lib/stores/annotationReads";
   import { app } from "$lib/stores/app.svelte";
   import { pageView } from "$lib/stores/pageView.svelte";
@@ -53,13 +55,26 @@
           thumbs[assetId] = dataUrl;
         }
       })
-      .catch(() => {
+      .catch(() => {})
+      .finally(() => {
         requestedAssets.delete(assetId);
       });
   }
 
+  function dropThumbsOutside(live: readonly string[]) {
+    for (const assetId of Object.keys(thumbs)) {
+      if (!live.includes(assetId)) delete thumbs[assetId];
+    }
+  }
+
   $effect(() => {
-    for (const a of annotations) ensureThumb(assetOf(a.image));
+    const live: string[] = [];
+    for (const a of annotations) {
+      const assetId = assetOf(a.image);
+      if (assetId) live.push(assetId);
+      ensureThumb(assetId);
+    }
+    untrack(() => dropThumbsOutside(live));
   });
 
   function onCurrentOrigin(path: string): string | null {
