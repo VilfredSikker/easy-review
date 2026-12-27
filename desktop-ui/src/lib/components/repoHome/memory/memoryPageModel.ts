@@ -76,7 +76,28 @@ function proposer(row: MemoryRow): string {
   return row.source === "learned" ? "Learned from dismissed findings" : "Proposed by an agent";
 }
 
+export const GITHUB_VOTES_FLOW = "setup_github_feedback";
+
+export function isFromGithubVotes(row: MemoryRow): boolean {
+  return row.proposedBy?.flow === GITHUB_VOTES_FLOW;
+}
+
+function votesLine(by: NonNullable<MemoryRow["proposedBy"]>): string | null {
+  const { votesUp, votesDown } = by;
+  if (votesUp === undefined || votesDown === undefined) return null;
+  const { prs } = by;
+  const on = prs.length === 0 ? "" : ` on PR${prs.length === 1 ? "" : "s"} ${prs.map((pr) => `#${pr}`).join(", ")}`;
+  return `voted down ${votesDown} of ${votesUp + votesDown} times${on}`;
+}
+
+export function githubVotesLine(row: MemoryRow): string | null {
+  if (!row.proposedBy || !isFromGithubVotes(row)) return null;
+  return ["From GitHub votes at setup", votesLine(row.proposedBy)].filter(Boolean).join(" · ");
+}
+
 export function provenanceLine(row: MemoryRow): string {
+  const votes = githubVotesLine(row);
+  if (votes) return votes;
   return [proposer(row), evidenceSummary(row)].filter(Boolean).join(" · ");
 }
 

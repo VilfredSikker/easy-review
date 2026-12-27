@@ -14,6 +14,10 @@ export function agentCalls(plan: RepoSetupPlan): string {
   return count(plan.agentCalls, "agent call");
 }
 
+export function githubReads(plan: RepoSetupPlan): string | null {
+  return plan.githubCalls > 0 ? `GitHub reads: about ${plan.githubCalls}` : null;
+}
+
 export function readsLine(plan: RepoSetupPlan): string {
   return `${count(plan.instructionFiles.length, "instruction file")} at ${plan.defaultBranch}@${plan.commit}`;
 }

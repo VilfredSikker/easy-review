@@ -1490,3 +1490,55 @@ fn a_refused_memory_entry_keeps_the_typed_text_to_fix() {
         );
     });
 }
+
+fn vote_row(id: &str, status: er_protocol::MemoryStatus) -> er_protocol::MemoryRow {
+    er_protocol::MemoryRow {
+        id: id.to_string(),
+        text: "Do not report \"Unchecked total\"".to_string(),
+        source: er_protocol::MemorySource::Learned,
+        enabled: status == er_protocol::MemoryStatus::Kept,
+        edited: false,
+        sent: false,
+        updated_at: String::new(),
+        evidence: 0,
+        status,
+        evidence_detail: None,
+        proposed_by: Some(er_protocol::MemoryProposedBy {
+            flow: er_service::FEEDBACK_FLOW.to_string(),
+            pr: None,
+            votes_up: Some(1),
+            votes_down: Some(3),
+            prs: vec![12, 19],
+        }),
+        from_contributor: Some(false),
+        used_30d: None,
+        last_used: None,
+        scope: None,
+        kind: None,
+    }
+}
+
+#[test]
+fn the_memory_page_says_where_a_waiting_vote_entry_came_from() {
+    let mut page =
+        super::memory_page::MemoryPage::open(er_service::front_end::TabKey::next(), "ledger");
+    page.load(er_protocol::Memory {
+        repo: "northwind/ledger".to_string(),
+        entries: vec![
+            vote_row("m-1", er_protocol::MemoryStatus::Waiting),
+            vote_row("m-2", er_protocol::MemoryStatus::Kept),
+        ],
+        ..er_protocol::Memory::default()
+    });
+    let labels: Vec<&str> = page.rows.iter().map(|row| row.label.as_str()).collect();
+    assert_eq!(
+        labels[1..],
+        [
+            "Do not report \"Unchecked total\"",
+            "  From GitHub votes at setup",
+            "  voted down 3 of 4 times on PRs #12, #19",
+            "Do not report \"Unchecked total\"",
+        ]
+    );
+    assert_eq!(page.selected, 1);
+}

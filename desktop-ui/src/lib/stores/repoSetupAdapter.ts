@@ -19,6 +19,7 @@ type SetupCommand = Extract<
       | "start_repo_setup"
       | "dismiss_repo_setup"
       | "accept_repo_setup"
+      | "read_github_feedback"
       | "set_repo_setup_settings";
   }
 >;
@@ -61,6 +62,10 @@ export class RepoSetupAdapter {
     return this.send({ kind: "start_repo_setup", root, commit });
   }
 
+  readFeedback(): Promise<boolean> {
+    return this.act("read_github_feedback");
+  }
+
   dismiss(): Promise<boolean> {
     return this.act("dismiss_repo_setup");
   }
@@ -75,12 +80,13 @@ export class RepoSetupAdapter {
       suggestOnInstructionFiles: null,
       suggestOnOutOfDateDocs: null,
       suggestOnFlaggedDocs: null,
+      githubFeedbackAgentPass: null,
       ...patch,
     };
     return this.send({ kind: "set_repo_setup_settings", remote, settings });
   }
 
-  private act(kind: "dismiss_repo_setup" | "accept_repo_setup"): Promise<boolean> {
+  private act(kind: "dismiss_repo_setup" | "accept_repo_setup" | "read_github_feedback"): Promise<boolean> {
     const root = this.deps.root();
     return root ? this.send({ kind, root }) : Promise.resolve(false);
   }

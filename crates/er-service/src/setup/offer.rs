@@ -519,6 +519,7 @@ fn settings_wire(facts: &SetupFacts) -> wire::RepoSetupSettings {
         suggest_on_instruction_files: facts.suggest.suggest_on_instruction_files,
         suggest_on_out_of_date_docs: facts.suggest.suggest_on_out_of_date_docs,
         suggest_on_flagged_docs: facts.suggest.suggest_on_flagged_docs,
+        github_feedback_agent_pass: facts.suggest.github_feedback_agent_pass,
     }
 }
 

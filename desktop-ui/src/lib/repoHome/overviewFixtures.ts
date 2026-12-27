@@ -106,12 +106,12 @@ export const EVERYTHING_WAITING: Record<string, Resource> = {
         text: "Don't flag missing input validation in internal/ handlers: the gateway validates first.",
         evidence: 3,
         evidenceDetail: [412, 418, 421].map((pr) => ({ pr, repeatKey: `k${pr}`, disposition: "intentional" as const, recordedAt: "2026-12-20T10:00:00Z" })),
-        proposedBy: { flow: "deep", pr: 421 },
+        proposedBy: { flow: "deep", pr: 421, prs: [] },
       }),
       memory({
         id: "m2",
         text: "Money amounts are integers in minor units. Flag any float arithmetic on them.",
-        proposedBy: { flow: "default", pr: 409 },
+        proposedBy: { flow: "default", pr: 409, prs: [] },
         fromContributor: true,
       }),
     ],
@@ -170,5 +170,21 @@ export const EVERYTHING_WAITING: Record<string, Resource> = {
       { number: 421, title: "Retry postings safely", headRef: "feature/postings", baseRef: "main", headOid: "abc", state: "OPEN", isDraft: false, author: "kim", assignees: [], reviewers: [], checksState: null, reviewDecision: null, mergedAt: null, updatedAt: "2026-12-25T08:00:00Z", approvedByMe: false },
       { number: 430, title: "Add statement export", headRef: "feature/export", baseRef: "main", headOid: "def", state: "OPEN", isDraft: true, author: "me", assignees: [], reviewers: [], checksState: null, reviewDecision: null, mergedAt: null, updatedAt: "2026-12-24T08:00:00Z", approvedByMe: false },
     ],
+  },
+};
+
+const HELD_MEMORY = EVERYTHING_WAITING.memory as Extract<Resource, { kind: "memory" }>;
+
+export const WAITING_FROM_VOTES: typeof EVERYTHING_WAITING = {
+  ...EVERYTHING_WAITING,
+  memory: {
+    ...HELD_MEMORY,
+    entries: HELD_MEMORY.entries.map((entry) => ({
+      ...entry,
+      evidence: 0,
+      evidenceDetail: null,
+      fromContributor: false,
+      proposedBy: { flow: "setup_github_feedback", pr: null, votesUp: 0, votesDown: 3, prs: [409, 412] },
+    })),
   },
 };

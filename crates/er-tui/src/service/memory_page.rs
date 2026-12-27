@@ -1,5 +1,6 @@
-use er_protocol::{Memory, MemoryEdit, MemoryRow, MemorySource};
+use er_protocol::{Memory, MemoryEdit, MemoryRow, MemorySource, MemoryStatus};
 use er_service::front_end::TabKey;
+use er_service::FEEDBACK_FLOW;
 use er_service::{Command, TabContent, TabContext};
 
 use crate::input::keys::{Edit, MemoryKey, OverlayAction};
@@ -61,6 +62,30 @@ const fn source_label(row: &MemoryRow) -> &'static str {
         (MemorySource::Learned, false) => "learned",
         (MemorySource::Other, false) => "other",
     }
+}
+
+fn vote_provenance(row: &MemoryRow) -> Vec<String> {
+    let waiting = row.status == MemoryStatus::Waiting;
+    let by = row
+        .proposed_by
+        .as_ref()
+        .filter(|by| waiting && by.flow == FEEDBACK_FLOW);
+    let Some(by) = by else {
+        return Vec::new();
+    };
+    let mut lines = vec!["From GitHub votes at setup".to_string()];
+    let (Some(up), Some(down)) = (by.votes_up, by.votes_down) else {
+        return lines;
+    };
+    let prs: Vec<String> = by.prs.iter().map(|pr| format!("#{pr}")).collect();
+    let on = match prs.len() {
+        0 => String::new(),
+        1 => format!(" on PR {}", prs[0]),
+        _ => format!(" on PRs {}", prs.join(", ")),
+    };
+    let total = u64::from(up) + u64::from(down);
+    lines.push(format!("voted down {down} of {total} times{on}"));
+    lines
 }
 
 fn state_label(row: &MemoryRow) -> String {
@@ -127,6 +152,10 @@ impl MemoryPage {
                         entry.enabled,
                     );
                     rows.push((item, Some(entry.id.clone())));
+                    for line in vote_provenance(entry) {
+                        let under = row(format!("  {line}"), "", String::new(), false, false);
+                        rows.push((under, None));
+                    }
                 }
                 if memory.entries.is_empty() {
                     let empty = "Nothing remembered yet: a adds an entry".to_string();
