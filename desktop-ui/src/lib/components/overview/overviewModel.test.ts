@@ -99,11 +99,15 @@ describe("checks", () => {
   });
 
   it("names a failed checks read and stays quiet when the read worked", () => {
-    expect(checksNotice({ checks_error: "gh timed out" })).toBe("Checks not read: gh timed out");
-    expect(checksNotice({ checks_error: null })).toBeNull();
-    expect(checksNotice({ checks_error: "  " })).toBeNull();
-    expect(checksNotice({})).toBeNull();
-    expect(checksNotice(null)).toBeNull();
+    expect(checksNotice({ checks_error: "gh timed out" }, 0)).toBe("Checks not read: gh timed out");
+    expect(checksNotice({ checks_error: null }, 0)).toBeNull();
+    expect(checksNotice({ checks_error: "  " }, 0)).toBeNull();
+    expect(checksNotice({}, 0)).toBeNull();
+    expect(checksNotice(null, 0)).toBeNull();
+  });
+
+  it("drops a stale checks error once the polled status has check rows", () => {
+    expect(checksNotice({ checks_error: "rate limited" }, 3)).toBeNull();
   });
 });
 

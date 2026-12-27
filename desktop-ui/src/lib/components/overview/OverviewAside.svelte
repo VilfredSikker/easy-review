@@ -44,7 +44,7 @@
   const ai = $derived(snap?.ai ?? null);
   const status = $derived(github ? prStatus(github) : null);
   const checks = $derived(checkRows(github?.checks ?? []));
-  const checksUnread = $derived(checksNotice(snap?.pr));
+  const checksUnread = $derived(checksNotice(snap?.pr, checks.length));
   const reviewers = $derived(github?.reviewers ?? []);
   const groups = $derived(asideFileGroups(snap));
   const fileCount = $derived(groups.reduce((n, g) => n + g.files.length, 0));

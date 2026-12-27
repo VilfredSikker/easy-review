@@ -94,7 +94,8 @@ export function checkRows(checks: readonly CheckSummary[]): CheckRow[] {
     .sort((a, b) => ORDER[a.state] - ORDER[b.state]);
 }
 
-export function checksNotice(pr: Pick<Pr, "checks_error"> | null | undefined): string | null {
+export function checksNotice(pr: Pick<Pr, "checks_error"> | null | undefined, checkCount: number): string | null {
+  if (checkCount > 0) return null;
   const error = pr?.checks_error?.trim();
   return error ? `Checks not read: ${error}` : null;
 }
