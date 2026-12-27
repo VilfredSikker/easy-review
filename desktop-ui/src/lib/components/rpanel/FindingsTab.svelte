@@ -73,11 +73,7 @@
     return SEV_TEXT[finding.severity];
   }
 
-  // The gate in force: the reader's override, else the engine's default for
-  // this review — tighter once an arbiter has graded it.
   const minTrust = $derived(ai ? findingsVisibility.minTrust(ai.min_trust_default) : "informational");
-  // The reviewer filter is the diff's own (aiReviewFilter), so the list and the
-  // diff hide the same rows; a single-review import sets it.
   const reviewer = $derived(aiReviewFilter.filter);
   const scope = $derived(scopeToReviewer(ai, reviewer));
   const showPicker = $derived(showReviewerPicker(scope.labels, reviewer));
@@ -104,8 +100,6 @@
         ai.resolved_findings.length > 0),
   );
 
-  // The review's own words: the summary markdown, or the selected reviewer's.
-  // A review that found nothing is only this, so it opens by itself then.
   const summary = $derived(
     ai
       ? resolveAgentSummary(ai, reviewer, countBySeverity(scope.open), {
@@ -125,11 +119,11 @@
 
   async function clearReview() {
     try {
-      await app.cmd("delete_review_artifact", { kind: "review" });
-      app.showToast("success", "Review cleared");
-    } catch (e) {
-      app.showToast("error", e instanceof Error ? e.message : String(e));
+      await app.cmd("delete_review_artifact", { kind: "review" }, { throwOnError: true });
+    } catch {
+      return;
     }
+    app.showToast("success", "Review cleared");
   }
   const flowActive = $derived(pageView.current?.review_flow != null);
 
@@ -149,20 +143,30 @@
     return "Validate the review findings against the current diff and re-anchor their locations";
   });
 
-  function validate() {
+  async function validate() {
     if (!canValidate) return;
+    const started = `Validation pass started: re-reading code for ${view.openCount} open findings`;
     if (hasExpertFindings) {
       void arena.validateFindings();
     } else if (reviewScope) {
-      void app.cmd("run_ai_validate", { scope: reviewScope });
+      try {
+        await app.cmd("run_ai_validate", { scope: reviewScope }, { throwOnError: true });
+      } catch {
+        return;
+      }
     }
-    app.showToast("info", `Validation pass started: re-reading code for ${view.openCount} open findings`);
+    app.showToast("info", started);
   }
 
-  function checkAccepted() {
+  async function checkAccepted() {
     if (acceptedToValidate === 0 || !reviewScope) return;
-    void app.cmd("run_ai_validate", { scope: reviewScope, acceptedOnly: true });
-    app.showToast("info", `Checking ${acceptedToValidate} accepted finding(s) against the current diff`);
+    const started = `Checking ${acceptedToValidate} accepted finding(s) against the current diff`;
+    try {
+      await app.cmd("run_ai_validate", { scope: reviewScope, acceptedOnly: true }, { throwOnError: true });
+    } catch {
+      return;
+    }
+    app.showToast("info", started);
   }
 
   const openCounts = $derived(ai?.open ?? null);
@@ -220,8 +224,6 @@
 
   function setGate(level: Confidence) {
     if (!ai) return;
-    // Picking the review's own default clears the override, so the gate goes
-    // back to following the review when an arbiter later regrades it.
     findingsVisibility.setMinTrust(level === ai.min_trust_default ? null : level);
   }
 </script>
@@ -332,8 +334,6 @@
     {/each}
   </div>
 
-  <!-- The Gate (CONTEXT.md). Its default follows the review, so the row shows
-       which level is in force rather than reading as a filter nobody set. -->
   <div class="flex items-center gap-1 flex-wrap text-[11.5px]">
     <span class="text-fg-3 mr-0.5" title="How much a finding's grade can be trusted">confidence</span>
     {#each GATE_OPTIONS as option (option.level)}
@@ -374,8 +374,6 @@
         <span>{view.gatedCount} below the confidence gate</span>
       {/if}
       {#if ai && ai.arbiter_unmatched > 0}
-        <!-- Grades that no longer describe this review were not applied;
-             saying so beats a list that looks unchanged. -->
         <span class="text-risk-med">
           {ai.arbiter_unmatched} arbiter verdict{ai.arbiter_unmatched === 1 ? "" : "s"} no longer apply — re-run validation
         </span>

@@ -45,8 +45,6 @@
     ai: "bg-periwinkle",
   };
 
-  // Per-file tier and matching rule ride on the snapshot's files (ADR 0048);
-  // the risk rules are read only for the rule table and its file counts.
   let ruleTable = $state<RiskRuleWire[] | null>(null);
   let loadError = $state<string | null>(null);
 
@@ -55,7 +53,6 @@
   const target = $derived(riskTarget(pageView.current));
   const targetKey = $derived(target ? `${target.repoRoot}\n${target.remoteRepo ?? ""}` : "");
 
-  // A push of the repo's rules (an importance run's reload) loads them again.
   let reloads = $state(0);
   $effect(() => {
     if (target && riskResource.pushed(target)) untrack(() => (reloads += 1));

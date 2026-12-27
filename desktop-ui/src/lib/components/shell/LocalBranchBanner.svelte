@@ -6,12 +6,6 @@
   import { activeDiffSource, sourceToggleState } from "$lib/sourceToggle";
   import { resolveActivePrNumber } from "$lib/prUrl";
 
-  /**
-   * Under the view bar on a local PR tab's local branch view, saying how the
-   * worktree differs from the PR head. The engine sets `local_branch_divergence`
-   * only for that view. A stale diff takes the slot instead: the two banners
-   * share one row, and catching up with origin comes first.
-   */
   const snapshot = $derived(pageView.current);
   const divergence = $derived(snapshot?.local_branch_divergence ?? null);
   const onLocal = $derived(activeDiffSource(snapshot?.mode, snapshot?.tour?.scope) === "local");

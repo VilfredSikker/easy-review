@@ -1,17 +1,11 @@
-//! Where a branch is checked out: the repo root or one of its linked
-//! worktrees. The desktop's watcher and the workspace's load resolve a tab's
-//! checkout root by the same rule.
-
 use crate::Git;
 
 pub fn resolve_head_checkout(git: &dyn Git, repo_root: &str, branch: &str) -> Option<String> {
     if branch.is_empty() {
         return None;
     }
-    // An unreadable HEAD (an unborn branch, say) still falls through to the
-    // linked-worktree check.
-    let head = git.current_branch(repo_root).unwrap_or_default();
-    if head == branch {
+    let head = git.current_branch(repo_root).ok();
+    if head.as_deref() == Some(branch) {
         return Some(repo_root.to_string());
     }
     let worktrees = git.list_worktrees(repo_root).ok()?;

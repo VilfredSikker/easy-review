@@ -4,14 +4,12 @@ use std::collections::{HashMap, HashSet};
 use crate::artifact::Artifact;
 use crate::review::{AiResponse, Confidence, ErReview, Finding};
 
-/// `.er/arbiter.json`
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct ArbiterReview {
     pub version: u32,
     pub diff_hash: String,
     #[serde(default)]
     pub created_at: String,
-    /// The arena run these verdicts came from, when there was one.
     #[serde(default)]
     pub run_id: String,
     #[serde(default, deserialize_with = "lenient_verdicts")]
@@ -29,39 +27,30 @@ where
         .collect())
 }
 
-/// What the arbiter decided about one finding.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum ArbiterRuling {
     Kept,
     Escalated,
-    /// Folded into another finding, which carries the claim from here on.
     Merged,
-    /// The arbiter could not substantiate it.
     Dropped,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct ArbiterVerdict {
-    /// Content-addressed, so a verdict cannot attach to a different claim
-    /// wearing a recycled positional id.
+    // ADR 0035
     pub id: String,
     #[serde(default)]
     pub file: String,
     pub verdict: ArbiterRuling,
-    /// The arbiter's own grade, replacing the producer's self-report.
     #[serde(default)]
     pub confidence: Option<Confidence>,
-    /// The surviving finding, when this one was merged away.
     #[serde(default)]
     pub merged_into: Option<String>,
     #[serde(default)]
     pub rationale: String,
-    /// Every lens that raised this claim, so a finding several experts found
-    /// reads as one row from all of them rather than one row from the first.
     #[serde(default)]
     pub raised_by: Vec<String>,
-    /// Host-derived providers responsible for the surviving finding.
     #[serde(default)]
     pub providers: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

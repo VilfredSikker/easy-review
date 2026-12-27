@@ -10,9 +10,7 @@ pub struct CommitInfo {
     pub adds: usize,
     pub dels: usize,
     pub is_merge: bool,
-    /// Whether `file_count`/`adds`/`dels` came from a real diffstat. `git log
-    /// --shortstat` always gives one; `gh pr view --json commits` never does,
-    /// and its zeros mean unknown, not an empty commit.
+    // ADR 0090
     #[serde(default)]
     pub diffstat_known: bool,
     #[serde(skip)]

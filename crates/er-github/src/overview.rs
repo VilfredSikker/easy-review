@@ -32,6 +32,16 @@ pub(crate) fn deduplicate_reviewers(reviews_arr: &[serde_json::Value]) -> Vec<Re
     reviewer_map.into_values().collect()
 }
 
+fn is_no_pull_request(error: &GhError) -> bool {
+    matches!(error, GhError::NotFound { .. }) || crate::classify::is_no_pull_request_answer(error)
+}
+
+fn parse_overview_json(body: &[u8]) -> Result<serde_json::Value, GhError> {
+    serde_json::from_str(&String::from_utf8_lossy(body)).map_err(|error| GhError::Local {
+        message: format!("Unexpected gh pr view output: {error}"),
+    })
+}
+
 fn review_commit_oid(review: &serde_json::Value) -> Option<String> {
     non_empty_str(&review["commit"]["oid"])
 }
@@ -60,7 +70,7 @@ impl CliGitHub {
         repo_root: &str,
         pr_number: Option<u64>,
     ) -> Result<Option<PrOverviewData>, GhError> {
-        Ok(self.overview_impl(repo_root, pr_number, true))
+        self.overview_impl(repo_root, pr_number, true)
     }
 
     pub(crate) fn overview_no_checks(
@@ -68,7 +78,7 @@ impl CliGitHub {
         repo_root: &str,
         pr_number: Option<u64>,
     ) -> Result<Option<PrOverviewData>, GhError> {
-        Ok(self.overview_impl(repo_root, pr_number, false))
+        self.overview_impl(repo_root, pr_number, false)
     }
 
     fn overview_impl(
@@ -76,7 +86,7 @@ impl CliGitHub {
         repo_root: &str,
         pr_number: Option<u64>,
         include_checks: bool,
-    ) -> Option<PrOverviewData> {
+    ) -> Result<Option<PrOverviewData>, GhError> {
         let mut args = vec!["pr".to_string(), "view".to_string()];
         if let Some(n) = pr_number {
             args.push(n.to_string());
@@ -85,9 +95,12 @@ impl CliGitHub {
             "--json".to_string(),
             "number,title,body,state,author,url,baseRefName,headRefName,reviews".to_string(),
         ]);
-        let view_output = self.run_gh(&args, Some(repo_root), None).ok()?;
-        let json_str = String::from_utf8_lossy(&view_output.body);
-        let v: serde_json::Value = serde_json::from_str(&json_str).ok()?;
+        let view_output = match self.run_gh(&args, Some(repo_root), None) {
+            Ok(output) => output,
+            Err(error) if is_no_pull_request(&error) => return Ok(None),
+            Err(error) => return Err(error),
+        };
+        let v = parse_overview_json(&view_output.body)?;
 
         let number = v["number"].as_u64().unwrap_or(0);
         let title = v["title"].as_str().unwrap_or("").to_string();
@@ -110,7 +123,7 @@ impl CliGitHub {
             Vec::new()
         };
 
-        Some(PrOverviewData {
+        Ok(Some(PrOverviewData {
             number,
             title,
             body,
@@ -121,7 +134,7 @@ impl CliGitHub {
             head_branch,
             checks,
             reviewers,
-        })
+        }))
     }
 
     fn checks_data(&self, repo_root: &str, number: u64) -> Result<Vec<CiCheck>, GhError> {
@@ -194,7 +207,7 @@ impl CliGitHub {
     ) -> Result<Option<PrOverviewData>, GhError> {
         let repo_slug = format!("{owner}/{repo}");
         let number_arg = number.to_string();
-        let Ok(view_output) = self.run_gh_args(
+        let view_output = match self.run_gh_args(
             &[
                 "pr",
                 "view",
@@ -205,13 +218,12 @@ impl CliGitHub {
                 "number,title,body,state,author,url,baseRefName,headRefName,reviews",
             ],
             None,
-        ) else {
-            return Ok(None);
+        ) {
+            Ok(output) => output,
+            Err(error) if is_no_pull_request(&error) => return Ok(None),
+            Err(error) => return Err(error),
         };
-        let json_str = String::from_utf8_lossy(&view_output.body);
-        let Ok(v) = serde_json::from_str::<serde_json::Value>(&json_str) else {
-            return Ok(None);
-        };
+        let v = parse_overview_json(&view_output.body)?;
 
         let number = v["number"].as_u64().unwrap_or(0);
         let title = v["title"].as_str().unwrap_or("").to_string();

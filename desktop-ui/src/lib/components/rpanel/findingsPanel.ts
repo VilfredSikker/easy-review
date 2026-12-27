@@ -20,14 +20,10 @@ export interface FindingsPanelView {
   rows: FlatFinding[];
   ownRows: FlatFinding[];
   preExistingRows: FlatFinding[];
-  /** Open findings per severity, before the gate and the tile filter: a tile
-   *  counts what clicking it would show, not what is already shown. */
   counts: Record<Severity, number>;
   openCount: number;
   fileCount: number;
   resolvedCount: number;
-  /** Open rows matching the tile filter that the gate holds back. Said out
-   *  loud because a list that is quietly shorter is how people stop trusting it. */
   gatedCount: number;
 }
 
@@ -37,11 +33,6 @@ export interface FindingsPanelOpts {
   showResolved: boolean;
 }
 
-/**
- * Severity first, then how much the grade can be trusted — the order the TUI
- * panel draws — with resolved rows sunk below every open one so a fixed
- * finding never sits above work still to do.
- */
 export function findingsPanelView(
   open: readonly FlatFinding[],
   resolved: readonly FlatFinding[],
@@ -85,9 +76,6 @@ export function toggleSeverity(current: SeverityFilter, clicked: Severity): Seve
   return current === clicked ? "all" : clicked;
 }
 
-/** The row's right-hand tag: the category half of the engine's
- *  `producers · category` tag. The producers are already on the finding card;
- *  in a list the category is what tells two rows apart. */
 export function findingLens(finding: Pick<FlatFinding, "raised_by" | "lens_category">): string {
   const tail = finding.lens_category.split("·").pop()?.trim();
   if (tail) return tail;
@@ -163,11 +151,6 @@ export interface ReviewerScope {
   labels: string[];
 }
 
-/**
- * The findings one reviewer raised, under the same filter the diff applies
- * (`aiReviewFilter`), so the panel, its tab count and the collapsed rail never
- * count rows the diff is hiding.
- */
 export function scopeToReviewer(
   ai: { findings: FlatFinding[]; resolved_findings?: FlatFinding[]; agent_summaries?: Record<string, string> } | null,
   filter: AgentFilter,
@@ -180,8 +163,6 @@ export function scopeToReviewer(
   };
 }
 
-/** A picker is worth showing when there is a choice, or a filter hiding rows.
- *  A lone reviewer's own filter hides nothing, so it gets no picker. */
 export function showReviewerPicker(labels: readonly string[], filter: AgentFilter): boolean {
   if (labels.length > 1) return true;
   return filter !== ALL_REVIEWERS && !(labels.length === 1 && labels[0] === filter);
