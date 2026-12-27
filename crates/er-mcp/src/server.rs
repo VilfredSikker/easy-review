@@ -45,7 +45,9 @@ pub struct ErMcp {
 
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
 pub struct PrRefFields {
-    /// Universal ref: PR URL, worktree path, `owner/repo`, `owner/repo#N`, branch name, or bare PR number.
+    #[schemars(
+        description = "Universal ref: PR URL, worktree path, `owner/repo`, `owner/repo#N`, branch name, or bare PR number."
+    )]
     #[serde(default)]
     pub r#ref: Option<String>,
     #[serde(default)]
@@ -70,11 +72,12 @@ pub struct PrsQueryArgs {
     pub target: PrRefFields,
     #[serde(default)]
     pub cross_repo: Option<bool>,
-    /// `priority` | `smallest` | `updated` (default `priority`).
+    #[schemars(description = "`priority` | `smallest` | `updated` (default `priority`).")]
     #[serde(default)]
     pub sort: Option<String>,
-    /// `review_debt` | `stale` | `blocked` | `failing_ci` | `ready` | `outdated` |
-    /// `waiting_on_author` | `addressed` | `draft` | `approved` | `merge_ready`.
+    #[schemars(
+        description = "`review_debt` | `stale` | `blocked` | `failing_ci` | `ready` | `outdated` |\n`waiting_on_author` | `addressed` | `draft` | `approved` | `merge_ready`."
+    )]
     #[serde(default)]
     pub filter: Option<String>,
     #[serde(default)]
@@ -93,7 +96,9 @@ pub struct PrsQueryArgs {
 pub struct PrStatsArgs {
     #[serde(flatten)]
     pub target: PrRefFields,
-    /// Compare multiple PR numbers in one repo (max 12). When set, `target.number` is ignored.
+    #[schemars(
+        description = "Compare multiple PR numbers in one repo (max 12). When set, `target.number` is ignored."
+    )]
     #[serde(default)]
     pub numbers: Option<Vec<u64>>,
     #[serde(default)]
@@ -126,10 +131,12 @@ pub struct PrUploadArgs {
 pub struct PrGuideArgs {
     #[serde(flatten)]
     pub target: PrRefFields,
-    /// `prepare` (default) fetches diff + tour spec; `upload` writes tour.json.
+    #[schemars(
+        description = "`prepare` (default) fetches diff + tour spec; `upload` writes tour.json."
+    )]
     #[serde(default)]
     pub action: Option<String>,
-    /// Required for `upload`: `{ "tour.json": "..." }`.
+    #[schemars(description = "Required for `upload`: `{ \"tour.json\": \"...\" }`.")]
     #[serde(default)]
     pub files: Option<BTreeMap<String, String>>,
     #[serde(default)]
@@ -146,19 +153,24 @@ pub struct PrSummarizeArgs {
 pub struct PrDiagramArgs {
     #[serde(flatten)]
     pub target: PrRefFields,
-    /// `list` (default) fetches existing diagrams; `prepare` fetches diff + prompt for
-    /// one kind; `upload` writes the diagram JSON.
+    #[schemars(
+        description = "`list` (default) fetches existing diagrams; `prepare` fetches diff + prompt for\none kind; `upload` writes the diagram JSON."
+    )]
     #[serde(default)]
     pub action: Option<String>,
-    /// Required for `prepare`/`upload`: `mental-model` | `subsystems` | `flows` | `custom`.
+    #[schemars(
+        description = "Required for `prepare`/`upload`: `mental-model` | `subsystems` | `flows` | `custom`."
+    )]
     #[serde(default)]
     pub kind: Option<String>,
-    /// For `kind=custom`: the diagram instructions (required on `prepare`; pinned onto
-    /// the sidecar on `upload`, overriding whatever `prompt` the uploaded JSON carries).
+    #[schemars(
+        description = "For `kind=custom`: the diagram instructions (required on `prepare`; pinned onto\nthe sidecar on `upload`, overriding whatever `prompt` the uploaded JSON carries)."
+    )]
     #[serde(default)]
     pub prompt: Option<String>,
-    /// Required for `upload`: exactly one entry, `{ "<output_file>": "<diagram JSON>" }`
-    /// using the filename from `action=prepare`'s `kit.output_file`.
+    #[schemars(
+        description = "Required for `upload`: exactly one entry, `{ \"<output_file>\": \"<diagram JSON>\" }`\nusing the filename from `action=prepare`'s `kit.output_file`."
+    )]
     #[serde(default)]
     pub files: Option<BTreeMap<String, String>>,
     #[serde(default)]
@@ -169,7 +181,9 @@ pub struct PrDiagramArgs {
 pub struct PrFeedbackGetArgs {
     #[serde(flatten)]
     pub target: PrRefFields,
-    /// `pr` (default) or `local` for the current checked-out branch's branch bucket.
+    #[schemars(
+        description = "`pr` (default) or `local` for the current checked-out branch's branch bucket."
+    )]
     #[serde(default)]
     pub bucket: Option<String>,
     #[serde(default)]
@@ -196,10 +210,12 @@ pub struct PrBrowserAnnotationsArgs {
 pub struct PrFeedbackReplyArgs {
     #[serde(flatten)]
     pub target: PrRefFields,
-    /// `pr` (default) or `local` for the current checked-out branch's branch bucket.
+    #[schemars(
+        description = "`pr` (default) or `local` for the current checked-out branch's branch bucket."
+    )]
     #[serde(default)]
     pub bucket: Option<String>,
-    /// `question` | `note` | `finding`.
+    #[schemars(description = "`question` | `note` | `finding`.")]
     pub r#type: String,
     pub id: String,
     pub text: String,
@@ -211,12 +227,14 @@ pub struct PrFeedbackReplyArgs {
 pub struct PrFeedbackResolveArgs {
     #[serde(flatten)]
     pub target: PrRefFields,
-    /// `pr` (default) or `local` for the current checked-out branch's branch bucket.
+    #[schemars(
+        description = "`pr` (default) or `local` for the current checked-out branch's branch bucket."
+    )]
     #[serde(default)]
     pub bucket: Option<String>,
-    /// `question` | `note`. Findings are not resolvable here.
+    #[schemars(description = "`question` | `note`. Findings are not resolvable here.")]
     pub r#type: String,
-    /// Top-level thread id from `pr_feedback_get`, not a reply id.
+    #[schemars(description = "Top-level thread id from `pr_feedback_get`, not a reply id.")]
     pub id: String,
     #[schemars(
         description = "Optional sha (7 to 64 hex digits) of the commit that settled the item. It must be one of the PR's commits; on bucket=local a commit not pushed yet also counts when it is reachable from the checked-out HEAD and not from origin/<the PR's base branch>. Anything else, or a base that cannot be read, refuses the resolve. It is stored in full."
@@ -240,9 +258,9 @@ pub struct PrItemsGetArgs {
 pub struct PrSavedArgs {
     #[serde(flatten)]
     pub target: PrRefFields,
-    /// `pin` | `unpin` | `list`.
+    #[schemars(description = "`pin` | `unpin` | `list`.")]
     pub action: String,
-    /// For `list`: `pinned` | `artifacts` | `all` (default `all`).
+    #[schemars(description = "For `list`: `pinned` | `artifacts` | `all` (default `all`).")]
     #[serde(default)]
     pub source: Option<String>,
     #[serde(default)]
@@ -460,6 +478,27 @@ async fn load_queue(
     Ok((owner, name, project_name, prs))
 }
 
+const ENRICH_CONCURRENCY: usize = 4;
+
+fn bounded_blocking<R, F>(
+    gate: &std::sync::Arc<tokio::sync::Semaphore>,
+    work: F,
+) -> tokio::task::JoinHandle<Option<R>>
+where
+    F: FnOnce() -> R + Send + 'static,
+    R: Send + 'static,
+{
+    let gate = std::sync::Arc::clone(gate);
+    tokio::spawn(async move {
+        let _permit = gate.acquire_owned().await.ok()?;
+        tokio::task::spawn_blocking(work).await.ok()
+    })
+}
+
+fn enrich_gate() -> std::sync::Arc<tokio::sync::Semaphore> {
+    std::sync::Arc::new(tokio::sync::Semaphore::new(ENRICH_CONCURRENCY))
+}
+
 async fn enrich_production_lines(
     ports: &Ports,
     owner: &str,
@@ -467,6 +506,7 @@ async fn enrich_production_lines(
     prs: &mut [QueuePr],
     max_enrich: usize,
 ) {
+    let gate = enrich_gate();
     let jobs: Vec<_> = prs
         .iter()
         .take(max_enrich)
@@ -477,7 +517,7 @@ async fn enrich_production_lines(
             let ports = ports.clone();
             (
                 number,
-                tokio::task::spawn_blocking(move || {
+                bounded_blocking(&gate, move || {
                     gh_pr_prod_diff_stats(&ports, &owner, &repo, number)
                 }),
             )
@@ -485,7 +525,7 @@ async fn enrich_production_lines(
         .collect();
     let mut by_number = std::collections::HashMap::new();
     for (number, handle) in jobs {
-        if let Ok(Ok(stats)) = handle.await {
+        if let Ok(Some(Ok(stats))) = handle.await {
             by_number.insert(number, stats.production.lines_changed() as u64);
         }
     }
@@ -497,6 +537,7 @@ async fn enrich_production_lines(
 }
 
 async fn enrich_ci(ports: &Ports, owner: &str, repo: &str, prs: &mut [QueuePr], max_enrich: usize) {
+    let gate = enrich_gate();
     let jobs: Vec<_> = prs
         .iter()
         .take(max_enrich)
@@ -507,7 +548,7 @@ async fn enrich_ci(ports: &Ports, owner: &str, repo: &str, prs: &mut [QueuePr], 
             let ports = ports.clone();
             (
                 number,
-                tokio::task::spawn_blocking(move || {
+                bounded_blocking(&gate, move || {
                     headless::checks_state(&ports, &owner, &repo, number)
                 }),
             )
@@ -515,7 +556,7 @@ async fn enrich_ci(ports: &Ports, owner: &str, repo: &str, prs: &mut [QueuePr], 
         .collect();
     let mut by_number = std::collections::HashMap::new();
     for (number, handle) in jobs {
-        if let Ok(state) = handle.await {
+        if let Ok(Some(state)) = handle.await {
             by_number.insert(number, state);
         }
     }
@@ -739,6 +780,7 @@ async fn query_cross_repo(
     let mut tagged: Vec<TaggedRankedPr<'_>> = Vec::new();
     let mut batches: Vec<(String, String, String, Vec<QueuePr>)> = Vec::new();
 
+    let gate = enrich_gate();
     let mut list_jobs = Vec::new();
     for project in &file.projects {
         let Some(remote) = project.remote.as_deref() else {
@@ -750,11 +792,18 @@ async fn query_cross_repo(
         let project_name = project.name.clone();
         list_jobs.push((project_name, owner.clone(), name.clone(), {
             let ports = ports.clone();
-            tokio::task::spawn_blocking(move || headless::open_queue(&ports, &owner, &name, 50))
+            bounded_blocking(&gate, move || {
+                headless::open_queue(&ports, &owner, &name, 50)
+            })
         }));
     }
     for (project_name, owner, name, handle) in list_jobs {
-        let prs = handle.await.ok().and_then(|r| r.ok()).unwrap_or_default();
+        let prs = handle
+            .await
+            .ok()
+            .flatten()
+            .and_then(|r| r.ok())
+            .unwrap_or_default();
         batches.push((project_name, owner, name, prs));
     }
 
@@ -1840,6 +1889,43 @@ mod tests {
             "changed_files": 1,
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn enrichment_runs_at_most_a_few_github_reads_at_once() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap();
+        let in_flight = std::sync::Arc::new(AtomicUsize::new(0));
+        let peak = std::sync::Arc::new(AtomicUsize::new(0));
+        let done = runtime.block_on(async {
+            let gate = enrich_gate();
+            let jobs: Vec<_> = (0..16)
+                .map(|_| {
+                    let in_flight = std::sync::Arc::clone(&in_flight);
+                    let peak = std::sync::Arc::clone(&peak);
+                    bounded_blocking(&gate, move || {
+                        let now = in_flight.fetch_add(1, Ordering::SeqCst) + 1;
+                        peak.fetch_max(now, Ordering::SeqCst);
+                        std::thread::sleep(std::time::Duration::from_millis(20));
+                        in_flight.fetch_sub(1, Ordering::SeqCst);
+                    })
+                })
+                .collect();
+            let mut done = 0;
+            for job in jobs {
+                if job.await.unwrap().is_some() {
+                    done += 1;
+                }
+            }
+            done
+        });
+        assert_eq!(done, 16);
+        let peak = peak.load(Ordering::SeqCst);
+        assert!(peak <= ENRICH_CONCURRENCY, "{peak} reads ran at once");
     }
 
     #[test]

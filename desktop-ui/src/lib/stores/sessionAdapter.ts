@@ -39,12 +39,6 @@ interface SessionAdapterDeps {
   store: Pick<ResourceStore, "get" | "show" | "send" | "whenAt">;
 }
 
-/**
- * The app chrome and the AI picker behind one API: the theme and view
- * switches, the AI pick's labels, the watcher, the version and the update
- * check, read from `settings` and `session` and written through `er_send`.
- * Until a resource's first fetch answers, its fields read as the defaults.
- */
 export class SessionAdapter {
   constructor(private readonly deps: SessionAdapterDeps) {
     deps.store.show(SETTINGS_KEY);
@@ -114,7 +108,6 @@ export class SessionAdapter {
     await this.send({ kind: "set_ai_selection", providerId, modelId, effort: effort ?? null });
   }
 
-  /** Saves the default effort; null is Auto. */
   async setAiEffort(effort: string | null): Promise<void> {
     await this.send({ kind: "set_ai_effort", effort });
   }

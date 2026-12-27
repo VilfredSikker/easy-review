@@ -90,8 +90,6 @@ pub fn render(f: &mut Frame, area: Rect, screen: &Screen) {
         return;
     }
 
-    // Conflicts mode uses the standard file tree (falls through below)
-
     let visible = &tab.visible_files;
     let total = screen.data.files.len();
     let in_overlay = tab.layers.show_ai_findings;
@@ -126,11 +124,7 @@ pub fn render(f: &mut Frame, area: Rect, screen: &Screen) {
         format!(" FILES ({}) ", count_label)
     };
 
-    // Virtualized rendering: find which position the selected file is in the visible list,
-    // then only render items in the viewport window
     let viewport_height = area.height.saturating_sub(1) as usize;
-    // unwrap_or(0) falls back to position 0 when the selected file isn't in the
-    // visible (filtered) list, so the scroll centres on the first item.
     let selected_pos = visible
         .iter()
         .position(|(i, _)| *i == tab.selected_file)
@@ -184,8 +178,6 @@ pub fn render(f: &mut Frame, area: Rect, screen: &Screen) {
             let has_notes = note_count > 0;
             let has_gh_comments = gh_comment_count > 0;
 
-            // Relative time when sorting by mtime — read from the cache populated on refresh,
-            // not from the filesystem directly (avoids per-frame syscalls).
             let time_str = if tab.sort_by_mtime {
                 let mtime = tab
                     .mtime_cache
@@ -196,10 +188,8 @@ pub fn render(f: &mut Frame, area: Rect, screen: &Screen) {
             } else {
                 None
             };
-            // Time column takes up to 8 chars (e.g. "15m ago " or "3h ago  ")
             let time_width: usize = if time_str.is_some() { 8 } else { 0 };
 
-            // Comment indicator width: "◆N " where N is 1-2 digits (3-4 chars each)
             let q_indicator = if has_questions {
                 format!("\u{25c6}{} ", question_count)
             } else {
@@ -390,7 +380,6 @@ fn render_commit_list(f: &mut Frame, area: Rect, screen: &Screen) {
 
     let title = format!(" COMMITS ({}) ", total);
 
-    // " ● " = 3 chars for the indicator prefix; leave 1 char margin on the right
     let indicator_width: usize = 3;
     let subject_width = (area.width as usize)
         .saturating_sub(indicator_width + 1)
@@ -402,7 +391,7 @@ fn render_commit_list(f: &mut Frame, area: Rect, screen: &Screen) {
             let merge_prefix = if commit.is_merge { "⊕ " } else { "" };
             let full_subject = format!("{}{}", merge_prefix, commit.subject);
             let subject_lines = word_wrap(&full_subject, subject_width).len().max(1);
-            subject_lines + 2 // author line + separator
+            subject_lines + 2
         })
         .collect();
 
@@ -602,16 +591,12 @@ fn render_pillar_list(f: &mut Frame, area: Rect, screen: &Screen) {
         for (fi, fd) in files.iter().enumerate() {
             let abs_idx = start + fi;
             let is_file_selected = is_selected && abs_idx == tour.selected_file;
-            // Co-located related files (tests/styles/stories/snapshots) render
-            // indented under their primary file with a "↳" marker.
             let is_related = tour.file_is_related.get(abs_idx).copied().unwrap_or(false);
             let reviewed_mark = if reviewed_marks.contains_key(&fd.path) {
                 "✓ "
             } else {
                 "  "
             };
-            // `indent_cols` is the display width (not byte length — "↳" is a
-            // 3-byte, 1-column glyph, so `indent.len()` would over-truncate).
             let (indent, indent_cols) = if is_related {
                 ("     ↳ ", 7)
             } else {

@@ -1,7 +1,3 @@
-//! The config hub and the AI picker: each edit and pick goes through the
-//! settings actor, the hub's keys leave the files and the frame their parity
-//! goldens hold, and a model refresh shows in the open picker.
-
 use er_service::test_support::er_store;
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -38,8 +34,6 @@ fn revision(shell: &Shell) -> u64 {
     shell.host().settings().view().revision
 }
 
-/// A saved file, one TOML line per golden line, so a changed setting or
-/// catalog entry shows as the lines it changes.
 fn toml_lines(text: &str) -> Vec<String> {
     text.lines().map(str::to_string).collect()
 }
@@ -100,8 +94,6 @@ fn settle_quietly(shell: &mut Shell, ready: impl Fn() -> bool) {
     }
 }
 
-/// A theme cycle and a typed test command, from the hub's keys, move the
-/// settings actor's revision and land in its files alone (ADR 0069).
 #[test]
 fn a_hub_edit_goes_through_the_settings_actor() {
     let repo = fixture(1);
@@ -147,7 +139,6 @@ fn hub_keys_match_the_apps() {
     let path = path_of(&repo);
     er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = start(&path, config_dir.path());
-        // The goldens were drawn with context expansion off.
         patch(
             &mut shell,
             "display.auto_context",
@@ -181,8 +172,6 @@ fn hub_keys_match_the_apps() {
             }
         }
         let files = |dir: &Path| ["config.toml", "agents.toml"].map(|name| read(&dir.join(name)));
-        // A write's revision is published before its save lands, so the
-        // files are read once every reply, sent after its save, has landed.
         settle(&mut shell, |shell| shell.settings().in_flight() == 0);
         let lines = |dir: &Path| files(dir).map(|file| toml_lines(&file));
         assert_json("files", &lines(config_dir.path()));
@@ -217,7 +206,6 @@ fn a_cycled_provider_saves_and_labels_like_the_app() {
         for code in keys {
             shell.handle_key(key(code));
         }
-        // The provider the old TUI's cycle chose, which the golden draws.
         let agents = config_dir.path().join("agents.toml");
         let saved = "default_provider = \"codex\"";
         settle_quietly(&mut shell, || read(&agents).contains(saved));
@@ -247,7 +235,6 @@ fn a_pick_saves_through_the_settings_actor() {
     let path = path_of(&repo);
     er_store::root::with_process_test_storage_root(storage.path(), || {
         let mut shell = start(&path, config_dir.path());
-        // No provider CLI runs: the picker asks for no refresh.
         patch(
             &mut shell,
             "features.model_discovery",
@@ -313,7 +300,6 @@ fn a_model_refresh_shows_in_the_open_picker() {
         shell.handle_key(key(KeyCode::Enter));
         assert!(picker(&shell).is_none(), "the refresh left the picker open");
         settle(&mut shell, |_| read(&runs).lines().count() == 2);
-        // Opened again on a fresh cache, the picker's refresh lists nothing.
         let before = revision(&shell);
         open_provider(&mut shell, "fake");
         shell.handle_key(key(KeyCode::Enter));
@@ -468,9 +454,6 @@ fn a_setting_edit_steps_over_multibyte_chars() {
     });
 }
 
-/// A model with effort levels opens its efforts and saves nothing yet, an effort
-/// saves the model with it, a model without efforts saves at once, and a
-/// provider with one such model goes straight to its efforts.
 #[test]
 fn a_model_pick_saves_once_its_effort_is_known() {
     use super::ai_picker::{act, open_ai_hub, HubFacts, Picker};

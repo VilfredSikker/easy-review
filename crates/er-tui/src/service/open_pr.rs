@@ -1,11 +1,3 @@
-//! Opening a tab from the Open hub: a GitHub PR from a stack row or the
-//! remote URL input (P73), and a folder or worktree (P75.2). The tab is
-//! listed in the registry and then loaded on its actor, as the start opens
-//! one; a tab open already is selected instead: for a PR, in any tab kind
-//! (`same_pr`); for a folder, any tab on the same repo root. Nothing here
-//! waits: the load is posted, and the tab
-//! draws once it lands.
-
 use er_service::front_end::github;
 use er_service::front_end::tabs_record::TabDescriptor;
 use er_service::front_end::TabKey;

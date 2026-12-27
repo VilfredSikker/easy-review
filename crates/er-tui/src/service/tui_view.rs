@@ -1,11 +1,3 @@
-//! The TUI's own view state, and the frame drawn from it.
-//!
-//! The service publishes each tab's content; what the user selected, scrolled
-//! or typed stays here, per tab key, as the desktop keeps its own in
-//! desktop-ui (ADR 0068). Each frame fills the `Screen` from the active tab's
-//! content and this state, and calls no builder itself: a builder's value
-//! comes in on the `Frame`.
-
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -50,8 +42,6 @@ pub struct TuiView {
     pub overlay: Option<Overlay>,
     pub notification: Option<String>,
     pub available_update: Option<String>,
-    /// The settings the rule tables come from; a new tab reads them before
-    /// its session restores a filter.
     pub settings: Option<Arc<SettingsView>>,
     pub start_filter: Option<(TabKey, String)>,
     pub base_input: String,
@@ -60,8 +50,6 @@ pub struct TuiView {
     pub memory: Option<MemoryPage>,
 }
 
-/// Whether a tab's branch has a pull request, as far as the TUI knows. Only
-/// GitHub's own "no PR" answer makes it `Absent` (ADR 0053).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PrKnown {
     Present,
@@ -167,7 +155,7 @@ impl Overlay {
                 selected: picker.selected,
             },
             Self::Directory(ref browser) => OverlayData::DirectoryBrowser {
-                current_path: &browser.current_path,
+                current_path: &browser.title,
                 entries: &browser.entries,
                 selected: browser.selected,
             },
@@ -260,9 +248,6 @@ pub enum Ask {
 }
 
 impl TuiView {
-    /// The view state of `key`'s tab, its rule tables current. Made on its
-    /// first frame, scrolled to the first hunk as a load leaves it; then
-    /// `--filter` applies, then the session.
     pub fn tab_mut(&mut self, key: TabKey, content: &TabContent) -> &mut TabViewState {
         let settings = self.settings.as_deref();
         let state = self.tabs.entry(key).or_insert_with(|| {
@@ -310,9 +295,6 @@ pub struct TabViewState {
     pub selected_file: usize,
     pub current_hunk: usize,
     pub current_line: Option<usize>,
-    /// Where a shift-arrow selection started: the file's path and the line
-    /// in the current hunk. A move to another file clears it, and it holds
-    /// only in its own file, wherever a reload puts that file.
     pub selection_anchor: Option<(String, usize)>,
     pub diff_scroll: u16,
     pub h_scroll: u16,
@@ -340,8 +322,6 @@ pub struct TabViewState {
     pub detached: DetachedRows,
     pub findings_followed: Option<u64>,
     pub place_on_parse: Option<usize>,
-    /// The AI revision the Gate last followed; a new one sets it again
-    /// unless it was set by hand.
     pub gate_followed: Option<u64>,
     pub sent: Option<String>,
     pub deleting_comment: Option<String>,
@@ -351,8 +331,6 @@ pub struct TabViewState {
     pub filter_input: String,
     pub commit_input: String,
     pub watched: TabWatched,
-    /// Context-line counts sent and not yet shown, so a second `+` steps
-    /// from the first.
     pub context_sent: HashMap<String, usize>,
     pub follow: Option<Follow>,
     pub refresh_follow: Option<Follow>,
@@ -429,9 +407,6 @@ pub struct Draft {
     pub edit_id: Option<String>,
     pub side: Option<String>,
     pub line_end: Option<usize>,
-    /// The id a retried GitHub post carries, so it finds the comment it
-    /// already made (ADR 0053), and the id a question or note create
-    /// carries, so a retry after a refusal writes the same row (ADR 0072).
     pub client_id: Option<String>,
 }
 
@@ -501,8 +476,6 @@ impl TabViewState {
         er_service::listed_files(content, &view, self.sort_by_mtime)
     }
 
-    /// Reviewed and total files among those the filter keeps, or `None`
-    /// with no filter, from the engine's count.
     pub fn filtered_reviewed_count(&self, content: &TabContent) -> Option<(usize, usize)> {
         let files = content.diff.files.iter().map(|file| &**file);
         filtered_reviewed_count(files, &self.list_view(content, ""))
@@ -629,8 +602,6 @@ impl TabViewState {
         }
     }
 
-    /// Jumps to the next unreviewed visible file, wrapping. The jump keeps
-    /// the panel scroll, unlike a file move.
     pub fn next_unreviewed(&mut self, content: &TabContent) -> Jump {
         let marks = &content.reviewed.marks;
         let visible: Vec<(usize, bool)> = self
@@ -724,8 +695,6 @@ impl TabViewState {
         self.scroll_to_cursor(file);
     }
 
-    /// The file `e` and "Copy context" read: History's commit file in
-    /// History, else the selected diff file unless a watched file is.
     pub fn shown_file<'c>(&self, content: &'c TabContent) -> Option<&'c DiffFile> {
         if self.watched.selected.is_some() {
             return None;
@@ -748,8 +717,6 @@ impl TabViewState {
         Some(anchor.min(current)..=anchor.max(current))
     }
 
-    /// Scrolls the diff to the cursor: two file header rows, then per hunk a
-    /// header row, its lines and a blank row, as the diff view lays it out.
     pub fn scroll_to_cursor(&mut self, file: Option<&DiffFile>) {
         let Some(file) = file else { return };
         let mut offset: usize = 2;
@@ -882,7 +849,6 @@ pub fn screen<'a>(view: &'a TuiView, state: &'a TabViewState, frame: Frame<'a>) 
                 .overlay
                 .as_ref()
                 .map(|overlay| overlay.data(view.review.as_ref(), view.memory.as_ref())),
-            // The summary input and the base input share the one-line field.
             remote_url_input: match (view.input_mode, view.review.as_ref()) {
                 (Mode::ReviewSummary, Some(hub)) => &hub.summary,
                 (Mode::MemoryText, _) => view.memory.as_ref().map_or("", |page| &page.draft),
@@ -1013,8 +979,6 @@ pub fn tab_name(content: &TabContent) -> String {
         )
 }
 
-/// The mode list the number keys follow; Conflicts shows while a merge is
-/// in progress.
 fn modes(content: &TabContent, config: &ErConfig) -> Vec<DiffMode> {
     let tab = &content.tab;
     if tab.identity().is_remote() || (tab.pr_number.is_some() && tab.checkout_root.is_none()) {

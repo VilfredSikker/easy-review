@@ -418,11 +418,16 @@ impl PrBotReport {
             lines.push("Triage asked for Deep; ran Standard.".to_string());
         }
         for finding in &self.findings {
+            let file = one_line(&finding.file);
             let location = match finding.line_start {
-                Some(line) => format!("{}:{line}", finding.file),
-                None => finding.file.clone(),
+                Some(line) => format!("{file}:{line}"),
+                None => file,
             };
-            lines.push(format!("  [{}] {location} {}", finding.mark, finding.title));
+            lines.push(format!(
+                "  [{}] {location} {}",
+                finding.mark,
+                one_line(&finding.title)
+            ));
         }
         if let Some(proposals) = &self.proposals {
             lines.extend(proposal_lines(proposals));
@@ -442,6 +447,18 @@ impl PrBotReport {
     }
 }
 
+fn one_line(text: &str) -> String {
+    text.chars()
+        .map(|c| {
+            if c.is_control() || matches!(c, '\u{2028}' | '\u{2029}' | '\u{85}') {
+                ' '
+            } else {
+                c
+            }
+        })
+        .collect()
+}
+
 fn proposal_lines(proposals: &Proposals) -> Vec<String> {
     let mut lines = vec![format!(
         "Proposals, listed and not stored: {} memory, {} knowledge",
@@ -452,10 +469,12 @@ fn proposal_lines(proposals: &Proposals) -> Vec<String> {
         proposals
             .memory
             .iter()
-            .map(|memory| format!("  memory: {}", memory.text)),
+            .map(|memory| format!("  memory: {}", one_line(&memory.text))),
     );
     lines.extend(proposals.knowledge.iter().map(|knowledge| match knowledge {
-        KnowledgeProposal::Verify { doc_id } => format!("  knowledge: {doc_id} still holds"),
+        KnowledgeProposal::Verify { doc_id } => {
+            format!("  knowledge: {} still holds", one_line(doc_id))
+        }
         KnowledgeProposal::Change(change) => {
             let title = change
                 .body
@@ -464,18 +483,20 @@ fn proposal_lines(proposals: &Proposals) -> Vec<String> {
                 .find(|line| !line.is_empty())
                 .unwrap_or_default();
             let target = match (&change.doc_id, &change.section) {
-                (Some(doc_id), Some(section)) => format!("{doc_id}, section {section}"),
-                (Some(doc_id), None) => doc_id.clone(),
-                (None, _) => format!("new doc \"{title}\""),
+                (Some(doc_id), Some(section)) => {
+                    format!("{}, section {}", one_line(doc_id), one_line(section))
+                }
+                (Some(doc_id), None) => one_line(doc_id),
+                (None, _) => format!("new doc \"{}\"", one_line(title)),
             };
-            format!("  knowledge: {target}: {}", change.reason)
+            format!("  knowledge: {target}: {}", one_line(&change.reason))
         }
     }));
     lines.extend(
         proposals
             .dropped
             .iter()
-            .map(|note| format!("  left out: {note}")),
+            .map(|note| format!("  left out: {}", one_line(note))),
     );
     lines
 }
@@ -951,6 +972,38 @@ mod tests {
             json["proposals"]["memory"][0]["text"],
             "Ledger amounts are integer cents"
         );
+    }
+
+    #[test]
+    fn agent_text_in_a_report_cannot_start_a_line_of_its_own() {
+        let outcome = ReviewOutcome {
+            recorded: true,
+            complete: true,
+            ..ReviewOutcome::default()
+        };
+        let findings = [PrBotFindingInput {
+            file: "src/ledger.rs\n::warning file=a::x".into(),
+            line_start: Some(3),
+            line_end: None,
+            side: Side::New,
+            title: "Overflow\n::stop-commands::tok\r\u{2028}::error::spoof".into(),
+            body: String::new(),
+            mark: FindingMark::Important,
+        }];
+        let report = PrBotReport::new("northwind/ledger".into(), 7, &outcome, &findings)
+            .with_proposals(Proposals {
+                dropped: vec!["note\n::add-mask::x".into()],
+                ..Proposals::default()
+            });
+
+        let text = report.text();
+        assert!(
+            text.lines()
+                .all(|line| !line.trim_start().starts_with("::")),
+            "{text}"
+        );
+        assert!(text.contains("  [important] src/ledger.rs ::warning file=a::x:3 Overflow"));
+        assert_eq!(report.findings[0].title, findings[0].title);
     }
 
     #[test]

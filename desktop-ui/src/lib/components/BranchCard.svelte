@@ -41,7 +41,6 @@
     is_merged?: boolean;
     github_url?: string | null;
     github?: GithubStatusRecord | null;
-    /** False where the host already shows the merge box (the Overview aside). */
     mergeBox?: boolean;
   }
 
@@ -82,8 +81,6 @@
 
   const effectiveGithubUrl = $derived(github?.url ?? github_url ?? pr?.url ?? null);
 
-  // Comment / Approve / Request changes live in the Review popover, where the
-  // pending line comments go out with the decision; this opens it.
   const reviewEntry = $derived(reviewGate(resolveActivePrNumber(pageView.current), github));
 
   const watchStatus = $derived(sessionResource.watchStatus);
@@ -156,9 +153,6 @@
 
   const totalChanges = $derived(additions + deletions);
 
-  // The dropdown sits next to the branch name: a `n / size` badge for the
-  // current layer, and one row per layer to switch the view to. Rows come from
-  // `stackControl`, so ordering/labels are unit-tested away from the DOM.
   let stackOpen = $state(false);
   let stackButton: HTMLButtonElement | null = $state(null);
   let stackMenuPos = $state({ top: 0, left: 0 });
@@ -173,12 +167,6 @@
   const stackRowsList = $derived(stackRows(stack));
   const stackTitleText = $derived(stackTitle(stack));
 
-  /**
-   * Run the `gh stack view` lookup. Idempotent while one is in flight, and
-   * closes the dropdown when the branch definitively isn't in a stack — the
-   * control hides itself then, so an open menu would linger empty. A *failed*
-   * lookup keeps the menu open, showing the reason and the refresh button.
-   */
   async function loadStack() {
     if (stackFetching) return;
     stackFetching = true;
@@ -191,7 +179,6 @@
     }
   }
 
-  /** Open the dropdown, running the (lazy) `gh stack view` lookup on first use. */
   function toggleStackMenu() {
     if (stackOpen) {
       stackOpen = false;
@@ -202,19 +189,13 @@
     if (stackUnknown(stack)) void loadStack();
   }
 
-  /** Re-run the lookup (the cached stack can be stale after a push/rebase). */
   function refreshStack() {
     void loadStack();
   }
 
-  /**
-   * Switch the view to another layer by opening its PR for review, replacing
-   * the current view (⌘/Ctrl-click opens it in a new tab instead).
-   */
   async function switchToLayer(row: StackRow, e: MouseEvent) {
     const prNumber = selectablePrNumber(row);
     if (prNumber === null) return;
-    // A remote PR tab has no local project; open the layer the same remote way.
     const tab = tabsResource.activeTab;
     const [owner, repo] = tab?.kind === "remote_pr" ? (tab.remote ?? "").split("/") : [];
     if (owner && repo) {

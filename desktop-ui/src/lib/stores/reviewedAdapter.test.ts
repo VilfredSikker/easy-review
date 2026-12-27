@@ -101,7 +101,6 @@ describe("ReviewedAdapter", () => {
     expect(flags(reviewed.overlay(snapshot()))[0]).toEqual(["src/a.rs", true]);
     expect(reviewed.overlay(snapshot()).reviewed_count).toBe(0);
 
-    // The Ack lands before the fetch of the version it names: the checkmark stays.
     backendState.holdFetches();
     let done = false;
     void write?.then(() => {
@@ -116,7 +115,6 @@ describe("ReviewedAdapter", () => {
     backendState.releaseFetches();
     await write;
     expect(reviewed.overlay(snapshot()).reviewed_count).toBe(1);
-    // The paint is gone: a later read without the mark shows none.
     Object.assign(backendState.held, { version: 5, value: marks([], 0) });
     store.applyChanges([{ key: reviewedKey(KEY), version: 5 }]);
     await settle();
@@ -124,7 +122,6 @@ describe("ReviewedAdapter", () => {
   });
 
   it("sends no single-file write before reviewed(tab) is held, so a click lands only on the tab the page paints", async () => {
-    // Right after a tab switch: the page shows the new key, and its fetch has not answered.
     const backendState = backend({ version: 3, value: marks([], 0) }, { shown: false });
     backendState.holdFetches();
     backendState.show();
@@ -151,8 +148,6 @@ describe("ReviewedAdapter", () => {
   });
 
   it("sends no single-file write while reviewed(tab) is held and diff(tab) is not, so a click never names the old tab's row", async () => {
-    // Right after a tab switch, reviewed(tab) has answered and diff(tab) has not:
-    // the rows the page draws can still be the tab the registry left.
     const backendState = backend({ version: 3, value: marks([], 0) });
     await settle();
     let rows = false;

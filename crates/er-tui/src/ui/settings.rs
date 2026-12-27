@@ -25,7 +25,6 @@ pub fn render_config_hub(
 
     f.render_widget(Clear, popup);
 
-    // Viewport: how many items can fit (subtract 2 for border, 2 for help lines)
     let visible_rows = popup_height.saturating_sub(4) as usize;
 
     let scroll_offset = if selected >= visible_rows {

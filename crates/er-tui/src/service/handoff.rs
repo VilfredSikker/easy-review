@@ -1,8 +1,3 @@
-//! The clipboard, editor and browser handoffs. The clipboard and editor run
-//! on the loop at the key press, behind a trait so a test records them and no
-//! test reaches a real clipboard or editor. The browser open goes through the
-//! GitHub port on a thread of its own, so a test scripts it as any port call.
-
 use std::io;
 use std::path::Path;
 use std::sync::Arc;
@@ -13,7 +8,6 @@ use crossterm::terminal::{
     disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen,
 };
 
-/// Opens PR `number` in the browser; the key never waits on it (ADR 0073).
 pub fn open_pr(
     github: &Arc<dyn er_service::front_end::github::GitHub>,
     root: &str,

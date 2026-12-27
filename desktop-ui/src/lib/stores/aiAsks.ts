@@ -13,11 +13,6 @@ function pick(args: Args, camel: string, snake: string): unknown {
   return args[camel] ?? args[snake];
 }
 
-/**
- * The wire command for a card ask on `tab`; null for any other command. An
- * AI-assisted finding reply carries the view `annotations(tab)` named, so a
- * tab that shows another view since refuses it.
- */
 export function aiAsk(command: string, a: Args, tab: TabKey, view: PaintedView | null): Command | null {
   const threadId = text(pick(a, "threadId", "thread_id"));
   const findingId = text(pick(a, "findingId", "finding_id"));
@@ -41,12 +36,6 @@ interface AiAsksDeps {
   activeKey: () => TabKey | null;
 }
 
-/**
- * The card asks: each goes through `er_send` keyed to the
- * active tab, and resolves once every key the `Ack` names is held, so the
- * reply being written already shows from `jobs`; the answer comes with the
- * push of `annotations(tab)`.
- */
 export class AiAsks {
   constructor(private readonly deps: AiAsksDeps) {}
 

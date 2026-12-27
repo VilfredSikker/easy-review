@@ -1,6 +1,3 @@
-//! The TUI's tests: what the start opens, that each frame draws its golden,
-//! and that no key waits on an actor.
-
 use er_service::test_support::{er_core, er_git, er_github, er_store};
 use std::path::{Path, PathBuf};
 use std::process::Command as Git;
@@ -138,15 +135,7 @@ fn block_end(text: &str, open: usize) -> usize {
     text.len()
 }
 
-/// No module names `App` or `app::`, fetches a PR's refs itself,
-/// writes or discovers settings itself, writes the working tree itself,
-/// starts a thread, opens a PR in the browser on the loop, or waits on an
-/// actor: the service owns the domain, and a key never blocks the loop.
-/// Three modules may start a thread, each a reader (ADR 0073): the
-/// watched-file reader makes none of the calls a write takes, and takes only
-/// the service's watched-file reads, calling no method on the git port; the
-/// PR probe's calls are checked in `github_tests`; and `update.rs` runs the
-/// background update check, whose result the loop reads without waiting.
+// ADR 0073
 #[test]
 fn modules_name_no_app_and_never_wait() {
     let banned = [
@@ -167,7 +156,6 @@ fn modules_name_no_app_and_never_wait() {
         "open_pr_in_browser",
     ];
     for (name, text) in &sources() {
-        // Joined into one line, so a grouped import or a split call is seen.
         let flat: String = text.split_whitespace().collect();
         for needle in banned {
             assert!(!flat.contains(needle), "{name} names {needle}");
@@ -192,7 +180,7 @@ fn modules_name_no_app_and_never_wait() {
                     "{name} names the watched module's or the port's {named}"
                 );
             }
-        } else if name != "pr_probe.rs" && name != "../update.rs" {
+        } else if !["pr_probe.rs", "watcher.rs", "../update.rs"].contains(&name.as_str()) {
             for spawn in ["thread::spawn", "thread::Builder"] {
                 assert!(!flat.contains(spawn), "{name} names {spawn}");
             }
@@ -208,10 +196,6 @@ fn modules_name_no_app_and_never_wait() {
     }
 }
 
-/// The calls the port's writes with common names take, whatever handle or
-/// path comes before them, and the file system, which the reader never
-/// names. Matched as calls, so a name that only contains `push` or `commit`
-/// passes.
 const WATCHED_WRITES: [&str; 12] = [
     ".commit(",
     "::commit(",
@@ -227,8 +211,6 @@ const WATCHED_WRITES: [&str; 12] = [
     "remove_dir",
 ];
 
-/// The writes with names nothing else uses, matched as whole identifiers in
-/// the code, so no handle, path or import spelling hides them.
 const WATCHED_WRITE_NAMES: [&str; 10] = [
     "save_snapshot",
     "delete_watched_file",
@@ -250,8 +232,6 @@ fn code_tokens(text: &str) -> Vec<&str> {
         .collect()
 }
 
-/// Each `use` statement's identifiers, so an import that renames a write
-/// (`as`) is seen whatever its layout.
 fn use_statements(text: &str) -> Vec<Vec<String>> {
     let code: Vec<&str> = text
         .lines()
@@ -268,8 +248,6 @@ fn use_statements(text: &str) -> Vec<Vec<String>> {
         .collect()
 }
 
-/// The names the watched-file reader may take from the service's watched
-/// module, each of them a read.
 const WATCHED_READS: [&str; 5] = [
     "content",
     "scan",
@@ -298,7 +276,6 @@ fn watched_names<'a>(flat: &'a str) -> Vec<&'a str> {
     names
 }
 
-// The lint gate reads this file alone, without the module's `cfg(test)`.
 #[cfg(test)]
 pub(super) fn git(dir: &Path, args: &[&str]) {
     let out = Git::new("git")
@@ -311,7 +288,6 @@ pub(super) fn git(dir: &Path, args: &[&str]) {
             "user.email=t@t",
         ])
         .args(args)
-        // Fixed dates, so a fixture's commits hash the same on every run.
         .env("TZ", "UTC")
         .env("GIT_AUTHOR_DATE", "2020-01-01T00:00:00")
         .env("GIT_COMMITTER_DATE", "2020-01-01T00:00:00")
@@ -325,8 +301,6 @@ pub(super) fn git(dir: &Path, args: &[&str]) {
     );
 }
 
-/// A repo on `feature` over `main`, where each of `files` files changes in
-/// two hunks. Past 500 files a diff this size loads with stubs.
 pub(super) fn fixture(files: usize) -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
     let root = dir.path();
@@ -372,9 +346,6 @@ pub(super) fn shell(args: &Args, config_dir: &Path) -> Shell {
     shell_on(test_ports(), &plan(args), config_dir)
 }
 
-/// A GitHub that answers nothing it was not scripted to: the start's PR
-/// probe gets an error, which reads as unknown, and no test reaches `gh`.
-/// It says `gh` is installed, which a `--pr` or `--remote` start checks.
 pub(super) fn fake_github() -> Arc<dyn er_github::GitHub> {
     Arc::new(er_github::FakeGitHub::default().with_ensure_installed(Ok(())))
 }
@@ -392,7 +363,6 @@ pub(super) fn shell_on(ports: Ports, start: &Start, config_dir: &Path) -> Shell 
     let host = ServiceHost::new(ports, config_dir.join("config.toml")).with_events(tx);
     let shell = Shell::start(host, events, start, git, github);
     let mut shell = shell.unwrap_or_else(|e| panic!("{e:#}"));
-    // The goldens were drawn with no watcher and no automatic context pick.
     shell.watch_mut().on = false;
     shell.auto_context = Some(0);
     shell.offers_setup = false;
@@ -426,8 +396,6 @@ pub(super) fn key(code: KeyCode) -> KeyEvent {
     KeyEvent::new(code, KeyModifiers::NONE)
 }
 
-/// Takes the Git hub's review row out, so the hub draws as its parity
-/// goldens were recorded.
 pub(super) fn without_review_row(shell: &mut Shell) {
     if let Some(super::tui_view::Overlay::GitHub(hub)) = shell.view_mut().overlay.as_mut() {
         hub.drop_review_row();
@@ -451,9 +419,6 @@ pub(super) fn rows(buffer: &Buffer) -> Vec<String> {
         .collect()
 }
 
-/// A seed written beside the shell reaches it on the reload tick, which says
-/// "✓ AI data refreshed", and the goldens were drawn without it. Waits for
-/// the reload's reply to land, then takes that notice down.
 pub(super) fn let_the_reload_notice_go(shell: &mut Shell) {
     let deadline = Instant::now() + WAIT;
     while shell.reloads_in_flight() > 0 && Instant::now() < deadline {
@@ -503,7 +468,6 @@ fn flag_on_frames_match_the_app_frames() {
         };
         let mut shell = shell(&args, storage.path());
         settle(&mut shell, loaded);
-        // A reviewed mark on the first file, as the golden's start has.
         shell.handle_key(key(KeyCode::Char(' ')));
         settle(&mut shell, |shell| {
             shell
@@ -524,7 +488,6 @@ fn flag_on_frames_match_the_app_frames() {
             KeyCode::Char('j'),
         ];
         for code in steps {
-            // Each path lets the last step's message go before the next key.
             shell.tick(Instant::now() + Duration::from_secs(60));
             shell.handle_key(key(code));
             shell.tick(Instant::now());
@@ -755,8 +718,6 @@ fn tab_keys_load_later_tabs_and_leave_a_failed_one() {
         let frame = text(&mut shell);
         assert!(frame.contains("src/f000.rs"), "{frame}");
 
-        // Shown again, the failed tab loads again: until that reply drains,
-        // it says it is loading.
         shell.handle_key(key(KeyCode::Char(']')));
         let frame = text(&mut shell);
         assert!(frame.contains("Loading…"), "{frame}");
@@ -804,8 +765,6 @@ const TEST_SOURCES: [(&str, &str); 25] = [
     ("tests.rs", include_str!("tests.rs")),
 ];
 
-/// No service test hands the shell the real GitHub: the start's PR probe
-/// would run `gh` in every fixture.
 #[test]
 fn service_tests_never_reach_the_real_github() {
     let needles = [

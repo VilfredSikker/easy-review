@@ -37,10 +37,6 @@
     layoutMode?: ArenaLayoutMode;
     onClose: () => void;
     onLayoutMode?: (mode: ArenaLayoutMode) => void;
-    /**
-     * Not called: "+ New arena" opens the launcher over this page, which stays
-     * open beneath it. Kept so the host's existing binding still type-checks.
-     */
     onNewRun?: () => void;
     flowAcceptance?: boolean;
   }
@@ -69,7 +65,6 @@
     }),
   );
   const readOnlyFlow = $derived(access.readOnlyFlow);
-  // A seeded run and a review flow's Deep pass are both an arbiter ruling on findings already made.
   const isVerificationPage = $derived(isReadOnlyVerification || run.config.run_kind === "review_flow");
   const readOnly = $derived(access.readOnly);
 
@@ -77,7 +72,6 @@
     run.findings.some((f) => f.id === pickedId) ? pickedId : run.findings[0]?.id ?? null,
   );
 
-  /** Arena runs on this branch as tabs; single reviews live in the Review tab, not here. */
   const runTabs = $derived.by((): ArenaRunSummary[] => {
     const list = arena.branchSummaries.filter((s) => s.reviewer_count >= 2 || s.id === run.id);
     if (!list.some((s) => s.id === run.id)) {
@@ -149,7 +143,6 @@
   $effect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      // The launcher and the running card sit over the page; Escape belongs to them.
       const covered = arena.launcherOpen || (arena.runningOpen && !arena.runningMinimized);
       if (e.key === "Escape" && !covered) onClose();
     };
@@ -169,13 +162,8 @@
   async function importAll() {
     if (!canImport) return;
     importing = true;
-    try {
-      await arena.importSurvivors(snapshot);
-    } catch {
-      // acceptFindings already told the user what failed.
-    } finally {
-      importing = false;
-    }
+    await arena.importSurvivors(snapshot).catch(() => {});
+    importing = false;
   }
 
   function tabTitle(s: ArenaRunSummary): string {
@@ -188,7 +176,6 @@
     {#if isVerificationPage && !ended}
     <VerificationView {snapshot} {flowAcceptance} {onClose} />
     {:else}
-    <!-- Tauri window-drag region (platform chrome, mouse-only by design); the dialog is aria-labelled -->
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <header
       class="ar-head titlebar-drag"

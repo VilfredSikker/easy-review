@@ -1,10 +1,3 @@
-//! History (P71.2). The commits and the selected commit's
-//! files come from the service's History section and diff; `k` and `j` send
-//! `SelectCommit`, and `k` past the last commit sends `LoadMoreHistory`, one
-//! at a time per tab, the presses waiting their turn in order. The
-//! position in the commit's files is the TUI's own, kept apart from the diff
-//! view's.
-
 use std::collections::VecDeque;
 use std::sync::Arc;
 
@@ -19,22 +12,15 @@ use crate::screen::HistoryView;
 
 #[derive(Default)]
 pub struct HistoryPos {
-    /// The commit and source the position below belongs to; a load that
-    /// shows another puts it back at the top.
     shown: Option<(Option<String>, DiffMode)>,
     pub selected_file: usize,
     pub current_hunk: usize,
     pub current_line: Option<usize>,
     pub diff_scroll: u16,
     pub h_scroll: u16,
-    /// The `k` (true) and `j` presses not yet shown, oldest first; the front
-    /// one leaves when its commit lands.
     pub queued: VecDeque<bool>,
     pub in_flight: bool,
-    /// How many times in a row the front press was refused as moved.
     pub moved_tries: u8,
-    /// Where the diff view stood when History was entered, which leaving
-    /// History returns to.
     pub left: Option<Follow>,
 }
 
@@ -185,9 +171,6 @@ fn prev_line(pos: &mut HistoryPos, files: &[Arc<DiffFile>]) {
     pos.diff_scroll = scroll_to(files, pos.selected_file, Some(&*pos));
 }
 
-/// The scroll that shows `file`'s header, or with `cursor` its line: per
-/// file a header and a blank row, per hunk a header, its lines and a gap,
-/// as the History view lays them out.
 fn scroll_to(files: &[Arc<DiffFile>], file: usize, cursor: Option<&HistoryPos>) -> u16 {
     let mut offset: usize = 0;
     for (idx, each) in files.iter().enumerate() {

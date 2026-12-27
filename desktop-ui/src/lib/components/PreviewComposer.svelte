@@ -14,19 +14,12 @@
   }
   const { file, lines, quote, onclose }: Props = $props();
 
-  // A GitHub comment needs a diff line; a question or note can sit anywhere.
   const hunkIdx = $derived(hunkForLines(file, lines));
   const kinds = $derived<Kind[]>(hunkIdx === null ? ["question", "note"] : ["question", "note", "comment"]);
   let picked = $state<Kind>("question");
-  // A new highlight or a diff refresh can take the line off the diff; a
-  // picked "comment" then falls back to a question instead of being sent where
-  // it cannot land.
   const kind = $derived<Kind>(kinds.includes(picked) ? picked : "question");
   let text = $state("");
   let textarea: HTMLTextAreaElement | null = $state(null);
-  // A GitHub comment posts immediately: keep the draft and the client id
-  // until the command resolves, so a failure loses nothing and a retry is
-  // the same create.
   let clientId = $state<string | null>(null);
   let sending = $state(false);
   let error = $state<string | null>(null);
@@ -41,6 +34,7 @@
     note: "Write a note / instruction for an agent… (only you see this)",
     comment: "Add a review comment…",
   };
+  const BUSY_LABEL: Record<Kind, string> = { question: "Saving…", note: "Saving…", comment: "Posting…" };
   const ADD_COMMAND: Record<Kind, string> = { question: "add_question", note: "add_note", comment: "add_comment" };
 
   const rangeLabel = $derived(lines.start === lines.end ? `L${lines.start}` : `L${lines.start}–${lines.end}`);
@@ -49,39 +43,30 @@
     if (!text.trim() || sending) return;
     const body = quotedBody(quote, text);
     const lineNumEnd = lines.end !== lines.start ? lines.end : null;
-    if (hunkIdx !== null && kind === "comment") {
-      const id = clientId ?? newCommentClientId();
-      clientId = id;
-      sending = true;
-      error = null;
-      try {
-        await app.cmd(
-          ADD_COMMAND[kind],
-          {
-            file: file.path, hunkIdx, lineNum: lines.start, lineNumEnd, text: body, side: "RIGHT", id,
-          },
-          { throwOnError: true },
-        );
-        text = "";
-        clientId = null;
-        onclose();
-      } catch (e) {
-        error = e instanceof Error ? e.message : String(e);
-      } finally {
-        sending = false;
-      }
-      return;
-    }
+    let command = "add_document_thread";
+    let args: Record<string, unknown> = {
+      file: file.path, kind, lineNum: lines.start, lineNumEnd, text: body, previewKey: file.preview_key ?? "",
+    };
     if (hunkIdx !== null) {
-      void app.cmd(ADD_COMMAND[kind], {
-        file: file.path, hunkIdx, lineNum: lines.start, lineNumEnd, text: body, side: "RIGHT",
-      });
-    } else {
-      void app.cmd("add_document_thread", {
-        file: file.path, kind, lineNum: lines.start, lineNumEnd, text: body, previewKey: file.preview_key ?? "",
-      });
+      command = ADD_COMMAND[kind];
+      args = { file: file.path, hunkIdx, lineNum: lines.start, lineNumEnd, text: body, side: "RIGHT" };
+      if (kind === "comment") {
+        clientId ??= newCommentClientId();
+        args.id = clientId;
+      }
     }
-    onclose();
+    sending = true;
+    error = null;
+    try {
+      await app.cmd(command, args, { throwOnError: true });
+      text = "";
+      clientId = null;
+      onclose();
+    } catch (e) {
+      error = e instanceof Error ? e.message : String(e);
+    } finally {
+      sending = false;
+    }
   }
 
   function onkeydown(e: KeyboardEvent) {
@@ -116,7 +101,7 @@
   {#if error}<p class="error">{error}</p>{/if}
   <div class="footer">
     <span class="hint">⌘↵ save · Ctrl+T switch · Esc cancel</span>
-    <button type="button" class="submit" disabled={!text.trim() || sending} onclick={submit}>{sending ? "Posting…" : `Save ${LABEL[kind].toLowerCase()}`}</button>
+    <button type="button" class="submit" disabled={!text.trim() || sending} onclick={submit}>{sending ? BUSY_LABEL[kind] : `Save ${LABEL[kind].toLowerCase()}`}</button>
   </div>
 </div>
 

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import ModalShell from "$lib/components/ui/ModalShell.svelte";
   import { openDiffFilePicker } from "$lib/components/AiReviewFilesModal.svelte";
   import { arena, type ArenaStartConfig } from "$lib/stores/arena.svelte";
@@ -20,6 +21,7 @@
     triageRecommends,
   } from "$lib/arena/arenaView";
   import { arenaError, arenaLog, arenaWarn } from "$lib/arena/log";
+  import { asErError } from "$lib/protocol/client";
 
   interface Props {
     open: boolean;
@@ -34,15 +36,12 @@
   let providers = $state<AiProviderInfo[]>([]);
   let agents = $state<ReviewerInfo[]>([]);
   let loadingProviders = $state(false);
-  /** Model picks (`m:provider::model`) and lens picks (`a:kind`) in one set. */
   let picks = $state<Set<string>>(new Set());
-  /** `provider::model` every lens runs on. */
   let agentModelKey = $state<string | null>(null);
   let rounds = $state(3);
   let costApproved = $state(false);
   let scope = $state<ArenaLauncherScope>("branch");
   let selectedPaths = $state<string[]>([]);
-  /** `provider::model` for the arbiter's ruling after the last round. */
   let arbiterKey = $state<string | null>(null);
   let effortUseGlobal = $state(true);
   let effortOverride = $state("high");
@@ -52,11 +51,6 @@
   let estimateError = $state<string | null>(null);
   let estimateSeq = 0;
 
-  /**
-   * The engine clamps rounds to its own maximum (`effective_arena_rounds`), so
-   * the picker takes its limit from the estimate rather than a hardcoded
-   * number; 3 is only the pre-load fallback.
-   */
   const maxRounds = $derived(estimate?.max_rounds ?? 3);
   const roundOptions = $derived(Array.from({ length: maxRounds }, (_, i) => i + 1));
 
@@ -88,7 +82,7 @@
   const reviewers = $derived(picksToReviewers(picks, agentModel));
   const isArena = $derived(!isSingleMode && reviewers.length >= 2);
   const effectiveRounds = $derived(isArena ? Math.min(maxRounds, Math.max(1, rounds)) : 1);
-  /** ADR 0024: a multi-round run always ends with an arbiter, a one-round run never does. */
+  // ADR 0024
   const arbiterOn = $derived(effectiveRounds >= 2);
   const arbiterRef = $derived(arbiterKey ? refFromKey(arbiterKey) : null);
   const arbiterLabel = $derived(arbiterRef && providers.length ? modelLabel(providers, arbiterRef) : "—");
@@ -130,7 +124,6 @@
   const exceedsCostLimit = $derived(estimate != null && estimate.cost_usd > estimate.cost_limit_usd);
   const noDiff = $derived(estimate != null && estimate.diff_bytes === 0);
 
-  /** A run lands in the tab's own bucket, so it reviews the view the tab shows. */
   const tabScope = $derived(scopeFromMode(pageView.current?.mode));
   const scopeOptions = $derived(SCOPE_OPTIONS.filter((o) => o.id === tabScope || o.id === "selected"));
 
@@ -217,7 +210,6 @@
   }
 
   function selectScope(next: ArenaLauncherScope) {
-    // The picker sets the scope itself once files are confirmed.
     if (next === "selected" && (scope === "selected" || selectedPaths.length === 0)) {
       openFilePicker();
       return;
@@ -252,15 +244,14 @@
     } catch (e) {
       if (seq !== estimateSeq) return;
       estimate = null;
-      estimateError = e instanceof Error ? e.message : String(e);
+      estimateError = asErError(e).message;
       arenaError("launcher: arena_estimate failed", e);
     } finally {
       if (seq === estimateSeq) estimateLoading = false;
     }
   }
 
-  $effect(() => {
-    if (!open) return;
+  function resetForOpen() {
     scope = tabScope;
     selectedPaths = [];
     costApproved = false;
@@ -273,6 +264,11 @@
       const first = [...picks][0];
       picks = first ? new Set([first]) : new Set();
     }
+  }
+
+  $effect(() => {
+    if (!open) return;
+    untrack(resetForOpen);
   });
 
   $effect(() => {
@@ -311,7 +307,7 @@
       })
       .catch((e) => {
         arenaError("launcher: list_ai_providers failed", e);
-        app.showToast("error", String(e));
+        app.showToast("error", asErError(e).message);
       })
       .finally(() => {
         loadingProviders = false;
@@ -339,7 +335,7 @@
     };
     arenaLog("launcher: dispatching startRun", config);
     void arena.startRun(config).catch((e) => {
-      const msg = e instanceof Error ? e.message : String(e);
+      const msg = asErError(e).message;
       if (msg.includes("exceeds limit")) {
         costApproved = false;
         app.showToast(

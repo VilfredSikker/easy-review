@@ -15,8 +15,6 @@ fn spans_width(spans: &[Span]) -> usize {
     spans.iter().map(|s| s.content.chars().count()).sum()
 }
 
-/// `+N -M` for the whole diff, then `· code +a -b` when tests, Storybook,
-/// generated files or docs moved the number. Empty for an empty diff.
 fn line_stat_spans(stats: &er_service::front_end::git::ProdDiffStats) -> Vec<Span<'static>> {
     let (total, code) = (&stats.total, &stats.production);
     if total.additions == 0 && total.deletions == 0 {
@@ -63,16 +61,6 @@ pub const fn top_bar_height(screen: &Screen, _width: u16) -> u16 {
     }
 }
 
-/// Render the top status bar
-///
-/// Multi-tab layout (3 rows):
-///   Row 1: Tab 1 │ Tab 2 │ Tab 3
-///   Row 2: repo · branch (vs base)
-///   Row 3: 1 BRANCH  2 UNSTAGED  3 STAGED          x/y reviewed
-///
-/// Single-tab layout (2 rows):
-///   Row 1: repo · branch (vs base)
-///   Row 2: 1 BRANCH  2 UNSTAGED  3 STAGED          x/y reviewed
 pub fn render_top_bar(f: &mut Frame, area: Rect, screen: &Screen) {
     let tab = &screen.tab;
     let data = &screen.data;
@@ -135,7 +123,6 @@ pub fn render_top_bar(f: &mut Frame, area: Rect, screen: &Screen) {
         row_idx += 1;
     }
 
-    // For remote tabs, show full owner/repo slug; tab_name() is compact for the tab bar
     let repo_label = tab.remote_repo.unwrap_or(&tab.name).to_string();
     let mut info_spans: Vec<Span> = vec![
         Span::styled(
@@ -194,8 +181,6 @@ pub fn render_top_bar(f: &mut Frame, area: Rect, screen: &Screen) {
             }
         }
     }
-    // Last, so a narrow terminal truncates the counts before the merge warning
-    // or the selected commit.
     info_spans.extend(line_stat_spans(&tab.line_stats));
     let info_bar = Paragraph::new(Line::from(info_spans)).style(panel_bg);
     f.render_widget(info_bar, rows[row_idx]);
@@ -246,7 +231,6 @@ pub fn render_top_bar(f: &mut Frame, area: Rect, screen: &Screen) {
         right.push(Span::raw("  "));
     }
 
-    // Agent command status badges (persistent while running)
     for &name in &data.running_commands {
         let display_name = match name {
             "review" => "Review",
@@ -567,9 +551,6 @@ fn build_hints(screen: &Screen) -> Vec<Hint> {
         return build_tour_hints(screen);
     }
 
-    // Conflicts mode uses same hint structure as normal mode (staging not applicable)
-    // — fall through to normal hint building below
-
     let mut hints: Vec<Hint> = Vec::new();
 
     if screen.chrome.has_comment_draft {
@@ -633,7 +614,6 @@ fn build_hints(screen: &Screen) -> Vec<Hint> {
             hints.push(Hint::new("/", " search "));
         }
 
-        // Staging: the most common workflow keys stay visible
         if h.staging && (tab.mode == DiffMode::Unstaged || tab.mode == DiffMode::Staged) {
             hints.push(Hint::new("s", " stage "));
         }
@@ -856,7 +836,6 @@ pub fn render_bottom_bar(f: &mut Frame, area: Rect, screen: &Screen) {
         InputMode::Comment => {
             let is_question = tab.comment_type == er_service::front_end::ai::CommentType::Question;
             let is_note = tab.comment_type == er_service::front_end::ai::CommentType::Note;
-            // Questions and notes share the yellow accent; GitHub comments are cyan.
             let yellow_kind = is_question || is_note;
             let is_reply = tab.comment_reply_to.is_some();
             let is_finding_reply = tab.comment_finding_ref.is_some();
@@ -1172,8 +1151,6 @@ pub fn render_bottom_bar(f: &mut Frame, area: Rect, screen: &Screen) {
                 .constraints(constraints)
                 .split(area);
 
-            // rows has exactly row_count slots; the break below guards against
-            // pack_hint_lines producing more lines than were budgeted at layout time.
             for (i, line) in lines.into_iter().enumerate() {
                 if i >= rows.len() {
                     break;
@@ -1212,8 +1189,6 @@ pub fn render_watch_notification(f: &mut Frame, area: Rect, message: &str) {
     f.render_widget(notif, notif_area);
 }
 
-/// Persistent banner for a config file that failed to load. Unlike the watch
-/// toast, it stays on screen until a reload clears the error.
 pub fn render_config_error_banner(f: &mut Frame, area: Rect, message: &str) {
     let char_count = message.chars().count().min(u16::MAX as usize - 4);
     let width = (char_count as u16 + 4).min(area.width);
@@ -1273,8 +1248,6 @@ mod tests {
         assert_eq!(spans_width(&spans), 0);
     }
 
-    /// The counts render last on the branch row, so a narrow terminal cuts
-    /// them before the merge warning.
     #[test]
     fn top_bar_puts_line_counts_after_the_merge_warning() {
         use er_core::diff::DiffFile;

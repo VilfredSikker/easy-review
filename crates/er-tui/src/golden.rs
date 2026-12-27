@@ -1,9 +1,3 @@
-//! Golden frames: each fixture draws a whole screen to `TestBackend` and
-//! compares it with a file under `goldens/`. A file holds the rows as text and
-//! a digest of every cell's style, so a colour or highlight change fails as
-//! surely as a text change. The fixtures are in `service::golden_tests`;
-//! `ER_UPDATE_GOLDENS=1` rewrites the files.
-
 use er_service::front_end::config::PackageConfig;
 #[cfg(test)]
 use er_service::test_support::er_core;
@@ -14,9 +8,6 @@ fn golden_text(buf: &Buffer) -> String {
     rows_text(rows, |line| line.to_string())
 }
 
-/// The rows as text, each passed through `line` with its trailing blanks
-/// trimmed, then an FNV-1a digest of every cell's style in cell order. The
-/// parity goldens share it, so the two formats cannot drift.
 pub(crate) fn rows_text<'a>(
     rows: impl IntoIterator<Item = &'a [ratatui::buffer::Cell]>,
     line: impl Fn(&str) -> String,
@@ -38,8 +29,6 @@ pub(crate) fn rows_text<'a>(
     out
 }
 
-/// How a frame differs from the golden file `name`, or `None` when it
-/// matches. Under `ER_UPDATE_GOLDENS=1` it rewrites the file instead.
 pub(crate) fn differs(name: &str, buffer: &Buffer) -> Option<String> {
     let path = format!("{}/goldens/{name}.txt", env!("CARGO_MANIFEST_DIR"));
     let actual = golden_text(buffer);

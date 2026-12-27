@@ -108,7 +108,6 @@ describe("the annotations adapter", () => {
     expect(thinking(answered.overlay(appSnapshot()))).toEqual([0, 0]);
   });
 
-  // The view's own mode can say History while diff(tab) shows Branch.
   it("reads annotations(tab) while diff(tab) shows a view the workspace loads, whatever the view's mode", () => {
     const held = adapter([[JOBS, inFlight], [annotationsKey(TAB), annotations], [diffKey(TAB), diffIn("branch")]]);
     const raw = appSnapshot("history");
@@ -119,9 +118,6 @@ describe("the annotations adapter", () => {
     expect(held.fetchedTab()).toBe(TAB);
   });
 
-  // The workspace loads every view, History included, so a visit to History
-  // and back reads annotations(tab) throughout, whatever the view's own mode
-  // says.
   it("reads the AI cards, tour and threads from annotations(tab) in History, then Branch", () => {
     const values = new Map<string, Versioned<Resource>>();
     const put = (key: ResourceKey, value: Resource) => values.set(resourceKeyId(key), { key, version: 1, value });

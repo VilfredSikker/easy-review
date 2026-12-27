@@ -12,7 +12,6 @@
 
   const { summaries, activeRunId = null, onOpen, onDelete }: Props = $props();
 
-  // Two-step inline confirm (native confirm() is a no-op in the Tauri webview).
   let pendingDeleteId = $state<string | null>(null);
   let pendingDeleteTimer: ReturnType<typeof setTimeout> | null = null;
 

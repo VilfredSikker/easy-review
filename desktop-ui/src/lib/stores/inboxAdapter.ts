@@ -38,12 +38,6 @@ interface InboxAdapterDeps {
   profile?: (command: string, ms: number) => void;
 }
 
-/**
- * The inbox, read from the `inbox` resource, and the inbox commands, sent
- * through `er_send`. Nothing paints: the server applies each write and
- * counts the unread items, and the `inbox` push shows both (A8). The opens
- * go through the tabs adapter's route.
- */
 export class InboxAdapter {
   private mapped: { from: Inbox; items: InboxItemView[] } | null = null;
 
@@ -51,7 +45,6 @@ export class InboxAdapter {
     deps.store.show(INBOX_KEY);
   }
 
-  /** Newest first, hidden kinds left out; empty until `inbox` arrives. */
   get items(): InboxItemView[] {
     const held = this.held();
     if (!held) return [];
@@ -71,7 +64,6 @@ export class InboxAdapter {
     return this.write("mark_inbox_items_read", { kind: "mark_inbox_items_read", ids });
   }
 
-  /** Removes the named items that are read; unread ones stay. */
   clearItems(ids: string[]): Promise<void> {
     return this.write("clear_inbox_items", { kind: "clear_inbox_items", ids });
   }

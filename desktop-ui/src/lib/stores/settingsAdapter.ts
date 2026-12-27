@@ -20,7 +20,6 @@ interface SettingsAdapterDeps {
   store: Pick<ResourceStore, "get" | "show" | "send" | "whenAt">;
 }
 
-/** A failed call's text: the old commands reject with a string, the new ones with an `ErError`. */
 export function errorText(e: unknown): string {
   if (typeof e === "object" && e !== null && typeof (e as ErError).message === "string") {
     return (e as ErError).message;
@@ -28,12 +27,6 @@ export function errorText(e: unknown): string {
   return String(e);
 }
 
-/**
- * The Settings page's data and its writes: it reads the `settings` resource
- * and writes through `er_send`, and soft warnings and model-listing errors
- * arrive as notices. A write resolves
- * once its result can be read; a failed one rejects with its text.
- */
 export class SettingsAdapter {
   private shown = false;
 
@@ -44,7 +37,6 @@ export class SettingsAdapter {
     return held?.kind === "settings" ? held : null;
   }
 
-  /** Settings opened: the backend adopts a config file repaired since a failed load. */
   async open(): Promise<void> {
     await this.send({ kind: "reload_settings" });
   }
@@ -89,11 +81,6 @@ export class SettingsAdapter {
     await this.send({ kind: "run_uninstall", options });
   }
 
-  /**
-   * Sends `command` and waits until `settings` is held at the version it
-   * moved to. The key is shown from the first write on, so what the write
-   * changed can be read once this resolves.
-   */
   private async send(command: Command): Promise<void> {
     if (!this.shown) {
       this.shown = true;

@@ -1,8 +1,3 @@
-//! The PR panel and the stack (P73), against a scripted GitHub: the panel
-//! reads the PR section, the Open hub's Stack rows read the section's stack
-//! and refresh through `RefreshStack`, and a PR opens as a listed tab that
-//! loads.
-
 use er_service::test_support::{er_github, er_store};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -108,7 +103,6 @@ fn assert_stack_parity(shell: &mut Shell, hl: &mut Highlighter, step: &str) {
     let shown = flag_rows.join("\n");
     let start = at(&flag_rows, "── Stack ──", 0).unwrap_or_else(|| panic!("{step}: {shown}"));
     let end = at(&flag_rows, "Refresh stack", start).unwrap_or_else(|| panic!("{step}: {shown}"));
-    // The section alone, cut out of each frame, is what the golden holds.
     let section = |buffer: &Buffer| {
         let rows = u16::try_from(end + 1 - start).unwrap_or_else(|e| panic!("{e}"));
         let mut cut = Buffer::empty(ratatui::layout::Rect::new(0, 0, 120, rows));
@@ -208,9 +202,6 @@ fn a_pr_opens_as_a_listed_tab_that_loads_and_only_once() {
     });
 }
 
-/// The stack and the PR overview are read on the service only: no TUI
-/// module looks a stack up, reads an overview, or opens a PR itself.
-/// A lookup on a TUI thread also fails the thread ban in `tests`.
 #[test]
 fn the_stack_and_the_overview_are_read_only_on_the_service() {
     let banned = [
