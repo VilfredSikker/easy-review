@@ -177,8 +177,6 @@ fn a_replace_takes_the_old_tabs_place_under_a_new_key() -> anyhow::Result<()> {
     })
 }
 
-/// Puts a directory's permissions back when dropped, so a failing assertion
-/// never leaves a read-only directory behind.
 #[cfg(unix)]
 struct RestorePermissions(std::path::PathBuf, std::fs::Permissions);
 
@@ -189,9 +187,6 @@ impl Drop for RestorePermissions {
     }
 }
 
-/// A change whose save fails still takes effect at once, and the failure is
-/// reported: holding it back until a later save let a retry close nothing or
-/// open a duplicate tab.
 #[cfg(unix)]
 #[test]
 fn a_tab_command_whose_save_fails_takes_effect_and_reports_it() -> anyhow::Result<()> {
@@ -245,8 +240,6 @@ fn a_tab_command_whose_save_fails_takes_effect_and_reports_it() -> anyhow::Resul
     })
 }
 
-/// `tabs.json` and `pr-open-cache.json` have one writer each in the app's
-/// code: er-store's record modules, called only from this registry.
 #[test]
 fn the_tabs_record_has_one_writer() -> anyhow::Result<()> {
     let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
@@ -265,7 +258,6 @@ fn the_tabs_record_has_one_writer() -> anyhow::Result<()> {
     );
     let allowed = |path: &Path, of: &[&str]| of.iter().any(|end| path.ends_with(end));
     for (path, text) in &sources {
-        // Test code seeds records; only the app's own code is held to one writer.
         if path.components().any(|part| part.as_os_str() == "tests") || path.ends_with("tests.rs") {
             continue;
         }
@@ -273,7 +265,6 @@ fn the_tabs_record_has_one_writer() -> anyhow::Result<()> {
             .split("#[cfg(test)]\nmod tests")
             .next()
             .unwrap_or_default();
-        // Naming the record's key or path is what a direct store write needs.
         if text.contains("::<TabsFile>") {
             assert!(
                 allowed(path, &["er-store/src/kinds/tabs_record.rs"]),
@@ -324,9 +315,6 @@ fn collect_rust(dir: &Path, out: &mut Vec<(std::path::PathBuf, String)>) -> anyh
     Ok(())
 }
 
-/// The service holds no front-end tab state: its tab list is the record. Doc
-/// comments may still cite the engine's tab methods, so comment lines are
-/// skipped.
 #[test]
 fn the_service_has_no_tabstate() -> anyhow::Result<()> {
     let mut sources = Vec::new();
@@ -389,8 +377,6 @@ fn the_remote_cache_warms_through_the_github_port() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The remote cache is in-memory by design: warming it writes nothing under
-/// the storage root, and a new registry starts without it.
 #[test]
 fn the_remote_cache_stays_in_memory() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;

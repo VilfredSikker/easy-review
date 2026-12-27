@@ -24,9 +24,6 @@ fn the_counts_take_only_the_marks_on_the_diffs_files() {
     assert_eq!((reviewed.reviewed_count, reviewed.total_count), (1, 2));
 }
 
-/// A reload that changes the file list moves the count without a reviewed
-/// write, so the diff's revision is part of the version, as are the marks'
-/// and the recorded mode's.
 #[test]
 fn each_section_the_marks_read_raises_their_version() {
     let base = reviewed_version(&marked());

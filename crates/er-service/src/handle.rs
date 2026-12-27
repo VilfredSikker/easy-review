@@ -1,8 +1,3 @@
-//! The caller's side of the actor: send, subscribe, read the view.
-//!
-//! A handle is cheap to clone and thread-safe. It carries the command sender,
-//! the subscriber list and the published view; it never owns the state itself.
-
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
@@ -18,9 +13,6 @@ use crate::workspace::{WorkspaceState, WorkspaceView};
 
 pub(crate) type ReplySender = Sender<Result<Reply, WorkspaceError>>;
 
-/// What an effect hands back: the caller's reply, and what it changed in the
-/// tabs' content for the actor to apply first. The patch never reaches the
-/// caller, so the public replies keep their shapes.
 pub(crate) struct Effected {
     pub reply: Reply,
     pub patch: Option<ContentPatch>,
@@ -46,8 +38,6 @@ pub(crate) enum ActorMsg {
         command: Command,
         reply: ReplySender,
     },
-    /// A tab's first load failed. The actor records it for the key before
-    /// the failed effect's answer, which publishes it.
     LoadFailed {
         key: TabKey,
         message: String,
@@ -56,8 +46,6 @@ pub(crate) enum ActorMsg {
         result: Result<Effected, WorkspaceError>,
         reply: ReplySender,
     },
-    /// An off-actor effect read GitHub; the actor applies what it read (and
-    /// writes it, for a sync) before answering.
     Fetched {
         result: Result<crate::github_sync::Fetched, WorkspaceError>,
         reply: ReplySender,
@@ -74,8 +62,6 @@ pub(crate) enum ActorMsg {
     FlowsChanged(crate::flows::FlowsUpdate),
     Reloaded(Box<crate::sidecar_reload::Reloaded>),
     FlowTick,
-    /// A task on the app's task host moved. A flow whose release waited on
-    /// it can now let its lease go.
     TasksChanged,
     Worktree(Box<crate::worktree::Step>),
     Notice(String),
@@ -103,8 +89,6 @@ impl WorkspaceHandle {
         self.send_and_wait_with(command, REPLY_TIMEOUT)
     }
 
-    /// Sends a command and waits up to `timeout`. A timeout leaves the command
-    /// running; the reply, if it ever arrives, has nowhere to go.
     pub fn send_and_wait_with(
         &self,
         command: Command,
@@ -118,8 +102,6 @@ impl WorkspaceHandle {
         }
     }
 
-    /// Subscribes to events from now on. The returned receiver is removed from
-    /// the list after its first failed read, i.e. once the caller drops it.
     pub fn subscribe(&self) -> Receiver<Event> {
         let (tx, rx) = mpsc::channel();
         if let Ok(mut subscribers) = self.subscribers.lock() {
@@ -128,12 +110,9 @@ impl WorkspaceHandle {
         rx
     }
 
-    /// The last published view. Never blocks on the actor.
     pub fn view(&self) -> Arc<WorkspaceView> {
         match self.view.read() {
             Ok(view) => Arc::clone(&view),
-            // A poisoned lock still holds the last complete Arc; a reader
-            // that gives up here would blank the UI over a writer panic.
             Err(poisoned) => Arc::clone(&poisoned.into_inner()),
         }
     }

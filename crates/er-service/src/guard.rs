@@ -1,11 +1,3 @@
-//! The actor-thread guard.
-//!
-//! The actor must never block on a port: one `gh` call on its thread would
-//! serialize every other command behind it. The guard makes a violation loud
-//! at the call site instead of showing up as a slow, ordered queue: the thread
-//! that runs the actor loop is marked, and [`WorkspaceDeps::ports`] panics on
-//! a marked thread. Effect threads are fresh threads and are not marked.
-
 use std::cell::Cell;
 
 thread_local! {
@@ -31,8 +23,6 @@ impl Drop for ActorThread {
     }
 }
 
-/// Test support: how many times the guard has refused a call. The probe test
-/// reads this instead of installing a panic hook, which would be global.
 #[cfg(test)]
 pub(crate) static TRIPS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 

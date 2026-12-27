@@ -121,12 +121,8 @@ pub struct ObservedPrState {
     pub is_my_pr: bool,
     pub check_state: Option<String>,
     pub failing_checks: Vec<String>,
-    /// Last seen head commit SHA (for push detection).
     #[serde(default)]
     pub head_oid: String,
-    /// Latest review state per reviewer login.
-    /// `None` means this field was missing on disk (pre-upgrade). Do not treat
-    /// that as "no reviews".
     #[serde(default)]
     pub latest_reviewer_states: Option<Vec<(String, String)>>,
 }
@@ -265,7 +261,6 @@ impl InboxState {
     }
 }
 
-/// PR fields the inbox edge detector needs. Decoupled from the snapshot `PrInfo`.
 #[derive(Debug, Clone)]
 pub struct PrInboxView {
     pub number: u64,
@@ -435,8 +430,6 @@ fn reviewer_state_items(
     items
 }
 
-/// Disk-backed `PrInfo` skips `latest_reviewer_states`, so an empty current
-/// list is not "no reviews". Keep the last known map until a non-empty fetch.
 pub fn merge_reviewer_states(
     prev: Option<&ObservedPrState>,
     current: Vec<(String, String)>,

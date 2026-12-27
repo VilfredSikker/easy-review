@@ -1,7 +1,3 @@
-//! The three views whose diff is no git diff of the tab's scope: History
-//! (one commit's diff), Conflicts (the merge changeset) and Hidden (no diff).
-//! Each loads by the engine's steps for it, off the actor.
-
 use std::sync::Arc;
 
 use er_core::diff::parse_diff_headers;
@@ -51,16 +47,9 @@ pub(crate) struct OwnDiff {
     pub parsed: ParsedDiff,
     pub history: Option<Arc<HistorySection>>,
     pub fetched_head: Option<String>,
-    /// Conflicts' merge flag and unresolved count.
     pub conflicts: Option<(bool, usize)>,
 }
 
-/// Loads the view `tab.mode` shows, which [`own_diff`](er_core::tab_identity::own_diff) names. History lists
-/// its commits, keeping the list it held unless it was entered from the
-/// other source, and diffs the selected commit; a remote PR's commits are
-/// display-only, and a commit git cannot diff lists no files. Conflicts parse
-/// the merge changeset; Hidden lists nothing, since the desktop shows no
-/// watched files.
 pub(crate) fn load(
     git: &dyn Git,
     tab: &ResolvedTab,
@@ -137,8 +126,6 @@ fn section(
     }
 }
 
-/// History's next page after the commits `held` lists: a
-/// PR branch view lists its PR's commits whole, so it adds none.
 pub(crate) fn more(
     deps: &WorkspaceDeps,
     tab: &ResolvedTab,

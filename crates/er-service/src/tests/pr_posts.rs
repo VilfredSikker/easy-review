@@ -74,8 +74,6 @@ fn the_pr_level_posts_round_trip() -> anyhow::Result<()> {
             "submit_review_remote",
             "invalidate_comments",
         );
-        // Each write drops the pull's cached comment list in its own effect,
-        // so no front end has to.
         let order = calls_named(&github, &[general, check, line, submit, drop]);
         assert_eq!(order, [general, drop, check, line, drop, submit, drop]);
         let announced = events
@@ -84,7 +82,6 @@ fn the_pr_level_posts_round_trip() -> anyhow::Result<()> {
             .count();
         assert_eq!(announced, 3);
 
-        // The line comment is recorded where it anchors; the PR-wide one is not.
         let store = er_store::layout::store();
         let scope = er_store::Scope::dir(&bucket)?;
         let er_store::Loaded::Found(stored) =
@@ -104,8 +101,6 @@ fn the_pr_level_posts_round_trip() -> anyhow::Result<()> {
     })
 }
 
-/// GitHub would attach a standalone line comment to the viewer's draft, so
-/// the post is refused before anything is sent.
 #[test]
 fn a_line_comment_is_refused_while_a_review_is_pending() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
@@ -284,9 +279,6 @@ fn stored_ids(bucket: &str) -> anyhow::Result<Vec<String>> {
     Ok(stored.value.comments.into_iter().map(|c| c.id).collect())
 }
 
-/// A posted delete reaches GitHub for the replies, then the root, before
-/// the rows go. A refusal keeps every row, drops the cache once anything
-/// went, and says how far it got and what to do next.
 #[test]
 fn a_posted_delete_removes_its_rows_only_once_github_has() -> anyhow::Result<()> {
     let no = || {
@@ -379,7 +371,6 @@ fn edits(github: &FakeGitHub) -> usize {
         .count()
 }
 
-/// Gives `gh-12` another author, as a pull would record someone else's reply.
 fn authored(bucket: &str, author: &str) {
     let dir = std::path::Path::new(bucket);
     let mut stored =
@@ -391,10 +382,6 @@ fn authored(bucket: &str, author: &str) {
     );
 }
 
-/// An edit of a posted comment reaches GitHub before its row changes, and
-/// drops the pull's cached list, which still holds the old body; a refused
-/// edit keeps the row and says so in `update_comment_text`'s words. Another
-/// author's row and an AI row are refused before GitHub is asked.
 #[test]
 fn a_posted_edit_writes_its_row_only_once_github_has() -> anyhow::Result<()> {
     let refused = GhError::Forbidden {
@@ -447,10 +434,6 @@ fn a_posted_edit_writes_its_row_only_once_github_has() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Every id but a question's or a note's is edited through
-/// `UpdateGithubComment`, whose effect reads the stored row: a comment never
-/// posted stays local, and a posted one no loaded content knows of still
-/// goes to GitHub first.
 #[test]
 fn an_edit_is_routed_by_its_id_and_the_stored_row() -> anyhow::Result<()> {
     let (dir, bucket) = posted_thread()?;
@@ -460,7 +443,6 @@ fn an_edit_is_routed_by_its_id_and_the_stored_row() -> anyhow::Result<()> {
         assert!(matches!(local, Command::UpdateThreadMessage { .. }), "{id}");
     }
     er_store::root::with_process_test_storage_root(dir.path(), || {
-        // A comment never posted, in the same PR's bucket: edited locally.
         let path = std::path::Path::new(&bucket);
         let mut stored = er_store::sidecar_fixtures::read_sidecar::<
             er_core::annotations::ErGithubComments,

@@ -10,20 +10,12 @@ use crate::app_records::sidebar::GithubStatusRecord;
 
 type GithubStatusCache = HashMap<(String, String, u64), GithubStatusRecord>;
 
-/// Ticket for a status fetch, taken when the fetch starts. Tickets only grow;
-/// they number fetches within this process, so they are never persisted.
 static NEXT_FETCH_TICKET: AtomicU64 = AtomicU64::new(1);
 
-/// Take a ticket before fetching, so [`store_fetched`] can tell which of two
-/// overlapping fetches started later.
 pub fn begin_fetch() -> u64 {
     NEXT_FETCH_TICKET.fetch_add(1, Ordering::Relaxed)
 }
 
-/// Store a fetched status unless the entry already holds one from a fetch
-/// that started later. Without this, a background fetch that began before a
-/// PR action and finished after it would put the pre-action state back on
-/// the card. Returns whether the entry was stored.
 pub fn store_fetched(
     cache: &Mutex<GithubStatusCache>,
     key: (String, String, u64),
@@ -41,10 +33,6 @@ pub fn store_fetched(
     true
 }
 
-/// Version 2: entries carry PR metadata (opened time, review requests, commit
-/// count, check timings). A version-1 entry would load with those empty and
-/// show "0 commits" and no durations until the first refetch, so it is
-/// dropped instead.
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 struct PersistedGhStatusFile {
     entries: Vec<PersistedGhStatusEntry>,
@@ -61,18 +49,12 @@ pub(crate) fn register(registry: &mut er_store::Registry) -> Result<(), er_store
     registry.register::<PersistedGhStatusFile>()
 }
 
-/// A `HashMap` with a tuple key can't serialize to a JSON object (keys must be
-/// strings), so each entry is persisted as a flat `{ key, entry }` record where
-/// `key` serializes as a JSON array. The map is rebuilt from these records on load.
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 struct PersistedGhStatusEntry {
     key: (String, String, u64),
     entry: GithubStatusRecord,
 }
 
-/// Build the persisted records from the live cache. Pure (no I/O, no locks) so
-/// the serialisation logic is testable. Status snapshots are small, so no size
-/// guard is applied — every entry is persisted.
 fn build_persisted_entries(cache: &GithubStatusCache) -> Vec<PersistedGhStatusEntry> {
     cache
         .iter()
@@ -83,9 +65,6 @@ fn build_persisted_entries(cache: &GithubStatusCache) -> Vec<PersistedGhStatusEn
         .collect()
 }
 
-/// Load the persisted GitHub-status cache. A missing record, a version
-/// mismatch, or a corrupt record all yield `Ok(None)` so a bad record never
-/// crashes startup.
 pub fn load_persisted_gh_status_cache() -> Result<Option<GithubStatusCache>> {
     let key = er_store::layout::app_key::<PersistedGhStatusFile>()?;
     let parsed = match er_store::layout::store().read(&key)? {
@@ -101,7 +80,6 @@ pub fn load_persisted_gh_status_cache() -> Result<Option<GithubStatusCache>> {
     ))
 }
 
-/// Persist the GitHub-status cache. Best-effort: failures are logged.
 pub fn save_persisted_gh_status_cache(cache: &Arc<Mutex<GithubStatusCache>>) {
     let Ok(key) = er_store::layout::app_key::<PersistedGhStatusFile>() else {
         return;
@@ -115,19 +93,6 @@ pub fn save_persisted_gh_status_cache(cache: &Arc<Mutex<GithubStatusCache>>) {
     }
 }
 
-/// Drop every entry whose key is not in `keep`. The (owner, repo) comparison is
-///
-/// case-insensitive: cache keys preserve the casing of the URL a PR was opened
-/// with (`tab.remote_repo` is built from the raw `PrRef`), whereas `keep` is
-/// derived from `project.remote`, which is always lowercased at registration
-/// (`normalize_remote_slug`). GitHub treats owner/repo case-insensitively, so
-/// the lowercased pair is the canonical PR identity — without this folding, a PR
-/// opened via a mixed-case URL would be evicted on every restart. `keep` MUST
-/// therefore contain lowercased (owner, repo) tuples (the PR number is exact).
-///
-/// Intended for startup pruning: callers build `keep` from each project's saved
-/// PRs plus its top-10 recently opened PRs, so entries for deleted or long-idle
-/// PRs age out automatically.
 pub fn prune_gh_status_cache(map: &mut GithubStatusCache, keep: &HashSet<(String, String, u64)>) {
     map.retain(|(owner, repo, number), _| {
         keep.contains(&(
@@ -138,16 +103,6 @@ pub fn prune_gh_status_cache(map: &mut GithubStatusCache, keep: &HashSet<(String
     });
 }
 
-/// True only when `last_updated` parses as a u64 epoch-seconds string AND is
-///
-/// less than `ttl_secs` old relative to `now_secs`. Fails open — `None`,
-/// non-numeric, or any other unparseable value returns `false` (= "stale, go
-/// fetch"), never panics, never silently treats unknown freshness as fresh.
-///
-/// `now_secs.saturating_sub(parsed)` means a `last_updated` that is in the
-/// future (clock skew) reads as age 0, i.e. "fresh" — both sides come from
-/// `SystemTime::now()` on the same machine, so this is intentionally
-/// permissive rather than a correctness gap worth guarding against here.
 pub fn status_is_fresh(last_updated: Option<&str>, now_secs: u64, ttl_secs: u64) -> bool {
     let Some(raw) = last_updated else {
         return false;
@@ -155,8 +110,6 @@ pub fn status_is_fresh(last_updated: Option<&str>, now_secs: u64, ttl_secs: u64)
     let Ok(parsed) = raw.parse::<u64>() else {
         return false;
     };
-    // `er_core::clock` reads a pre-epoch clock as 0. Age 0 would call every
-    // stored `last_updated` fresh and skip the fetch, so no clock means stale.
     if now_secs == 0 {
         return false;
     }
@@ -412,17 +365,12 @@ mod tests {
 
     #[test]
     fn prune_matches_case_insensitively() {
-        // Cache keys preserve the casing of the URL a PR was opened with
-        // (`tab.remote_repo` is built from the raw `PrRef`), so a mixed-case slug
-        // lands a mixed-case key in the cache.
         let mut map: GithubStatusCache = HashMap::new();
         let mixed = ("MyOrg".to_string(), "MyRepo".to_string(), 5);
         let other = ("OtherOrg".to_string(), "OtherRepo".to_string(), 9);
         map.insert(mixed.clone(), make_snapshot("MyOrg", "MyRepo", 5));
         map.insert(other.clone(), make_snapshot("OtherOrg", "OtherRepo", 9));
 
-        // The keep-set comes from `project.remote`, always lowercased at
-        // registration (`normalize_remote_slug`). Only PR #5 is kept.
         let mut keep = HashSet::new();
         keep.insert(("myorg".to_string(), "myrepo".to_string(), 5));
 
@@ -460,8 +408,6 @@ mod tests {
 
     #[test]
     fn status_is_fresh_non_numeric_is_stale() {
-        // The ISO-string shape from the (unrepresentative) test fixture above —
-        // confirms a format mismatch fails open rather than panicking.
         assert!(!status_is_fresh(Some("2024-01-02T11:00:00Z"), 1000, 90));
     }
 
@@ -483,9 +429,6 @@ mod tests {
 
     #[test]
     fn status_is_fresh_max_now_sentinel_is_stale() {
-        // a clock fault can hand the gate u64::MAX. A real
-        // stored `last_updated` must then read as maximally-old (fail open →
-        // fetch), never as fresh — the opposite of the old `unwrap_or(0)`.
         assert!(!status_is_fresh(Some("1750000000"), u64::MAX, 90));
     }
 }

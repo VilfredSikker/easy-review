@@ -234,7 +234,6 @@ fn a_pr_section_comes_from_the_open_cache_when_a_prefetch_warmed_it() -> anyhow:
             calls_to(&github, "overview_remote("),
             calls_to(&github, "commits_remote("),
         );
-        // The registry lists the tab, as an open does before its load.
         registry.send(AppCommand::NewTab { tab: remote_tab() })?;
         let key = registry
             .tabs_view()
@@ -260,8 +259,6 @@ diff --git a/src/c.rs b/src/c.rs
 +c2
 ";
 
-/// A merge changeset: `z.rs` is staged and still conflicted in the working
-/// tree, so it appears twice.
 const CONFLICTS: &str = "\
 diff --git a/z.rs b/z.rs
 --- a/z.rs
@@ -564,9 +561,6 @@ fn a_reload_takes_an_outside_write_and_publishes_nothing_when_idle() -> anyhow::
     })
 }
 
-/// A reload sent while one runs for the same tab is answered at once, and a
-/// reload after the last one finished reads again. The gate is driven by
-/// hand, so no actor decides when the read lands.
 #[test]
 fn a_reload_sent_while_one_runs_is_answered_at_once() -> anyhow::Result<()> {
     let mut state = WorkspaceState::new();

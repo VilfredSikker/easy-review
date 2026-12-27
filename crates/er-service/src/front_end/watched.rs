@@ -1,7 +1,3 @@
-//! The watched-file reads a front end runs off its loop: the list, the
-//! snapshot diff and the content. Each only reads; a snapshot save or a
-//! delete is a workspace command.
-
 pub use er_git::WatchedFile;
 
 use er_git::Git;
@@ -10,7 +6,6 @@ pub enum SnapshotDiff {
     Unchanged,
     Changed(Option<er_core::diff::DiffFile>),
     Created,
-    /// The diff could not be read; the view shows the file's content.
     Unreadable,
 }
 
@@ -34,7 +29,6 @@ pub fn snapshot_diff(root: &str, path: &str, snapshots: &str) -> SnapshotDiff {
     }
 }
 
-/// `path`'s text under `root`, or `None` for a binary file.
 pub fn content(root: &str, path: &str) -> anyhow::Result<Option<String>> {
     er_git::read_watched_file_content(root, path)
 }
