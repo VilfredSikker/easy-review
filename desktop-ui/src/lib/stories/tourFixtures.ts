@@ -32,7 +32,7 @@ export const tourPillarsFixture: Pillar[] = [
     id: "p-2",
     title: "Template resolution",
     descriptionMarkdown:
-      "Templates now resolve before the page renders; see [the resolver](packages/discovery-platform/src/lib/experiment-template-resolution.ts) and the page test.",
+      "Templates now resolve before the page renders; see [the resolver](packages/ledger/src/lib/experiment-template-resolution.ts) and the page test.",
     summaryMarkdown: "Template lookup moves ahead of render.",
     importance: 60,
     foundation: false,

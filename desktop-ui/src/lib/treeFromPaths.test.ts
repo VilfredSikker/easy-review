@@ -31,8 +31,8 @@ function file(path: string, overrides: Partial<FileView> = {}): FileView {
 describe("formatFolderLabel", () => {
   it("joins segments with ›", () => {
     expect(formatFolderLabel(["a", "b"])).toBe("a › b");
-    expect(formatFolderLabel(["packages", "discovery-platform", "src"])).toBe(
-      "packages › discovery-platform › src",
+    expect(formatFolderLabel(["packages", "ledger", "src"])).toBe(
+      "packages › ledger › src",
     );
   });
 

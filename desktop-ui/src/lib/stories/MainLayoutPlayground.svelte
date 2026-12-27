@@ -50,10 +50,10 @@
       kind: "review_requested",
       category: "review_requested",
       severity: "info",
-      title: "Review requested: DEV-5008 Show experiment params",
+      title: "Review requested: LED-123 Show experiment params",
       body: "maria-c requested your review on PR #1090.",
       source: "github",
-      target: { pr_number: 1090, project_id: "discovery-platform" },
+      target: { pr_number: 1090, project_id: "ledger" },
       created_at_ms: Date.now() - 5 * 60 * 1000,
       read_at_ms: null,
       dedupe_key: "review_requested:1090",
@@ -66,7 +66,7 @@
       title: "Comment on PR #1090",
       body: "AI: SchemaMediaProperties is a strict subset — just id, name, kind.",
       source: "github",
-      target: { pr_number: 1090, project_id: "discovery-platform" },
+      target: { pr_number: 1090, project_id: "ledger" },
       created_at_ms: Date.now() - 12 * 60 * 1000,
       read_at_ms: null,
       dedupe_key: "new_comment:1090:ai-1",
@@ -79,7 +79,7 @@
       title: "CI failed on show-experiment-params",
       body: "2 checks failed. Click to view the failing run.",
       source: "github",
-      target: { branch: "show-experiment-params", project_id: "discovery-platform" },
+      target: { branch: "show-experiment-params", project_id: "ledger" },
       created_at_ms: Date.now() - 25 * 60 * 1000,
       read_at_ms: Date.now() - 10 * 60 * 1000,
       dedupe_key: "ci_failed:show-experiment-params:run-9912",
@@ -221,7 +221,7 @@
             </button>
           </div>
           <div class="flex-1 p-3 font-mono text-[12px] text-syntax-string overflow-hidden">
-            <div class="text-action">~/Projects/discovery-platform (show-experiment-params)</div>
+            <div class="text-action">~/Projects/ledger (show-experiment-params)</div>
             <div class="mt-1 flex items-center gap-1">
               <span class="text-accent">$</span>
               <span class="text-fg">git status</span>

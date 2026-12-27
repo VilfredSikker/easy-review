@@ -40,7 +40,7 @@ export function formatFolderLabel(parts: string[]): string {
 /**
  * Build a folder tree from a flat list of files. VS Code-style collapsing:
  * single-child folder chains get joined into one row
- * (e.g. `packages/discovery-platform` instead of two nested rows).
+ * (e.g. `packages/ledger` instead of two nested rows).
  *
  * Returns a pre-order flat array of `TreeNode`s in render order, with `depth`
  * set so the caller can apply `pl-{depth*4}` (or similar) indentation.
