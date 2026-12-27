@@ -213,9 +213,6 @@ fn trait_methods(code: &str, header: &str) -> Vec<String> {
         .collect()
 }
 
-/// Every method of the `GitHub` and `Git` ports. Each one is a direct port
-/// call: er-mcp passes its `Ports` to a `headless` function and calls none
-/// of them itself.
 fn port_methods() -> Vec<String> {
     let github = code_of(&read(&crates().join("er-github/src/lib.rs")));
     let git = code_of(&read(&crates().join("er-git/src/cli.rs")));
@@ -261,9 +258,6 @@ const FILE_WRITES: [&str; 13] = [
     "::soft_link(",
 ];
 
-/// Whether `flat` calls `name` as a method (`.name(`), or also as a path
-/// (`::name(`) when `paths` is set. A one-word name counts only with an
-/// argument, so `RwLock::write()` is not a store write.
 fn calls(flat: &str, name: &str, paths: bool) -> bool {
     let seps: &[&str] = if paths { &[".", "::"] } else { &["."] };
     seps.iter().any(|sep| {
@@ -275,7 +269,6 @@ fn calls(flat: &str, name: &str, paths: bool) -> bool {
     })
 }
 
-/// Whether a `use` names `fs`, so no alias or grouped import hides a file write.
 fn uses_fs(code: &str) -> bool {
     code.split(';').any(|piece| {
         let words: Vec<&str> = piece
@@ -289,9 +282,6 @@ fn uses_fs(code: &str) -> bool {
     })
 }
 
-/// Whether a `use` renames a name a needle names (`use …::write_text as keep;`),
-/// which would call the write under a name the needles do not hold. As in
-/// er-tui's `tests/writes.rs`.
 fn renames_a_write(code: &str, needles: &[&str]) -> Option<String> {
     let segments: Vec<&str> = needles
         .iter()
@@ -314,8 +304,6 @@ fn renames_a_write(code: &str, needles: &[&str]) -> Option<String> {
     })
 }
 
-/// `code` with each string literal, raw or not, emptied to `""`, so a URL
-/// such as `….github.io` does not read as a field.
 fn without_strings(code: &str) -> String {
     let mut out = String::new();
     let mut rest = code;
@@ -350,10 +338,6 @@ fn without_strings(code: &str) -> String {
     out
 }
 
-/// Whether `code` reaches a port field: `.git` or `.github` as a whole
-/// word, or a `Ports { … }` pattern. A port method can only be called on a
-/// handle taken from one, under any receiver name, so this catches what a
-/// method-name scan cannot (a `Vec`'s `push` reads like the git port's).
 fn reaches_a_port(code: &str) -> Option<&'static str> {
     let code = without_strings(code);
     let flat: String = code.split_whitespace().collect();
@@ -372,11 +356,7 @@ fn reaches_a_port(code: &str) -> Option<&'static str> {
         .or_else(|| flat.contains("Ports{").then_some("Ports {"))
 }
 
-/// er-mcp's writes go through er-service's `headless` functions, whose
-/// effects ADR 0075 lists: its own code takes no port handle and calls no
-/// port method, store writer or file write, and renames none on import.
-/// A call a macro builds from fragments (`$p.$v(…)`) is out of a text
-/// scan's reach.
+// ADR 0075
 #[test]
 fn mcp_writes_only_through_headless_functions() {
     let ports = port_methods();

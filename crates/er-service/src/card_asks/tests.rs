@@ -54,6 +54,7 @@ fn card_ai_subprocess_honors_fake_sentinel_ok() {
         timeout: std::time::Duration::from_mins(15),
         slot_cap: 3,
         slot_ceiling: 6,
+        refused: None,
     };
     let body = with_fake_claude("ok", || {
         run_card_ai_subprocess(&inv, "ctx", "prompt", Some("sonnet"), None)
@@ -74,6 +75,7 @@ fn card_ai_subprocess_honors_fake_sentinel_fail() {
         timeout: std::time::Duration::from_mins(15),
         slot_cap: 3,
         slot_ceiling: 6,
+        refused: None,
     };
     let body = with_fake_claude("fail", || {
         run_card_ai_subprocess(&inv, "ctx", "prompt", Some("sonnet"), None)
@@ -98,6 +100,7 @@ fn card_ai_subprocess_returns_custom_sentinel_value() {
         timeout: std::time::Duration::from_mins(15),
         slot_cap: 3,
         slot_ceiling: 6,
+        refused: None,
     };
     let body = with_fake_claude("custom-response-text", || {
         run_card_ai_subprocess(&inv, "ctx", "prompt", Some("sonnet"), None)

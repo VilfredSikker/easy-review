@@ -1,12 +1,3 @@
-//! Agent jobs as submissions to a sink.
-//!
-//! A caller that launches an agent builds a [`JobSpec`] and submits it here
-//! instead of driving a `JobRunner` itself, so the host decides where the job
-//! runs. [`LocalJobSink`] runs it on the submitting thread; the
-//! workspace service's sink hands it to the actor, which runs it on an effect
-//! thread and publishes its progress. Every sink ends in [`run_job`], so each
-//! job draws from the one agent-slot pool (ADR 0021) whichever host runs it.
-
 use std::fmt;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender};
@@ -21,13 +12,10 @@ pub fn active_agent_slots() -> usize {
     crate::agent_slots::active_count()
 }
 
-/// Names one submitted job for its whole life: its progress, its cancel and
-/// its finish all carry it. Unique within the process.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct JobId(pub u64);
 
 impl JobId {
-    /// A fresh id. Sinks call this so `submit` can answer without a round trip.
     pub fn next() -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(1);
         Self(NEXT.fetch_add(1, Ordering::Relaxed))
@@ -40,9 +28,6 @@ impl fmt::Display for JobId {
     }
 }
 
-/// The runner a job needs: its slot cap, the agent ceiling and its retry.
-/// Plain data, so a submission can cross a channel and the receiving side
-/// builds the same runner the submitter would have.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct JobLimits {
     pub slot_cap: usize,
@@ -60,8 +45,6 @@ impl JobLimits {
 pub struct JobSubmission {
     pub spec: JobSpec,
     pub limits: JobLimits,
-    /// The stop control. Killing it ends the job's process group; the runner
-    /// watches its flag while queued for a slot and while running.
     pub handle: Arc<AgentRunHandle>,
     pub progress: Option<SyncSender<JobProgress>>,
     pub label: String,
@@ -79,8 +62,6 @@ impl JobTicket {
         Self { id, result }
     }
 
-    /// Blocks until the job finishes. A sink that dropped the job without an
-    /// answer reads as a spawn failure, so a caller is never stranded.
     pub fn wait(self) -> JobResult {
         self.result.recv().unwrap_or_else(|_| {
             Err(JobError::Spawn(anyhow::anyhow!(
@@ -92,8 +73,6 @@ impl JobTicket {
 }
 
 pub trait JobSink: Send + Sync {
-    /// Submit one job. A sink may run it before returning; the caller learns
-    /// the outcome from the ticket either way.
     fn submit(&self, job: JobSubmission) -> JobTicket;
 }
 
@@ -122,9 +101,6 @@ pub fn run_job(job: JobSubmission) -> JobResult {
     output
 }
 
-/// Runs the job on the submitting thread. Arena callers already submit from
-/// their own worker threads, so the job keeps the caller's thread, its
-/// thread-scoped test overrides and its timing.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct LocalJobSink;
 
