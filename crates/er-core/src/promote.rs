@@ -1,5 +1,6 @@
 use crate::ai_state::append_promote_replies;
 use crate::annotations::{new_annotation_id, PrivateAnnotation};
+use crate::pr_bot_post::neutralize_mentions;
 use crate::review::{Finding, FixAnchor};
 
 #[doc = r#"```compile_fail
@@ -73,6 +74,7 @@ pub enum PromoteError {
     HeadUnknown,
     NoCheckedFix,
     SuggestionOutsidePr,
+    SuggestionInQuestion,
 }
 
 impl std::fmt::Display for PromoteError {
@@ -99,6 +101,9 @@ impl std::fmt::Display for PromoteError {
             Self::SuggestionOutsidePr => f.write_str(
                 "A suggestion posts only from the PR's own view; open the PR, or delete the suggestion block",
             ),
+            Self::SuggestionInQuestion => f.write_str(
+                "A question thread has no checked fix, so a suggestion block cannot be posted; delete it to post the comment",
+            ),
         }
     }
 }
@@ -114,8 +119,11 @@ pub fn promote_to_github(
         return Err(PromoteError::DocumentAnchor);
     }
     let line_start = source.line_start.ok_or(PromoteError::NoLine)?;
-    let replies = replies_of(source, thread);
-    let body = body.unwrap_or_else(|| build_promoted_body(&source.text, &replies));
+    let body =
+        body.unwrap_or_else(|| build_promoted_body(&source.text, &github_replies(source, thread)));
+    if carries_suggestion(&body) {
+        return Err(PromoteError::SuggestionInQuestion);
+    }
     Ok(PromotedComment {
         path: source.file.clone(),
         hunk_index: source.hunk_index,
@@ -479,6 +487,25 @@ fn replies_of(source: &PrivateAnnotation, thread: &[PrivateAnnotation]) -> Vec<(
         .collect()
 }
 
+fn github_replies(
+    source: &PrivateAnnotation,
+    thread: &[PrivateAnnotation],
+) -> Vec<(String, String)> {
+    thread
+        .iter()
+        .filter(|reply| reply.in_reply_to.as_deref() == Some(source.id.as_str()))
+        .map(|reply| {
+            let text = defuse(&reply.text);
+            let text = if reply.ai_action.is_some() {
+                neutralize_mentions(&text)
+            } else {
+                text
+            };
+            (reply.author.clone(), text)
+        })
+        .collect()
+}
+
 fn normal_side(side: &str) -> String {
     if side.is_empty() {
         "RIGHT".to_string()
@@ -554,6 +581,46 @@ mod tests {
         reply.text = "reply".to_string();
         let promoted = promote_to_github(&source, &[source.clone(), reply], None).unwrap();
         assert!(promoted.body().contains("> **AI** replied:\n> reply"));
+    }
+
+    #[test]
+    fn a_question_promoted_to_github_defuses_an_ai_suggestion_and_breaks_its_mentions() {
+        let source = annotation("q-1");
+        let mut reply = annotation("q-2");
+        reply.in_reply_to = Some("q-1".to_string());
+        reply.author = "AI".to_string();
+        reply.ai_action = Some(crate::annotations::AI_ACTION_ASK.to_string());
+        reply.text = "cc @octocat\n```suggestion\nlet x = 1;\n```".to_string();
+        let promoted = promote_to_github(&source, &[source.clone(), reply], None).unwrap();
+        assert!(!carries_suggestion(promoted.body()), "{}", promoted.body());
+        assert!(!promoted.body().contains("@octocat"), "{}", promoted.body());
+        assert_eq!(promoted.expected_head(), None);
+    }
+
+    #[test]
+    fn a_person_reply_keeps_its_mentions_when_a_question_is_promoted() {
+        let source = annotation("q-1");
+        let mut reply = annotation("q-2");
+        reply.in_reply_to = Some("q-1".to_string());
+        reply.text = "cc @octocat".to_string();
+        let promoted = promote_to_github(&source, &[source.clone(), reply], None).unwrap();
+        assert!(promoted.body().contains("> cc @octocat"));
+    }
+
+    #[test]
+    fn a_question_body_carrying_a_suggestion_is_refused() {
+        let source = annotation("q-1");
+        let body = "Try this\n\n```suggestion\nlet x = 1;\n```".to_string();
+        assert_eq!(
+            promote_to_github(&source, std::slice::from_ref(&source), Some(body)).unwrap_err(),
+            PromoteError::SuggestionInQuestion
+        );
+        let mut quoted = annotation("q-2");
+        quoted.text = "> ```suggestion\n> let x = 1;\n> ```".to_string();
+        assert_eq!(
+            promote_to_github(&quoted, std::slice::from_ref(&quoted), None).unwrap_err(),
+            PromoteError::SuggestionInQuestion
+        );
     }
 
     #[test]
