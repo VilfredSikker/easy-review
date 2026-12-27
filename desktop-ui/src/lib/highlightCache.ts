@@ -10,7 +10,6 @@ interface CacheEntry {
   hunks: HunkHighlight[];
 }
 
-/** Bump when highlight stitch / span-mapping logic changes (invalidates stale entries). */
 const HIGHLIGHT_CACHE_VERSION = "v4";
 
 class HighlightCache {

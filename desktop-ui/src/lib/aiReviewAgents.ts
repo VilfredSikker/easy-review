@@ -1,6 +1,5 @@
 import type { Ai, FlatFinding } from "$lib/pageTypes";
 
-/** Matches `list_ai_reviewers` / EXPERTS registry order in er-core. */
 export const AGENT_LABEL_ORDER: readonly string[] = [
   "Triage",
   "General",
@@ -82,10 +81,6 @@ export function countBySeverity(findings: FlatFinding[]): {
   return { high, med, low };
 }
 
-/**
- * Finding counts for Review badges / AI Review severity tiles.
- * Unfiltered: backend `high`/`med`/`low`. Agent filter: scoped findings.
- */
 export function reviewFindingCounts(
   ai: Pick<Ai, "high" | "med" | "low" | "findings">,
   agentFilter: AgentFilter,
@@ -148,7 +143,6 @@ export function findingAgentLabels(finding: FlatFinding): string[] {
   return [...new Set(labels)];
 }
 
-/** Stable group decision based on the backend's normalized security marker. */
 export function findingGroup(finding: FlatFinding): "security" | "ordinary" {
   return finding.security_stage ? "security" : "ordinary";
 }
@@ -188,7 +182,6 @@ export function agentScopedSummaryLine(
 
 export type ResolvedSummary = { text: string; markdown: boolean };
 
-/** Completed review with zero findings. Distinct from missing sidecar output. */
 export const EMPTY_FINDINGS_STATUS = "No findings.";
 
 const MISSING_REVIEW_OUTPUT =

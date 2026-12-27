@@ -7,7 +7,7 @@ try {
     const page = await browser.newPage({ viewport: { width: 1100, height: 800 } });
     let releaseImage: (() => void) | undefined;
     const imageReady = new Promise<void>((resolve) => { releaseImage = resolve; });
-    await page.route("https://images.unsplash.com/**", async (route) => {
+    await page.route("https://raw.githubusercontent.com/**", async (route) => {
       await imageReady;
       await route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="400"><rect width="800" height="400" fill="#888"/></svg>' });
     });

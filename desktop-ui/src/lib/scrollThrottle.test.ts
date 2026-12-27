@@ -74,7 +74,7 @@ describe("makeScrollThrottle", () => {
     const throttled = makeScrollThrottle(() => {});
 
     throttled(10);
-    raf.fire(); // clears pending
+    raf.fire();
     const countAfter = raf.callbacks.length;
 
     expect(countAfter).toBe(0);
@@ -98,26 +98,23 @@ describe("makeScrollThrottle", () => {
 describe("fileTop fallback — localScroll when fileTop is unknown", () => {
   it("produces localScroll=0 when fileTop equals scrollTopPx (initial render)", () => {
     const scrollTopPx = 400;
-    const fileTop = scrollTopPx; // fallback: fileTop ?? scrollTopPx
+    const fileTop = scrollTopPx;
     const hunkContentStart = 0;
     const localScroll = scrollTopPx - fileTop - hunkContentStart;
     expect(localScroll).toBe(0);
   });
 
   it("virtualWindow starts at row 0 when localScroll is 0", () => {
-    // Pure math: with localScroll=0, firstVisible=0, start=max(0,0-overscan)=0
     const scrollTop = 0;
     const totalItems = 500;
     const itemHeight = 24;
     const viewportHeight = 800;
-    // Manually replicate windowFromScroll logic for the 0-scroll case
     const firstVisible = Math.max(0, Math.floor(scrollTop / itemHeight));
     expect(firstVisible).toBe(0);
     const lastVisible = Math.min(totalItems - 1, Math.ceil((scrollTop + viewportHeight) / itemHeight));
     const overscan = 5;
     const start = Math.max(0, firstVisible - overscan);
     expect(start).toBe(0);
-    // Verify only a viewport-worth of rows would render, not all 500
     const end = Math.min(totalItems, lastVisible + overscan);
     expect(end).toBeLessThan(totalItems);
   });

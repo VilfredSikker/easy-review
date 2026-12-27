@@ -1,7 +1,6 @@
 import type { PageView, TabSummary } from "./pageTypes";
 import { sourceOfView } from "./diffSource";
 
-/** Fields the backend uses to refuse a write on a switched view. */
 export type ViewParts = {
   active_tab: number;
   repo_root: string;
@@ -17,11 +16,6 @@ function activeTab(view: Pick<PageView, "tabs" | "active_tab">): TabSummary | un
   );
 }
 
-/**
- * The review view the page shows: the active tab's fields and the mode. A PR
- * number or branch filling in later on the same tab is chrome, not a different
- * view, so only the tab's own fields count.
- */
 export function viewParts(view: PageView): ViewParts {
   const tab = activeTab(view);
   return {
@@ -47,10 +41,6 @@ export function rightPanelIdentity(view: PageView): string {
   return `${p.active_tab}|${p.repo_root}|${p.pr_number ?? ""}|${p.branch}|${panelMode(view)}`;
 }
 
-/**
- * The active tab, by its position and what it opens. A PR tab's branch is left
- * out: its head branch fills in after the tab opens.
- */
 export function tabViewKey(view: Pick<PageView, "tabs" | "active_tab">): string {
   const tab = activeTab(view);
   if (!tab) return `idx:${view.active_tab}`;
@@ -58,7 +48,6 @@ export function tabViewKey(view: Pick<PageView, "tabs" | "active_tab">): string 
   return `${tab.idx}|${tab.repo_root}|${tab.kind}|${branch}|${tab.pr_number ?? ""}`;
 }
 
-/** The repo, PR, remote and branch label a background task is matched to a tab by. */
 export type TaskTarget = {
   repo_root: string;
   pr_number: number | null;
@@ -66,12 +55,6 @@ export type TaskTarget = {
   branch_label: string;
 };
 
-/**
- * The target the view's tab files its background tasks under, by the task
- * host's rule: the branch its row names once the tab has loaded, else the
- * viewed local branch, else the branch the view names. Only a remote PR
- * files under its `owner/repo`; a local PR's tasks file under its clone.
- */
 export function viewTaskTarget(view: PageView): TaskTarget | null {
   const tab = view.tabs?.find((t) => t.is_active);
   if (!tab) return null;

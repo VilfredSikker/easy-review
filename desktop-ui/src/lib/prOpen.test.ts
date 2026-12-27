@@ -188,7 +188,6 @@ describe("createPrPrefetch", () => {
     prefetch.cancelPrPrefetch("p1", 7);
     await wait(20);
     expect(calls).toHaveLength(0);
-    // A cancelled key can be scheduled again.
     prefetch.schedulePrPrefetch("p1", pr());
     await wait(20);
     expect(calls).toHaveLength(1);

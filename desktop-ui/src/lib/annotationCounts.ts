@@ -8,12 +8,6 @@ export interface AnnotationCounts {
   findingsResolved: number;
 }
 
-/**
- * Counts are of what exists, not of what the current filters leave visible:
- * a toggle that shows its own total tells the viewer what flipping it would
- * reveal. Resolved findings arrive in their own array, so they are counted
- * from it as well as from the flag.
- */
 export function annotationCounts(
   threads: ThreadView[] | undefined | null,
   findings: FlatFinding[] | undefined | null,

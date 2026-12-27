@@ -3,8 +3,6 @@ import { asErError } from "$lib/protocol/client";
 import type { PageView } from "$lib/pageTypes";
 import type { ArenaRunView } from "$lib/types/arena";
 
-/** Quick and Standard expose seeded verification, which retains its own
- * read-only history path. Only Deep owns explicit flow acceptance. */
 export function captureHistoryFlowOrigin(
   snapshot: Pick<PageView, "review_flow" | "review_bucket_er_dir"> | null,
 ): FlowAcceptanceOrigin | null {

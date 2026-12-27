@@ -7,7 +7,6 @@ function sourceOf(mode: string | undefined): string | undefined {
   return mode === undefined ? undefined : diffSourceOf(mode as PageView["mode"], undefined);
 }
 
-/** Maps snapshot diff mode to the scope string passed to Tauri AI commands. */
 export function reviewScopeFromMode(raw: string | undefined): ReviewScope | null {
   const mode = sourceOf(raw);
   if (mode === "pr" || mode === "branch") return "branch";

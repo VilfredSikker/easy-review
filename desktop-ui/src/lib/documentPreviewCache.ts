@@ -1,7 +1,6 @@
 import type { PageView, FileView } from './pageTypes';
 import type { TabSummary } from './pageTypes';
 
-/** How a document file shows in the diff. `side` keeps the raw rows and renders the document beside them. */
 export type DocumentViewMode = 'raw' | 'preview' | 'side';
 export type PreviewState = { status: 'loading' } | { status: 'ready'; text: string } | { status: 'error'; message: string };
 export interface PreviewResponse { path: string; text: string; preview_context_key: string; preview_key: string }
@@ -71,7 +70,6 @@ export class DocumentPreviewCache {
     const cached = this.documents.get(key);
     if (!retry && cached) return Promise.resolve(cached);
     const token = {};
-    // Start the read after registering its token, including for synchronous loaders.
     const result = Promise.resolve().then(() => this.read(snap, file, token, key, context));
     this.pending.set(key, { token, result });
     this.documents.set(key, { status: 'loading' });

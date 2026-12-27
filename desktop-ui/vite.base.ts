@@ -27,7 +27,7 @@ export const shared = {
       allow: [searchForWorkspaceRoot(uiRoot), realpathSync(new URL("./node_modules", import.meta.url))],
     },
   },
-  envPrefix: ["VITE_", "TAURI_"],
+  envPrefix: ["VITE_", "TAURI_ENV_"],
 } satisfies UserConfig;
 
 export default defineConfig({

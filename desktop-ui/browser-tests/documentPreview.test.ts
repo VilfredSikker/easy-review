@@ -56,8 +56,8 @@ describe("document Markdown browser sanitization", () => {
     expect(html).toContain("<p>safe</p>");
   });
 
-  it("renders only HTTP(S) external links and HTTPS images", async () => {
-    const html = await render('[site](http://example.com) [secure](https://example.com) [repo](./docs/guide.md) [anchor](#section) [unsafe](javascript:alert%281%29)\n\n![remote](https://example.com/image.png) ![insecure](http://example.com/image.png) ![local](./image.png) ![inline](data:image/png;base64,eA==)');
+  it("renders only HTTP(S) external links and HTTPS images from GitHub's hosts", async () => {
+    const html = await render('[site](http://example.com) [secure](https://example.com) [repo](./docs/guide.md) [anchor](#section) [unsafe](javascript:alert%281%29)\n\n![github](https://raw.githubusercontent.com/northwind/ledger/main/a.png) ![insecure](http://example.com/image.png) ![local](./image.png) ![inline](data:image/png;base64,eA==)');
     expect(html.match(/<a /g)?.length).toBe(2);
     expect(html.match(/<img /g)?.length).toBe(1);
     expect(html).toContain('rel="noopener noreferrer"');
@@ -65,6 +65,21 @@ describe("document Markdown browser sanitization", () => {
     for (const label of ["repo (./docs/guide.md)", "anchor (#section)", "insecure (http://example.com/image.png)", "local (./image.png)"]) {
       expect(html).toContain(label);
     }
+  });
+
+  it("shows a link in place of an image from any other host", async () => {
+    const html = await render('![pixel](https://tracker.test/p.gif?pr=42)\n\n<img src="https://tracker.test/raw.gif" alt="raw">');
+    expect(html).not.toContain("<img ");
+    expect(html.match(/Image from tracker\.test not loaded/g)?.length).toBe(2);
+    expect(html).toContain('href="https://tracker.test/p.gif?pr=42"');
+    expect(html).toContain('rel="noopener noreferrer"');
+  });
+
+  it("labels a blocked image inside a link without nesting a second link", async () => {
+    const html = await render("[![build](https://img.shields.test/badge.svg)](https://ci.test/northwind/ledger)");
+    expect(html).toContain("Image from img.shields.test not loaded");
+    expect(html.match(/<a /g)?.length).toBe(1);
+    expect(html).toContain('href="https://ci.test/northwind/ledger"');
   });
 
   it("applies the same target restrictions to raw HTML", async () => {
