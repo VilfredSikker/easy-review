@@ -11,13 +11,6 @@ import type { ResourceStore } from "./resourceStore";
 
 type Args = Record<string, unknown>;
 
-export type Every = (fn: () => void, ms: number) => () => void;
-
-const every: Every = (fn, ms) => {
-  const handle = setInterval(fn, ms);
-  return () => clearInterval(handle);
-};
-
 function text(value: unknown): string {
   return typeof value === "string" ? value : "";
 }
@@ -99,10 +92,6 @@ function onPaintedTab(task: TaskJob, view: PageView): boolean {
   );
 }
 
-function asSnapshot(task: TaskJob): BackgroundTask {
-  return { ...task, recent_log: [] };
-}
-
 interface TasksAdapterDeps {
   store: Pick<ResourceStore, "get" | "send" | "whenAt">;
   client: Pick<ResourceClient, "fetch">;
@@ -122,8 +111,14 @@ function sameLog(a: readonly AgentLogEntry[], b: readonly AgentLogEntry[]): bool
   return true;
 }
 
+interface Follower {
+  live: boolean;
+  show: (lines: AgentLogEntry[]) => void;
+}
+
 export class TasksAdapter {
   private readonly readAt = new Map<string, string>();
+  private readonly followers = new Map<string, Set<Follower>>();
 
   constructor(private readonly deps: TasksAdapterDeps) {}
 
@@ -132,13 +127,8 @@ export class TasksAdapter {
     return held?.kind === "jobs" ? held.tasks : null;
   }
 
-  private snapshots: { rows: TaskJob[]; tasks: BackgroundTask[] } | null = null;
-
   tasks(): BackgroundTask[] | null {
-    const rows = this.rows();
-    if (rows === null) return null;
-    if (this.snapshots?.rows !== rows) this.snapshots = { rows, tasks: rows.map(asSnapshot) };
-    return this.snapshots.tasks;
+    return this.rows();
   }
 
   overlay(raw: PageView): PageView {
@@ -162,25 +152,38 @@ export class TasksAdapter {
 
   async refreshLogs(view: PageView | null): Promise<void> {
     const rows = this.rows();
-    if (rows === null) return;
-    const listed = new Set(rows.map((task) => task.id));
-    for (const id of [...this.deps.logs.keys()]) if (!listed.has(id)) this.deps.logs.delete(id);
-    for (const id of [...this.readAt.keys()]) if (!listed.has(id)) this.readAt.delete(id);
-    if (!view) return;
-    const painted = rows.filter((task) => onPaintedTab(task, view));
-    const due = painted.filter((task) => task.status === "running" || this.readAt.get(task.id) !== task.status);
-    const fetched = await Promise.all(due.map(async (task) => ({ task, lines: await this.log(task.id) })));
+    const followed = [...this.followers].filter(([, set]) => [...set].some((f) => f.live)).map(([id]) => id);
+    const due = new Set(followed);
+    if (rows !== null) {
+      const listed = new Set(rows.map((task) => task.id));
+      for (const id of [...this.deps.logs.keys()]) if (!listed.has(id) && !this.followers.has(id)) this.deps.logs.delete(id);
+      for (const id of [...this.readAt.keys()]) if (!listed.has(id)) this.readAt.delete(id);
+    }
+    const painted = view && rows ? rows.filter((task) => onPaintedTab(task, view)) : [];
+    for (const task of painted) {
+      if (task.status === "running" || this.readAt.get(task.id) !== task.status) due.add(task.id);
+    }
+    const fetched = await Promise.all(
+      [...due].map(async (id) => ({ id, lines: await this.log(id).catch(() => null) })),
+    );
     const end = profileStart("task_logs_refresh");
     let changed = 0;
-    for (const { task, lines } of fetched) {
-      const held = this.deps.logs.get(task.id);
-      if (!held || !sameLog(held, lines)) {
-        this.deps.logs.set(task.id, lines);
-        changed += 1;
-      }
-      this.readAt.set(task.id, task.status);
+    for (const { id, lines } of fetched) {
+      if (lines === null) continue;
+      if (this.keep(id, lines)) changed += 1;
+      const task = painted.find((row) => row.id === id);
+      if (task) this.readAt.set(id, task.status);
     }
-    if (due.length > 0) end?.({ read: due.length, changed });
+    if (due.size > 0) end?.({ read: due.size, changed });
+  }
+
+  private keep(id: string, lines: AgentLogEntry[]): boolean {
+    const held = this.deps.logs.get(id);
+    const changed = !held || !sameLog(held, lines);
+    if (changed) this.deps.logs.set(id, lines);
+    const kept = changed ? lines : held;
+    for (const follower of this.followers.get(id) ?? []) follower.show(kept);
+    return changed;
   }
 
   route(command: string, args: Args = {}): Promise<void> | null {
@@ -200,19 +203,20 @@ export class TasksAdapter {
     return value?.kind === "task_log" ? value.lines : [];
   }
 
-  follow(id: string, live: boolean, show: (lines: AgentLogEntry[]) => void, tick: Every = every): () => void {
-    let cancelled = false;
-    const read = () =>
-      this.log(id)
-        .then((lines) => {
-          if (!cancelled && (live || lines.length > 0)) show(lines);
-        })
-        .catch(() => {});
-    void read();
-    const stop = live ? tick(() => void read(), 1000) : () => {};
+  follow(id: string, live: boolean, show: (lines: AgentLogEntry[]) => void): () => void {
+    const follower: Follower = { live, show };
+    const set = this.followers.get(id) ?? new Set<Follower>();
+    this.followers.set(id, set.add(follower));
+    const held = this.deps.logs.get(id);
+    if (held) show(held);
+    void this.log(id)
+      .then((lines) => {
+        if (set.has(follower)) this.keep(id, lines);
+      })
+      .catch(() => {});
     return () => {
-      cancelled = true;
-      stop();
+      set.delete(follower);
+      if (set.size === 0 && this.followers.get(id) === set) this.followers.delete(id);
     };
   }
 

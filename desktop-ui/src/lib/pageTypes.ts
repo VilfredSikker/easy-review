@@ -695,7 +695,6 @@ export interface BackgroundTask {
   error?: string | null;
   started_at_ms: number;
   finished_at_ms?: number | null;
-  recent_log?: AgentLogEntry[];
   debug_log_path?: string | null;
 }
 

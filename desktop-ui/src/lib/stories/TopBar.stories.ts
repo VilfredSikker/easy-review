@@ -45,10 +45,6 @@ const bgTask = (id: string, status: string): BackgroundTask => ({
   branch_label: richSnapshot.branch,
   status,
   started_at_ms: Date.now() - 42_000,
-  recent_log: [
-    { command_name: "diagrams", source: "stdout", text: "→ Read src/lib/types.ts" },
-    { command_name: "diagrams", source: "stdout", text: "Drafting the subsystem map." },
-  ],
 });
 
 const reviewFinding: PageView = {
