@@ -32,10 +32,10 @@ jobs:
           targets: ${{ matrix.target }}
 
       - name: Build er (TUI)
-        run: cargo build --release --target ${{ matrix.target }} -p er-tui
+        run: cargo build --release --locked --target ${{ matrix.target }} -p er-tui
 
       - name: Build er-mcp
-        run: cargo build --release --target ${{ matrix.target }} -p er-mcp
+        run: cargo build --release --locked --target ${{ matrix.target }} -p er-mcp
 
       - name: Package
         run: |
@@ -177,6 +177,10 @@ jobs:
             fi
           done
 
+      - name: Verify npm versions match tag
+        if: ${{ vars.PUBLISH_NPM == 'true' }}
+        run: ./scripts/npm-versions-check.sh "${GITHUB_REF_NAME#v}"
+
       - name: Download TUI artifacts
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
@@ -286,26 +290,7 @@ jobs:
           done
 
       - name: Verify versions match tag
-        run: |
-          set -euo pipefail
-          TAG="${GITHUB_REF_NAME#v}"
-          for dir in npm/er-mcp npm/skills npm/platforms/darwin-arm64 npm/platforms/darwin-x64 npm/platforms/linux-x64; do
-            PKG=$(node -p "require('./$dir/package.json').version")
-            if [ "$TAG" != "$PKG" ]; then
-              echo "Version mismatch in $dir: $PKG != tag $TAG"
-              exit 1
-            fi
-          done
-          # The launcher's optionalDependencies pins must also match the tag, or
-          # npm silently skips the (nonexistent) platform version and every user
-          # gets no binary at all: the launcher has no download to fall back to.
-          for pkg in easy-review-mcp-darwin-arm64 easy-review-mcp-darwin-x64 easy-review-mcp-linux-x64; do
-            PIN=$(node -p "require('./npm/er-mcp/package.json').optionalDependencies['$pkg']")
-            if [ "$TAG" != "$PIN" ]; then
-              echo "optionalDependencies pin mismatch: $pkg=$PIN != tag $TAG"
-              exit 1
-            fi
-          done
+        run: ./scripts/npm-versions-check.sh "${GITHUB_REF_NAME#v}"
 
       - name: Publish platform packages
         run: |

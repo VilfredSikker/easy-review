@@ -94,7 +94,7 @@ build-release:
 # Build + install the `er` binary to ~/.cargo/bin (release). The TUI production install.
 [group('prod/tui')]
 install:
-    ./scripts/er-tui.sh install --path crates/er-tui
+    ./scripts/er-tui.sh install --locked --path crates/er-tui
 
 # ─────────────────────────────────── DESKTOP ─────────────────────────────────────
 # All three shell out to scripts/tauri-build.sh (release .app in target/desktop).
@@ -143,7 +143,7 @@ build-mcp:
 # Install `er-mcp` to ~/.cargo/bin.
 [group('prod/mcp')]
 install-mcp:
-    cargo install --path crates/er-mcp
+    cargo install --locked --path crates/er-mcp
 
 # Test the npm launcher (Node 18+).
 [group('test')]
