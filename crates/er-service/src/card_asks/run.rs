@@ -96,17 +96,16 @@ pub fn ask_on_finding_thread(
     replies: &AiReplyJobs,
     tab: &AskedTab,
     root_id: String,
-    finding: (&str, &str),
     body: &str,
 ) -> Result<(), String> {
-    let (title, description) = finding;
-    let prompt = if body.trim().is_empty() {
-        DEFAULT_ASK_AI_PROMPT
-    } else {
-        body
-    };
-    let prompt = format!("Finding: {title}\n\n{description}\n\n---\n\n{prompt}");
-    ask_thread(hooks, replies, tab, root_id, prompt, Some(AI_ACTION_ASK))
+    ask_thread(
+        hooks,
+        replies,
+        tab,
+        root_id,
+        body.to_string(),
+        Some(AI_ACTION_ASK),
+    )
 }
 
 pub fn parsed_for_finding(hooks: &AskHooks, tab: &AskedTab, finding_id: &str) -> Arc<TabContent> {

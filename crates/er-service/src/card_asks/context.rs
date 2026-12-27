@@ -422,53 +422,71 @@ fn nonblank(text: &str) -> Option<String> {
     (!text.trim().is_empty()).then(|| text.to_string())
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ThreadKind {
+    Question,
+    Note,
+    Comment,
+}
+
+impl ThreadKind {
+    fn of(thread_id: &str) -> Self {
+        if thread_id.starts_with("q-") {
+            Self::Question
+        } else if thread_id.starts_with("n-") {
+            Self::Note
+        } else {
+            Self::Comment
+        }
+    }
+
+    fn not_found(self) -> String {
+        match self {
+            Self::Question => "Question not found",
+            Self::Note => "Note not found",
+            Self::Comment => "Comment not found",
+        }
+        .to_string()
+    }
+
+    fn annotations(self, ai: &AiState) -> &[PrivateAnnotation] {
+        let items = match self {
+            Self::Question => ai.questions.as_ref().map(|qs| qs.questions.as_slice()),
+            Self::Note => ai.notes.as_ref().map(|ns| ns.notes.as_slice()),
+            Self::Comment => None,
+        };
+        items.unwrap_or(&[])
+    }
+}
+
 pub fn thread_exists(ai: &AiState, thread_id: &str) -> Result<(), String> {
-    let found = if thread_id.starts_with("q-") {
-        ai.questions
+    let kind = ThreadKind::of(thread_id);
+    let found = match kind {
+        ThreadKind::Question | ThreadKind::Note => {
+            kind.annotations(ai).iter().any(|q| q.id == thread_id)
+        }
+        ThreadKind::Comment => ai
+            .github_comments
             .as_ref()
-            .is_some_and(|qs| qs.questions.iter().any(|q| q.id == thread_id))
-    } else if thread_id.starts_with("n-") {
-        ai.notes
-            .as_ref()
-            .is_some_and(|ns| ns.notes.iter().any(|n| n.id == thread_id))
-    } else {
-        ai.github_comments
-            .as_ref()
-            .is_some_and(|gc| gc.comments.iter().any(|c| c.id == thread_id))
+            .is_some_and(|gc| gc.comments.iter().any(|c| c.id == thread_id)),
     };
     if found {
-        return Ok(());
-    }
-    Err(if thread_id.starts_with("q-") {
-        "Question not found"
-    } else if thread_id.starts_with("n-") {
-        "Note not found"
+        Ok(())
     } else {
-        "Comment not found"
+        Err(kind.not_found())
     }
-    .to_string())
 }
 
 pub fn thread_ask(tab: AskTab<'_>, thread_id: &str) -> Result<(AskContext, AnswerTarget), String> {
     let ai = tab.ai;
-    if thread_id.starts_with("q-") || thread_id.starts_with("n-") {
-        let is_note = thread_id.starts_with("n-");
-        let items: &[PrivateAnnotation] = if is_note {
-            ai.notes
-                .as_ref()
-                .map(|ns| ns.notes.as_slice())
-                .unwrap_or(&[])
-        } else {
-            ai.questions
-                .as_ref()
-                .map(|qs| qs.questions.as_slice())
-                .unwrap_or(&[])
-        };
-        let q = items.iter().find(|q| q.id == thread_id).ok_or(if is_note {
-            "Note not found"
-        } else {
-            "Question not found"
-        })?;
+    let kind = ThreadKind::of(thread_id);
+    if kind != ThreadKind::Comment {
+        let is_note = kind == ThreadKind::Note;
+        let items = kind.annotations(ai);
+        let q = items
+            .iter()
+            .find(|q| q.id == thread_id)
+            .ok_or_else(|| kind.not_found())?;
         let mut thread_body = format!("{}:{}\n{}", q.file, q.line_start.unwrap_or(0), q.text);
         for r in items
             .iter()
@@ -500,7 +518,7 @@ pub fn thread_ask(tab: AskTab<'_>, thread_id: &str) -> Result<(AskContext, Answe
     let comments = ai.github_comments.as_ref();
     let c = comments
         .and_then(|gc| gc.comments.iter().find(|c| c.id == thread_id))
-        .ok_or_else(|| "Comment not found".to_string())?;
+        .ok_or_else(|| kind.not_found())?;
     let mut thread_body = format!("{}:{}\n{}", c.file, c.line_start.unwrap_or(0), c.comment);
     for r in comments
         .into_iter()

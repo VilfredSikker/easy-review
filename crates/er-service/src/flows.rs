@@ -212,10 +212,7 @@ impl FlowRunner {
             flows.advance_review_flows(host);
             runner.send_update(&mut guard);
         });
-        if let Err(error) = spawned {
-            pending.store(false, Ordering::Release);
-            log::warn!("review flow advance not started: {error}");
-        }
+        release_if_not_spawned(&pending, spawned);
     }
 
     pub(crate) fn reconcile(&self, buckets: &[String]) -> Reply {
@@ -688,4 +685,11 @@ pub fn read_flow_run(
         run.status = live.status.clone();
     }
     Ok(arena::build_snapshot_with_config(config, run))
+}
+
+fn release_if_not_spawned<T>(pending: &AtomicBool, spawned: std::io::Result<T>) {
+    if let Err(error) = spawned {
+        pending.store(false, Ordering::Release);
+        log::warn!("review flow advance not started: {error}");
+    }
 }
