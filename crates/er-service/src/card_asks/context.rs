@@ -372,9 +372,6 @@ impl AskContext {
             hunk_index: self.hunk_index,
             line_start: self.line_start,
             line_content: self.line_content.as_deref(),
-            thread_body: THREAD_IN_USER_TURN,
-            finding_title: None,
-            finding_description: None,
         })
     }
 
@@ -398,25 +395,46 @@ impl AskContext {
                     out.push_str(&format!("**Description:** {desc}\n"));
                 }
             }
-            out.push('\n');
         }
-        out.push_str("## Thread\n\n");
-        out.push_str(&self.thread_body);
         if out.len() > MAX_THREAD_BYTES {
             let mut cut = MAX_THREAD_BYTES;
             while !out.is_char_boundary(cut) {
                 cut -= 1;
             }
             out.truncate(cut);
+            return out;
         }
+        if self.thread_body.trim().is_empty() {
+            return out;
+        }
+        if !out.is_empty() {
+            out.push('\n');
+        }
+        out.push_str("## Thread\n\n");
+        let room = MAX_THREAD_BYTES.saturating_sub(out.len());
+        out.push_str(&newest_bytes(&self.thread_body, room));
         out
     }
 }
 
 const MAX_THREAD_BYTES: usize = 16 * 1024;
 
-const THREAD_IN_USER_TURN: &str =
-    "The thread is in the user message, between its BEGIN THREAD and END THREAD lines.";
+const EARLIER_THREAD_CUT: &str = "… (earlier thread truncated)\n";
+
+fn newest_bytes(text: &str, room: usize) -> String {
+    if text.len() <= room {
+        return text.to_string();
+    }
+    let keep = room.saturating_sub(EARLIER_THREAD_CUT.len());
+    let mut start = text.len() - keep;
+    while !text.is_char_boundary(start) {
+        start += 1;
+    }
+    format!(
+        "{EARLIER_THREAD_CUT}{}",
+        text.get(start..).unwrap_or_default()
+    )
+}
 
 fn nonblank(text: &str) -> Option<String> {
     (!text.trim().is_empty()).then(|| text.to_string())
@@ -568,24 +586,24 @@ pub fn finding_ask(tab: AskTab<'_>, finding_id: &str) -> Result<AskContext, Stri
     let line_content = diff_file
         .and_then(|file| file.hunks.get(hunk_idx?))
         .and_then(line_in);
-    let mut thread_body = format!("**Finding:** {title}\n\n{description}");
-    if let Some(review) = ai.review.as_ref() {
-        if let Some(f) = review
-            .files
-            .values()
-            .find_map(|fr| fr.findings.iter().find(|f| f.id == finding_id))
-        {
-            for r in &f.responses {
-                thread_body.push_str(&format!("\n\n**AI** replied:\n{}", r.text));
-            }
-        }
-    }
+    let thread_body = finding_replies(ai, finding_id);
     let mut context = AskContext::new(tab, file, hunk_idx, line_num);
     context.thread_body = thread_body;
     context.line_content = line_content;
     context.finding_title = Some(title);
     context.finding_description = Some(description);
     Ok(context)
+}
+
+fn finding_replies(ai: &AiState, finding_id: &str) -> String {
+    let finding = ai.review.as_ref().and_then(|review| {
+        (review.files.values()).find_map(|fr| fr.findings.iter().find(|f| f.id == finding_id))
+    });
+    let replies = finding.into_iter().flat_map(|f| f.responses.iter());
+    replies
+        .map(|r| format!("**AI** replied:\n{}", r.text))
+        .collect::<Vec<_>>()
+        .join("\n\n")
 }
 
 pub fn finding_id_for_thread(ai: &AiState, thread_id: &str) -> Option<String> {
