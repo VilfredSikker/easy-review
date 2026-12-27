@@ -14,8 +14,8 @@ while every config-driven decision happened on `App`, but the file filter did
 not: `TabState::visible_files` and `TabState::filtered_reviewed_count` were the
 two call sites, and both were `&self` on the tab.
 
-So the rules had nowhere to be read from. The alternatives were considered in
-`crates/er-engine/src/CLAUDE.md`'s terms — the engine holds state and the
+So the rules had nowhere to be read from. The alternatives were considered on these
+terms — the engine holds state and the
 operations on it, and a front end that needs something the shared state model
 does not express gets an explicit field.
 
