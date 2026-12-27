@@ -7,11 +7,14 @@ import {
   groupUsagesByFile,
   USAGE_MATCH_CAP,
   usageContext,
+  usageCountLabel,
+  usageOverflowLabel,
   usagePreview,
   usagesPopoverKeyAction,
   type UsageLine,
   type UsageSource,
 } from "./referenceUsages";
+import { readFileSync } from "node:fs";
 import { IDENTIFIER_MATCH_OPTIONS } from "./referenceHighlight";
 
 const src = (rowIdx: number, filePath: string, lineNum: number | null, text: string): UsageSource => ({
@@ -410,5 +413,21 @@ describe("usagesPopoverKeyAction", () => {
 
   it("leaves keys typed into a field to that field", () => {
     expect(usagesPopoverKeyAction("Enter", { inField: true, diffOnScreen: true })).toBeNull();
+  });
+});
+
+describe("usage count labels", () => {
+  it("marks a capped list as a lower bound", () => {
+    expect(usageCountLabel(1, false)).toBe("1 usage");
+    expect(usageCountLabel(1, true)).toBe("1+ usages");
+    expect(usageCountLabel(120, false)).toBe("120 usages");
+    expect(usageOverflowLabel(20, false)).toBe("+20 more");
+    expect(usageOverflowLabel(20, true)).toBe("20+ more");
+  });
+
+  it("is what the popover draws, with the capped flag", () => {
+    const popover = readFileSync(new URL("./components/ReferenceUsagesPopover.svelte", import.meta.url), "utf8");
+    expect(popover).toContain("usageCountLabel(grouped.total, capped)");
+    expect(popover).toContain("usageOverflowLabel(overflow, capped)");
   });
 });

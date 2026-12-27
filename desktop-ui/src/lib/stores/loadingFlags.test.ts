@@ -65,6 +65,13 @@ describe("the loading marks the page shows", () => {
     expect(adapter(false).statusFetching("feat")).toBe(false);
   });
 
+  it("the Comments card refreshes and shows busy through the shared comment pull", () => {
+    const card = read("components/CommentsCard.svelte");
+    expect(card).toContain("await pullCommentsNow();");
+    expect(card).toMatch(/refreshing = \$derived\(manualRefreshing \|\| commentPullStatus\(\) === "pulling"\)/);
+    expect(card).not.toContain("pull_github_comments");
+  });
+
   it("the sidebar and the branch card read their resource, and nothing reads bg_loading", () => {
     expect(read("components/LeftSidebar.svelte")).toMatch(/loadingPrList = \$derived\(prListRefreshing\(resources\)\)/);
     expect(read("components/BranchCard.svelte")).toMatch(/manualRefreshing \|\| prResource\.statusFetching\(/);

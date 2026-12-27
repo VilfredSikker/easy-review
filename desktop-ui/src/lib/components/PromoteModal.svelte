@@ -2,6 +2,7 @@
   import { untrack } from "svelte";
   import ModalShell from "$lib/components/ui/ModalShell.svelte";
   import Button from "$lib/components/ui/Button.svelte";
+  import { reseededPromoteBody } from "$lib/findingFix";
 
   interface Props {
     open: boolean;
@@ -28,16 +29,15 @@
   let body = $state(untrack(() => initialBody));
   let submitting = $state(false);
   let textareaEl: HTMLTextAreaElement | null = $state(null);
-  let lastSourceId = "";
-  let seededBody = untrack(() => initialBody);
+  let seed = { sourceId: "", body: untrack(() => initialBody) };
 
   $effect(() => {
     const id = sourceId;
     const next = initialBody;
     untrack(() => {
-      if (id !== lastSourceId || body === seededBody) body = next;
-      seededBody = next;
-      lastSourceId = id;
+      const incoming = { sourceId: id, body: next };
+      body = reseededPromoteBody(body, seed, incoming);
+      seed = incoming;
     });
   });
 

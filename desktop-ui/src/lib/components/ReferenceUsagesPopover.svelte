@@ -6,6 +6,8 @@
   import {
     clampPopoverPosition,
     groupUsagesByFile,
+    usageCountLabel,
+    usageOverflowLabel,
     usagePreview,
     usagesPopoverKeyAction,
     type UsageContextLine,
@@ -138,7 +140,7 @@
   <div class="flex items-baseline gap-2 px-3 py-1.5 border-b border-hairline bg-ink-870 shrink-0 min-w-0">
     <span class="mono text-xs text-fg truncate">{identifier}</span>
     <span class="text-[11px] text-muted whitespace-nowrap ml-auto">
-      {grouped.total}{capped ? "+" : ""} {grouped.total === 1 && !capped ? "usage" : "usages"} · {fileCount} {fileCount === 1 ? "file" : "files"}{#if status !== null}<span role="status">{` · ${status}`}</span>{/if}
+      {usageCountLabel(grouped.total, capped)} · {fileCount} {fileCount === 1 ? "file" : "files"}{#if status !== null}<span role="status">{` · ${status}`}</span>{/if}
     </span>
   </div>
 
@@ -218,7 +220,7 @@
 
   {#if overflow > 0}
     <div class="px-3 py-1 border-t border-hairline text-[11px] text-muted shrink-0">
-      +{overflow}{capped ? "+" : ""} more
+      {usageOverflowLabel(overflow, capped)}
     </div>
   {/if}
 </div>

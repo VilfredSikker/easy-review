@@ -211,7 +211,7 @@ export class TasksAdapter {
     if (held) show(held);
     void this.log(id)
       .then((lines) => {
-        if (set.has(follower)) this.keep(id, lines);
+        if (set.has(follower) && (live || lines.length > 0)) this.keep(id, lines);
       })
       .catch(() => {});
     return () => {

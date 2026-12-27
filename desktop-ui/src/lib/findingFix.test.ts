@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { FindingFix } from "$lib/protocol/generated/FindingFix";
-import { fixLines, sentPromoteBody } from "./findingFix";
+import { fixLines, reseededPromoteBody, sentPromoteBody } from "./findingFix";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const card = readFileSync(join(here, "components", "InlineFinding.svelte"), "utf8");
@@ -64,5 +64,15 @@ describe("finding fix", () => {
   it("sends no body for an unedited thread promote, so the service builds its own escaped one", () => {
     const thread = readFileSync(join(here, "components", "InlineThread.svelte"), "utf8");
     expect(thread).toContain("sentPromoteBody(body, buildPromoteBody())");
+  });
+
+  it("follows the built body until the reader edits it, and reseeds for another source", () => {
+    const seeded = { sourceId: "q-1", body: "old" };
+    const rebuilt = { sourceId: "q-1", body: "new" };
+    expect(reseededPromoteBody("old", seeded, rebuilt)).toBe("new");
+    expect(reseededPromoteBody("typed", seeded, rebuilt)).toBe("typed");
+    expect(reseededPromoteBody("typed", seeded, { sourceId: "q-2", body: "other" })).toBe("other");
+    const modal = readFileSync(join(here, "components", "PromoteModal.svelte"), "utf8");
+    expect(modal).toContain("body = reseededPromoteBody(body, seed, incoming);");
   });
 });

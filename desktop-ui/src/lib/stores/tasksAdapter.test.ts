@@ -31,6 +31,7 @@ function adapter(
   logs = new Map<string, { command_name: string; source: string; text: string }[]>(),
   held: Resource = HELD,
   activeKey: number | null = TAB,
+  fetchedLines = [{ command_name: "review", source: "stdout", text: "host" }],
 ) {
   const sent: Command[] = [];
   const toasts: string[] = [];
@@ -54,7 +55,7 @@ function adapter(
     client: {
       fetch: async (keys: ResourceKey[]) => {
         fetched.push(...keys);
-        const value: Resource = { kind: "task_log", lines: [{ command_name: "review", source: "stdout", text: "host" }] };
+        const value: Resource = { kind: "task_log", lines: fetchedLines };
         return keys.map((key) => ({ key, version: 0, value }));
       },
     },
@@ -197,6 +198,16 @@ describe("TasksAdapter", () => {
     await hostTask.tasks.refreshLogs(null);
     expect(hostTask.fetched).toEqual([{ kind: "task_log", id: "review:1" }]);
     expect(shown).toEqual(["host"]);
+  });
+
+  it("keeps the held lines when a task that is not live comes back empty", async () => {
+    const held = [{ command_name: "review", source: "stdout", text: "kept" }];
+    const { tasks, logs } = adapter(new Map([["review:1", held]]), HELD, TAB, []);
+    const shown: string[][] = [];
+    tasks.follow("review:1", false, (lines) => shown.push(lines.map((l) => l.text)));
+    await settle();
+    expect(shown).toEqual([["kept"]]);
+    expect(logs.get("review:1")).toEqual(held);
   });
 
   it("reads a followed, painted task once per refresh and shows what the cache holds at once", async () => {
