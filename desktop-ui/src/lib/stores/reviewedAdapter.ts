@@ -15,11 +15,9 @@ type Args = Record<string, unknown>;
 interface ReviewedAdapterDeps {
   store: Pick<ResourceStore, "get" | "send" | "whenAt">;
   activeKey: () => TabKey | null;
-  /** Whether `diff(tab)` is held for the active key, so the rows the page draws are that tab's, in every mode. */
   rowsHeld: () => boolean;
 }
 
-/** A tab key is a number, so the first `|` ends it. */
 function pendingId(tab: TabKey, path: string): string {
   return `${tab}|${path}`;
 }
@@ -34,18 +32,7 @@ function flipped(file: FileView, reviewed: boolean): FileView {
   return next;
 }
 
-/**
- * The active tab's reviewed marks and counts, from `reviewed(tab)`. The
- * server counts (A8); a click's
- * checkmark shows at once and stays pending until its `Ack`'s versions are
- * held, and a refused write takes it back. A single-file write waits for both
- * `reviewed(tab)` and `diff(tab)`: the two are fetched on their own, and until
- * both are held the rows the page draws can be the tab the registry left, so a
- * click there would send the new tab's key with the old tab's path, and `r`
- * could read the wrong direction from the old tab's mark.
- */
 export class ReviewedAdapter {
-  /** The checkmarks painted and not yet acknowledged; `click` tells one click's paint from a later one's. */
   private readonly pending = new SvelteMap<string, { reviewed: boolean; click: object }>();
 
   constructor(private readonly deps: ReviewedAdapterDeps) {}
@@ -76,11 +63,6 @@ export class ReviewedAdapter {
     return marked && held ? { ...snap, files, reviewed_count: held.reviewed_count } : { ...snap, files };
   }
 
-  /**
-   * A reviewed write goes through `er_send` keyed to the active tab, and a
-   * bulk review also names the view `reviewed(tab)` was read in; null for any
-   * other command.
-   */
   route(command: string, args: Args = {}): Promise<void> | null {
     const tab = this.deps.activeKey();
     if (tab === null) return null;

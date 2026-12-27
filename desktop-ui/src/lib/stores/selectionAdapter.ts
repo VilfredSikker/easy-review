@@ -7,22 +7,13 @@ type Args = Record<string, unknown>;
 
 interface SelectionAdapterDeps {
   activeKey: () => TabKey | null;
-  /** Whether the page draws the active tab from `diff(tab)`; until it does the view's own selection stays. */
   drawsFromDiff: () => boolean;
   shown: () => PageView | null;
 }
 
-/** The selection moves, by the old command names. */
 const MOVES = new Set(["select_file", "next_file", "prev_file", "next_hunk", "prev_hunk", "jump_to_unreviewed"]);
 
-/**
- * The active tab's selected file and hunk. desktop-ui owns them (A10, ADR
- * 0068): a selection or a move is a function over `diff(tab)` and
- * `reviewed(tab)` and makes no IPC call, and the overlay hands the page the
- * selection as a position in the shown list.
- */
 export class SelectionAdapter {
-  /** Each tab's selection by path, so a list that reorders or filters keeps it. */
   private readonly picked = new SvelteMap<TabKey, Picked>();
 
   constructor(private readonly deps: SelectionAdapterDeps) {}
@@ -52,7 +43,6 @@ export class SelectionAdapter {
 
 type Picked = { path: string; hunk: number };
 
-/** Where a selection or a move lands on `snap`, by the engine's rules; null when it stays. */
 function target(command: string, args: Args, snap: PageView): Picked | null {
   const files = snap.files;
   const selected: FileView | undefined = files[snap.selected_file];

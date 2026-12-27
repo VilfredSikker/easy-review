@@ -18,7 +18,6 @@ function component(name: string): string {
 describe("optimistic local-write call sites", () => {
   it("closes composers before firing local writes", () => {
     const thread = component("InlineThread.svelte");
-    // Local question/note replies stay optimistic and close at once.
     for (const command of [
       "reply_to_thread",
       "resolve_thread",
@@ -30,9 +29,6 @@ describe("optimistic local-write call sites", () => {
     }
     expect(thread).toContain("void app.cmd(deleteCommand,");
     expect(thread).not.toContain("await app.cmd(deleteCommand");
-    // GitHub-kind paths post first: the draft clears only after the await,
-    // and a failure keeps it.
-    // A thread is routed on its GitHub id, not on source or kind.
     expect(thread).toContain("thread.github_id != null");
     expect(thread).toContain('"reply_to_github_thread"');
     expect(thread.indexOf("thread.github_id != null")).toBeLessThan(
@@ -72,8 +68,6 @@ describe("optimistic local-write call sites", () => {
     ]) {
       expect(finding).not.toContain(`await app.cmd("${command}"`);
     }
-    // A promoted finding is posted first; the finding disappears only once
-    // GitHub holds the comment.
     expect(finding).toContain('"promote_finding_to_comment"');
     expect(finding).toContain("{ throwOnError: true }");
     expect(finding).not.toContain('void app.cmd("promote_finding_to_comment"');
@@ -103,16 +97,12 @@ describe("optimistic local-write call sites", () => {
   });
 
   it("fires app-wide chrome writes without waiting on the backend", () => {
-    // The inbox reads and clears go through the inbox adapter, which sends
-    // er_send.
     const inbox = component("InboxView.svelte");
     for (const method of ["markItemsRead", "clearItems"]) {
       expect(inbox).toContain(`void inboxResource.${method}(`);
       expect(inbox).not.toContain(`await inboxResource.${method}(`);
     }
 
-    // The PR pins and Ignore go through the projects adapter, which sends
-    // er_send.
     const sidebar = component("LeftSidebar.svelte");
     const card = component("BranchCard.svelte");
     for (const method of ["savePr", "unsavePr"]) {
@@ -141,7 +131,6 @@ describe("panel chrome is local-first", () => {
   });
 
   it("command palette toggles all three chrome panels through togglePanel", () => {
-    // The View & Layout menu is built in commandPaletteMenus.ts.
     const palette = readFileSync(
       join(dirname(fileURLToPath(import.meta.url)), "..", "commandPaletteMenus.ts"),
       "utf8",

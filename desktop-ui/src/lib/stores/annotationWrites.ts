@@ -19,22 +19,12 @@ import type { ResourceStore } from "./resourceStore";
 
 type Args = Record<string, unknown>;
 
-/**
- * What a write the server has not acknowledged yet shows: the threads it
- * adds, the replies it appends and the threads it takes away. Each row keeps
- * the id the write sends as its `clientId`, so the confirmed row is the same.
- */
 export interface PendingPaint {
   threads: ThreadView[];
   replies: { parentId: string; reply: ThreadMessage }[];
   hidden: string[];
 }
 
-/**
- * `ai` with the pending writes laid over it: their threads after the
- * server's, their replies after a thread's last, the threads they take away
- * left out. A row the server already holds is not drawn twice.
- */
 export function withPending(ai: Ai, paints: readonly PendingPaint[]): Ai {
   if (paints.length === 0) return ai;
   const hidden = new Set(paints.flatMap((paint) => paint.hidden));
@@ -52,7 +42,6 @@ export function withPending(ai: Ai, paints: readonly PendingPaint[]): Ai {
   return { ...ai, threads: [...threads, ...created] };
 }
 
-/** The id prefix each sidecar keeps; a client id with another prefix is replaced on the server. */
 const ID_PREFIX: Record<ThreadView["kind"], string> = { comment: "c", note: "n", question: "q" };
 
 const ROUTED: ReadonlySet<string> = new Set([
@@ -198,9 +187,7 @@ function replyToFinding(a: Args, tab: TabKey, view: PaintedView, ai: Ai | null):
   return { command, paint: { ...NO_PAINT, threads: [paintedThread("comment", parsed, id)] } };
 }
 
-/** A GitHub comment on a diff line; it paints nothing until the push brings it. */
 function addComment(a: Args, tab: TabKey, view: PaintedView): Write | null {
-  // A comment takes a question's line arguments.
   const parsed = parseAddThreadArgs("add_question", a);
   if (!parsed) return null;
   const target = lineTarget(parsed);
@@ -237,7 +224,6 @@ export function annotationWrite(
     case "reply_to_thread":
       return replyToThread(a, tab, view, ai);
     case "reply_to_github_thread": {
-      // Posted to GitHub first, so it paints nothing; the push brings it.
       const parentId = text(pick(a, "parentId", "parent_id")) ?? "";
       return { command: { kind: "reply_to_github_thread", tab, view, parentId, body: text(a.text) ?? "", clientId: text(a.id) } };
     }
@@ -276,7 +262,6 @@ function dismissal(command: string, a: Args, tab: TabKey, view: PaintedView, fin
   return { command: { kind: "dismiss_finding_and_remember", tab, view, findingId, disposition: answer, reason } };
 }
 
-/** A finding, checklist, triage or diagram write; none of them paints. */
 function findingWrite(command: string, a: Args, tab: TabKey, view: PaintedView): Write | null {
   const findingId = text(pick(a, "findingId", "finding_id")) ?? "";
   const responseId = text(pick(a, "responseId", "response_id")) ?? "";
@@ -323,7 +308,6 @@ function page(value: unknown): BrowserAnnotationPage | null {
   return { origin, path, query: text(p.query), hashRoute: text(pick(p, "hashRoute", "hash_route")) };
 }
 
-/** A browser annotation write. The `browser_annotations(tab)` push shows each; none paints. */
 function browserWrite(command: string, a: Args, tab: TabKey, view: PaintedView): Write | null {
   switch (command) {
     case "delete_browser_annotation":
@@ -351,14 +335,6 @@ interface AnnotationWritesDeps {
   shownAi: () => Ai | null;
 }
 
-/**
- * The annotation writes: each goes through `er_send` keyed
- * to the active tab and the view `annotations(tab)` named, so the server
- * refuses one painted on a view the tab left. A create shows its row at once
- * and keeps it pending until every key the `Ack` names is held; the other
- * writes paint nothing, and the push shows the result. An AI-assisted finding
- * reply is a card ask, which `AiAsks` sends.
- */
 export class AnnotationWrites {
   private readonly pending = new SvelteMap<string, PendingPaint>();
 
@@ -385,7 +361,7 @@ export class AnnotationWrites {
     const view = this.view(tab);
     if (!view) throw new Error("The annotations have not loaded yet");
     const write = annotationWrite(command, args, tab, view, this.deps.shownAi());
-    if (!write) return;
+    if (!write) throw new Error(`${command}: the arguments did not parse`);
     const started = performance.now();
     const token = nextOptimisticId({ prefix: "write" });
     if (write.paint) this.pending.set(token, write.paint);

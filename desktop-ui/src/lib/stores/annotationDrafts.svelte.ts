@@ -7,7 +7,6 @@ function createDraft() {
   const draft = $state({
     replyText: "",
     showReply: false,
-    /** Client id of a GitHub reply create, so a retry reconciles. */
     replyClientId: null as string | null,
     replyError: null as string | null,
   });
