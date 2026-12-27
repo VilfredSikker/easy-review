@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { MAX_DRAWN_LINE_CHARS } from "./lineWrap";
 import {
   buildHighlightSides,
+  highlightableText,
   withHunkSpansIfChanged,
   cacheWouldImproveFile,
   fileHasColoredSpans,
@@ -215,5 +216,12 @@ describe("buildHighlightSides", () => {
     );
     expect(newSide.texts).toEqual(["", "ok"]);
     expect(oldSide.texts).toEqual([""]);
+  });
+});
+
+describe("highlightableText", () => {
+  it("blanks a line too long to draw, so one huge fence line cannot hold the worker", () => {
+    expect(highlightableText("x".repeat(MAX_DRAWN_LINE_CHARS + 1))).toBe("");
+    expect(highlightableText("const a = 1;")).toBe("const a = 1;");
   });
 });

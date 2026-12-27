@@ -1,6 +1,6 @@
 import { createBundledHighlighter } from "shiki/core";
 import { createJavaScriptRegexEngine } from "shiki/engine/javascript";
-import type { HighlighterGeneric, ThemeInput } from "shiki";
+import type { HighlighterGeneric } from "shiki";
 import type { SpanView } from "./pageTypes";
 
 const DEFAULT_THEME = "one-dark-pro";
@@ -53,14 +53,12 @@ export type HighlightWorkerRequest =
       kind: "init";
       id: number;
       themeName: string;
-      themeJson?: Record<string, unknown>;
     }
   | {
       kind: "highlight";
       id: number;
       lang: string | null;
       themeName: string;
-      themeJson?: Record<string, unknown>;
       lines: string[];
     };
 
@@ -88,19 +86,7 @@ async function ensureHighlighter(): Promise<WorkerHighlighter> {
   return initPromise;
 }
 
-async function ensureTheme(
-  hl: WorkerHighlighter,
-  themeName: string,
-  themeJson?: Record<string, unknown>,
-): Promise<string> {
-  if (themeJson) {
-    const key = `custom:${themeName}`;
-    if (!loadedThemes.has(key)) {
-      await hl.loadTheme(themeJson as ThemeInput);
-      loadedThemes.add(key);
-    }
-    return (themeJson.name as string | undefined) ?? themeName;
-  }
+async function ensureTheme(hl: WorkerHighlighter, themeName: string): Promise<string> {
   const name: BundledThemeId =
     themeName in bundledThemes ? (themeName as BundledThemeId) : DEFAULT_THEME;
   if (!loadedThemes.has(name)) {
@@ -167,12 +153,12 @@ self.onmessage = (event: MessageEvent<HighlightWorkerRequest>) => {
     try {
       if (msg.kind === "init") {
         const hl = await ensureHighlighter();
-        await ensureTheme(hl, msg.themeName, msg.themeJson);
+        await ensureTheme(hl, msg.themeName);
         self.postMessage({ kind: "init", id: msg.id } satisfies HighlightWorkerResponse);
         return;
       }
 
-      const { id, lang, themeName, themeJson, lines } = msg;
+      const { id, lang, themeName, lines } = msg;
       if (!lang || lines.length === 0) {
         const empty = lines.map(() => [] as SpanView[]);
         self.postMessage({ kind: "highlight", id, spans: empty } satisfies HighlightWorkerResponse);
@@ -180,7 +166,7 @@ self.onmessage = (event: MessageEvent<HighlightWorkerRequest>) => {
       }
 
       const hl = await ensureHighlighter();
-      const resolvedTheme = await ensureTheme(hl, themeName, themeJson);
+      const resolvedTheme = await ensureTheme(hl, themeName);
       const langReady = await ensureLang(hl, lang);
       if (!langReady || !loadedLangs.has(lang as BundledLangId)) {
         const empty = lines.map(() => [] as SpanView[]);

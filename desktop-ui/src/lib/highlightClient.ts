@@ -1,4 +1,5 @@
 import HighlightWorker from "./highlightWorker?worker";
+import { highlightableText } from "./highlightPlan";
 import type { SyntaxTheme } from "./syntaxThemes";
 import type { SpanView } from "./pageTypes";
 import type {
@@ -63,7 +64,6 @@ export function warmHighlightWorker(theme: SyntaxTheme): void {
     kind: "init",
     id,
     themeName: theme.shikiName,
-    themeJson: theme.customJson,
   };
   void postRequest(request, "init").catch(() => {});
 }
@@ -81,8 +81,7 @@ export function highlightLines(
     id,
     lang,
     themeName: theme.shikiName,
-    themeJson: theme.customJson,
-    lines,
+    lines: lines.map(highlightableText),
   };
 
   return postRequest(request, "highlight") as Promise<SpanView[][]>;

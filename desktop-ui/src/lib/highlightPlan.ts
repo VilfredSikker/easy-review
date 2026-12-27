@@ -12,6 +12,10 @@ interface HighlightSide {
   refs: LineRef[];
 }
 
+export function highlightableText(text: string): string {
+  return isLongLine(text) ? "" : text;
+}
+
 export function buildHighlightSides(file: FileView): {
   newSide: HighlightSide;
   oldSide: HighlightSide;
@@ -25,7 +29,7 @@ export function buildHighlightSides(file: FileView): {
       const line = hunk.lines[lineIdx];
       if (line.kind === "fold") continue;
       const ref = { hunkIdx, lineIdx };
-      const text = isLongLine(line.text) ? "" : line.text;
+      const text = highlightableText(line.text);
       if (line.kind !== "del") {
         newSide.texts.push(text);
         newSide.refs.push(ref);
