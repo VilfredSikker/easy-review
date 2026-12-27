@@ -93,11 +93,14 @@ export function collectMatches(
  * `identifier`. Input order is preserved (callers supply rows in render
  * order, so results stay grouped by file).
  */
+export const USAGE_MATCH_CAP = 5000;
+
 export function collectUsageLines(
   sources: Iterable<UsageSource>,
   identifier: string,
+  maxMatches = USAGE_MATCH_CAP,
 ): UsageLine[] {
-  return collectMatches(sources, identifier, IDENTIFIER_MATCH_OPTIONS, Infinity).lines;
+  return collectMatches(sources, identifier, IDENTIFIER_MATCH_OPTIONS, maxMatches).lines;
 }
 
 export interface UsageGroup {

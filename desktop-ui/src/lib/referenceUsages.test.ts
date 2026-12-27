@@ -5,6 +5,7 @@ import {
   collectMatches,
   collectUsageLines,
   groupUsagesByFile,
+  USAGE_MATCH_CAP,
   usageContext,
   usagePreview,
   usagesPopoverKeyAction,
@@ -21,6 +22,12 @@ const src = (rowIdx: number, filePath: string, lineNum: number | null, text: str
 });
 
 describe("collectUsageLines", () => {
+  it("stops collecting at the cap, so a common identifier over a huge diff stays bounded", () => {
+    const sources = Array.from({ length: USAGE_MATCH_CAP + 50 }, (_, i) => src(i, "a.ts", i + 1, "foo"));
+    expect(collectUsageLines(sources, "foo")).toHaveLength(USAGE_MATCH_CAP);
+    expect(collectUsageLines(sources, "foo", 10)).toHaveLength(10);
+  });
+
   it("keeps only lines with whole-word matches, preserving order", () => {
     const sources = [
       src(0, "a.ts", 1, "const foo = 1;"),
