@@ -475,10 +475,6 @@ fn start_arena_run_with_kind(
     let mut rounds = effective_arena_rounds(params.rounds);
     if params.reviewers.len() == 1 {
         rounds = 1;
-    } else if params.reviewers.len() < MIN_QUORUM {
-        anyhow::bail!("arena requires at least {MIN_QUORUM} reviewers");
-    } else if rounds > 1 && params.reviewers.len() < MIN_QUORUM {
-        anyhow::bail!("arena requires at least {MIN_QUORUM} reviewers for {rounds} rounds");
     }
 
     if raw_diff.trim().is_empty() {
@@ -1185,11 +1181,7 @@ pub(super) fn run_round1_parallel(
         }));
     }
 
-    for handle in handles {
-        if handle.join().is_err() {
-            anyhow::bail!("round 1 reviewer thread panicked");
-        }
-    }
+    join_reviewers(handles, &control, 1)?;
 
     Ok(Round1ParallelOutcome {
         ok: Arc::try_unwrap(ok)
@@ -1334,11 +1326,7 @@ pub(super) fn run_round2_parallel(
         }));
     }
 
-    for handle in handles {
-        if handle.join().is_err() {
-            anyhow::bail!("round {round} reviewer thread panicked");
-        }
-    }
+    join_reviewers(handles, &control, round)?;
 
     Ok(Round2ParallelOutcome {
         ok: Arc::try_unwrap(ok)
@@ -1792,6 +1780,24 @@ fn active_reviewers<'a>(run: &'a ArenaRun, all: &'a [Reviewer]) -> Vec<&'a Revie
                 .unwrap_or(false)
         })
         .collect()
+}
+
+fn join_reviewers(
+    handles: Vec<thread::JoinHandle<()>>,
+    control: &ArenaRunControl,
+    round: impl std::fmt::Display,
+) -> Result<()> {
+    let mut panicked = false;
+    for handle in handles {
+        if handle.join().is_err() && !panicked {
+            panicked = true;
+            control.cancel();
+        }
+    }
+    if panicked {
+        bail!("round {round} reviewer thread panicked");
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -2288,5 +2294,21 @@ mod tests {
         assert_eq!(arbiter.provider_id, "alpha");
         assert_eq!(arbiter.model_id, "a");
         assert!(cross_model_arbiter(&hub, &[], &finders).is_err());
+    }
+
+    #[test]
+    fn a_panicked_reviewer_cancels_the_others() {
+        let controls = super::super::control::ArenaRunControls::default();
+        let control = controls.new_control("run-1", "/tmp/er-test.test");
+        let cancel = control.cancel_flag();
+        let waiter = thread::spawn(move || {
+            while !cancel.load(Ordering::SeqCst) {
+                thread::sleep(std::time::Duration::from_millis(5));
+            }
+        });
+        let panicked = thread::spawn(|| panic!("reviewer failed"));
+        let joined = join_reviewers(vec![panicked, waiter], &control, 1);
+        assert!(joined.is_err());
+        assert!(control.is_cancelled());
     }
 }
