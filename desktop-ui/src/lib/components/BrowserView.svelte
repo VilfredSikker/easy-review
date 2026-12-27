@@ -63,7 +63,6 @@
   const nativeWebviewVisible = $derived(showBrowserPane);
 
   let urlInput = $state(browser.address);
-  /** True while the URL bar has focus — blocks poll-driven overwrites while typing. */
   let urlBarFocused = $state(false);
   let urlEl = $state<HTMLInputElement | null>(null);
   const iconBtn =
@@ -166,7 +165,6 @@
   }
   let lastUrlSyncTab = $state<TabKey | null | undefined>(undefined);
   let lastSnapUrl = $state(browser.address);
-  /** Native child webview pane (transparent hole in the main UI). */
   let browserPaneEl = $state<HTMLDivElement | null>(null);
   let paneWidth = $state(0);
   let paneHeight = $state(0);
@@ -367,7 +365,6 @@
   let readiedDocument: string | null = null;
 
   let readinessTimer: ReturnType<typeof setTimeout> | null = null;
-  /** Avoid re-arming the readiness timer on every snapshot poll. */
   let readinessContextKey = $state<string | null>(null);
 
   function annotationReadinessKey(): string {
@@ -515,8 +512,6 @@
     void browser.setAnnotateMode(false);
   }
 
-  // Two-step inline confirm (native confirm() is a no-op in the Tauri webview).
-
   async function clearAnnotationsPage() {
     const onPage = pageAnnotations(pageView.current?.browser_annotations?.rows ?? [], currentPageUrl());
     if (onPage.length === 0) return;
@@ -548,10 +543,8 @@
     syncMarkersToPage(true);
   }
 
-  /** Any of these means the page script is alive and answering. */
   const READY_MARKERS = ["__er_location", "__er_ready"];
 
-  /** Checked in order; the first that returns true has handled the payload. */
   const PAYLOAD_HANDLERS: ((data: Record<string, unknown>) => boolean)[] = [
     (data) => {
       if (data.__er_annotate_off !== true) return false;
@@ -651,8 +644,6 @@
     void sendMarkers([]);
   });
 
-  // Sync URL bar from tab state when switching tabs or when committed URL changes
-  // (Go, in-page navigation) — never while the user is typing (snapshot polls).
   $effect(() => {
     const tab = activeTab;
     const snapUrl = browser.address;

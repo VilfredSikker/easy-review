@@ -40,8 +40,6 @@
   const onPrView = $derived(
     prViewOverride ?? activeDiffSource(pageView.current?.mode, pageView.current?.tour?.scope) === "pr",
   );
-  // The Gate (CONTEXT.md) the right panel and the diff use, so the three lists
-  // never disagree about which findings exist.
   const minTrust = $derived(ai ? findingsVisibility.minTrust(ai.min_trust_default) : "informational");
   const view = $derived(overviewFindingsView(ai, minTrust));
   const caption = $derived(lensCaption(view.lenses, view.reviewerCount));
@@ -67,7 +65,6 @@
     await navigateToFinding(finding, diffLists);
   }
 
-  // Resolve keeps the finding, dimmed, where Dismiss removes it (ADR 0047).
   function toggleResolved(finding: FlatFinding) {
     const command = finding.resolved ? "unresolve_finding" : "resolve_finding";
     void app.cmd(command, { findingId: finding.id });
@@ -193,7 +190,6 @@
       >{detachedFindingsLine(view.detachedCount)}</button>
     {/if}
     {#if view.gatedCount > 0}
-      <!-- Said out loud because a list that is quietly shorter is how people stop trusting it. -->
       <p class="m-0 mt-1.5 text-[11.5px] text-fg-3">{view.gatedCount} below the confidence gate</p>
     {/if}
   {/if}

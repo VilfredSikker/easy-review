@@ -35,10 +35,6 @@
     thread: ThreadView;
     hunk_idx: number;
     variant?: "inline" | "panel";
-    /**
-     * Anchored on a document line outside the diff (ADR 0041), which hides
-     * Promote. Worked out from the snapshot when left unset.
-     */
     documentAnchored?: boolean;
   }
 
@@ -47,7 +43,6 @@
 
   const isQuestion = $derived(thread.kind === "question");
   const isNote = $derived(thread.kind === "note");
-  // Questions and notes are private, local-only, yellow-accented.
   const isLocal = $derived(isQuestion || isNote);
   const isPromoted = $derived(thread.promoted_to != null);
 
@@ -84,9 +79,6 @@
     return "bg-add-fg text-on-accent";
   }
 
-  // Native confirm() is a no-op in the Tauri webview (returns false, shows no
-  // dialog), which silently aborted deletes of threads with replies. Use an
-  // inline two-step confirm instead; the backend cascade-deletes root + replies.
   let confirmingDelete = $state(false);
   const deleteCommand = $derived(threadDeleteCommand(thread));
   const deleteTitle = $derived.by(() => {
@@ -96,8 +88,6 @@
   let confirmDeleteTimer: ReturnType<typeof setTimeout> | undefined;
 
   function deleteThread() {
-    // Guard before touching the confirm state: a blocked paint must not eat
-    // the user's confirm click.
     if (thread.replies.length > 0 && !confirmingDelete) {
       confirmingDelete = true;
       clearTimeout(confirmDeleteTimer);
@@ -148,11 +138,6 @@
     draft.showReply = false;
   }
 
-  // Post-then-ask is one gesture: the AI answers the thread as it stands after
-  // the reply lands, so the two commands must run in order. A local reply is
-  // optimistic and rolls back on failure without throwing, so whether it
-  // landed is read off the snapshot once the write settles. A GitHub reply
-  // throws on failure, and the AI step is skipped.
   async function replyAndAskAi() {
     const text = draft.replyText.trim();
     if (!text) return;
@@ -167,7 +152,6 @@
     draft.showReply = false;
     await posted;
     if (ownReplyCount(pageView.current, thread.id, text) <= before) {
-      // Give the text back for a retry unless the reviewer has started anew.
       if (!draft.replyText) {
         draft.replyText = text;
         draft.showReply = true;
@@ -203,8 +187,6 @@
     void app.cmd("promote_to_note", { id: thread.id, body: buildPromoteBody() });
   }
 
-  // One click: an empty prompt makes the backend answer with the kind's own
-  // prompt. Typed context goes through the reply box's Ask AI instead.
   async function askAi() {
     await app.cmd("ask_ai", { threadId: thread.id, prompt: "" });
   }
@@ -366,7 +348,6 @@
     </div>
   {/each}
 
-  <!-- Reply box: roots only (ADR 0008). -->
   {#if draft.showReply}
     <form
       class="flex gap-1.5"

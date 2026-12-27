@@ -19,9 +19,6 @@
   const pillars = $derived(tour?.available ? tour.pillars : []);
   const age = $derived(tour?.createdAt ? shortAge(tour.createdAt) : "");
 
-  /** One line for the list: the pillar's summary, or the first line of its
-   *  description on a tour written before pillars had one, with the inline
-   *  markdown marks dropped since the row truncates rather than renders. */
   function summaryLine(p: Pillar): string {
     const source = p.summaryMarkdown?.trim() || p.descriptionMarkdown;
     const first = source.split(/\n\s*\n/u)[0] ?? "";

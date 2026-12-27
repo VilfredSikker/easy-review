@@ -45,7 +45,6 @@
 
   interface Props {
     collapsed?: boolean;
-    /** Override pinned items (currently no snapshot field — story-time injection). */
     pinnedOverride?: PinnedItem[];
   }
   const { collapsed = false, pinnedOverride }: Props = $props();
@@ -57,8 +56,6 @@
   const loadingPrList = $derived(prListRefreshing(resources));
   $effect(() => resources.show(JOBS));
   const activeTab = $derived(tabsResource.activeTab);
-  // Counted per PR like the Inbox rows (and InboxPanel's badge), so the
-  // collapsed rail's badge matches what a click lands on.
   const unreadPrs = $derived(
     collapsed
       ? groupInboxThreads(inboxResource.items, projects).filter(isThreadUnread).length
@@ -75,7 +72,6 @@
   const releaseUrl = $derived(sessionResource.update?.release_url ?? null);
 
   $effect(() => {
-    // Offline / rate-limit: the pill stays hidden.
     sessionResource.checkUpdate().catch(() => {});
   });
 
@@ -120,11 +116,7 @@
       (latestVersion
         ? `https://github.com/VilfredSikker/easy-review/releases/tag/v${latestVersion}`
         : "https://github.com/VilfredSikker/easy-review/releases/latest");
-    try {
-      await invoke("open_url_in_browser", { url });
-    } catch {
-      // ignore
-    }
+    await invoke("open_url_in_browser", { url }).catch(() => {});
   }
 
   function projectFromPath(path: string): string {
@@ -164,21 +156,15 @@
   const PROJECT_MENU_EST_HEIGHT = 200;
   const _BRANCH_PICKER_EST_HEIGHT = 256;
   const ROW_MENU_EST_HEIGHT = 176;
-  /** Settings footer + gap — keep menus above it when flipping. */
   const SIDEBAR_FOOTER_RESERVE_PX = 52;
   let syncingProject = $state<string | null>(null);
   let pendingDeleteProjectId = $state<string | null>(null);
   let pendingDeleteTimer: ReturnType<typeof setTimeout> | null = null;
 
-  // Project-row drag reorder. `dragFrom` is the source index in the displayed
-  // list (search disables drag). `dropAt` is the insertion gap (0..=len).
-  // `pendingOrder` is an optimistic id list until `reorder_projects` returns.
   let dragFrom = $state<number | null>(null);
   let dropAt = $state<number | null>(null);
   let pendingOrder = $state<string[] | null>(null);
 
-  // Section drag reorder. `sectionDragFrom` is the source index in
-  // `sectionOrder.order`. `sectionDropAt` is the insertion gap (0..=len).
   let sectionDragFrom = $state<number | null>(null);
   let sectionDropAt = $state<number | null>(null);
 
@@ -564,7 +550,6 @@
     }
   }
 
-  // Row action menu — one "..." trigger per PR/branch row, hoisted dropdown.
   type RowActionMenu =
     | {
         kind: "pr";
@@ -629,8 +614,6 @@
       closeRowActionMenu();
       return;
     }
-    // Sync is always available for a branch row; Triage needs a remote; Remove
-    // only shows for non-current, non-active branches.
     const itemCount =
       1 + (project.remote ? 1 : 0) + (!isCurrent && !isActiveView ? 1 : 0);
     if (itemCount === 0) return;
@@ -777,11 +760,7 @@
 
   let pendingPrOpen = $state<{ project: ProjectView; prNumber: number; hint?: PrInfo } | null>(null);
 
-  /** A PR click asks "new tab or here?" (P1C's modal) unless the click already
-   *  said (⌘/middle-click), the reader opted out, the PR is open in a tab, or
-   *  there is no tab to replace. */
   async function openPr(project: ProjectView, prNumber: number, headRef: string, e: MouseEvent, hint?: PrInfo) {
-    // Clear any pending hover-prefetch timer for this PR — the click supersedes it.
     cancelPrPrefetch(project.id, prNumber);
     if (onRepoHome && isPrShownInTab(project, { number: prNumber, head_ref: headRef }, activeTab)) {
       await openActiveTab(nav);
@@ -906,7 +885,6 @@
 {:else}
 
 <aside class="w-[284px] bg-surface border-r border-hairline shrink-0 flex flex-col h-full overflow-hidden transition-[width] duration-200">
-  <!-- Scrollable content; Settings footer is fixed at bottom outside this wrapper. -->
   <div class="flex-1 overflow-y-auto min-h-0">
   <div class="px-2 pt-2 pb-2 space-y-0.5">
     <button type="button"
@@ -1031,7 +1009,6 @@
                 <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" class="shrink-0 text-muted transition-transform {open ? '' : '-rotate-90'}">
                   <path d="M6 9l6 6 6-6"/>
                 </svg>
-                <!-- Monogram tile: colour is a hash of the name so it survives reorder and search. -->
                 <span
                   class="w-4 h-4 rounded-[4px] grid place-items-center text-[9.5px] font-bold shrink-0"
                   style="background:{projectColorVar(project.name)};color:{projectTileInk(theme, project.name)}"
@@ -1057,7 +1034,6 @@
               </button>
             </div>
 
-            <!-- 3-dot dropdown menu — matches new-tab menu pattern -->
             {#if projectMenuOpen === project.id && projectMenuAnchor}
               <!-- svelte-ignore a11y_click_events_have_key_events -->
               <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -1330,7 +1306,6 @@
                         onauxclick={(e) => { if (e.button === 1) openBranch(project, br.name, e); }}
                         class="w-full flex items-center gap-2 px-2 py-1 rounded-md text-[12px] text-left pr-7 {(isActiveView || branchPending) ? 'bg-hover text-fg font-medium' : 'text-fg-3 hover:bg-hover'}"
                       >
-                        <!-- Tracker square: purple glow marks the branch open in the active tab. -->
                         <span
                           class="w-[7px] h-[7px] rounded-[2px] shrink-0 mt-px {trackerClass(br.is_merged, isActiveView)}"
                         ></span>
@@ -1451,7 +1426,6 @@
       {:else if projects.length > 0 && sidebarSearchNeedle}
         <div class="px-2 py-2 text-[12px] text-muted">No matching projects, branches, or PRs.</div>
       {:else}
-        <!-- Fallback: legacy single project derived from worktrees -->
         <div class="flex items-center gap-2 px-2 py-1.5 rounded-md hover:bg-hover text-[12px] text-fg-2">
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
           <span class="truncate">{fallbackProjectName}</span>

@@ -49,7 +49,6 @@
       .filter((p) => threads.some((t) => t.projectId === p.id))
       .sort((a, b) => a.name.localeCompare(b.name)),
   );
-  // A remembered filter for a project that has since gone quiet falls back to all.
   const projectId = $derived(
     projectOptions.some((p) => p.id === inboxView.projectId) ? inboxView.projectId : "all",
   );
@@ -75,8 +74,6 @@
 
   function setReadFilter(value: InboxReadFilter) {
     inboxView.read = value;
-    // A switch of filter is a fresh look: drop a selection the new filter
-    // would only show because it is pinned.
     const sel = inboxView.selectedKey ? threads.find((t) => t.key === inboxView.selectedKey) : null;
     if (sel && filterInboxThreads([sel], { read: value, projectId: "all", category: "all" }).length === 0) {
       inboxView.selectedKey = null;
@@ -96,11 +93,7 @@
   function select(thread: InboxThread) {
     inboxView.selectedKey = thread.key;
     markThreadRead(thread);
-    // Warm the open while the reader looks at the timeline. Not app.cmd: the
-    // old command returns (), which app.cmd would store as the snapshot.
-    sendPrefetch("prefetch_inbox_item", { id: thread.latest.id }).catch(() => {
-      // Background warmup; a failed one only means a cold open.
-    });
+    sendPrefetch("prefetch_inbox_item", { id: thread.latest.id }).catch(() => {});
   }
 
   async function step(direction: 1 | -1) {
@@ -115,7 +108,6 @@
     void openActiveTab(nav);
   }
 
-  /** The open failed (no project for the target) when the active tab is not the target. */
   function landedOn(thread: InboxThread): boolean {
     const active = tabsResource.activeTab;
     if (!active) return false;
@@ -168,8 +160,6 @@
   const openReq = $derived(pendingOpen ? openRequest(pendingOpen) : null);
   const activeTabLabel = $derived(tabs.find((t) => t.is_active)?.label ?? null);
 
-  // Both act on the rows shown, not the whole inbox: they sit beside the
-  // project and type filters, and the toast counts what was shown.
   function markAllRead() {
     const unread = visible.filter(isThreadUnread);
     if (unread.length === 0) return;
@@ -184,16 +174,12 @@
     app.showToast("success", `Cleared ${n} read`);
   }
 
-  // Registered after the global handler (keyboard.ts), which leaves bare keys
-  // alone while the Inbox page is shown so j/k move rows, not diff files.
   $effect(() => {
     function onKeydown(e: KeyboardEvent) {
-      // Full-window overlays own Esc and the bare keys while they are up.
       if (commandPalette.open || arena.overlayOpen || app.showEmptyState) return;
       if (e.metaKey || e.ctrlKey || e.altKey || document.querySelector("[data-modal]")) return;
       const target = e.target as HTMLElement;
       if (["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName) || target.isContentEditable) return;
-      // Esc in a field only blurs it (the global handler does that); a second Esc leaves.
       if (e.key === "Escape") void nav.leave();
       else if (e.key === "j" || e.key === "k") void step(e.key === "j" ? 1 : -1);
       else if (e.key === "u" && selected) markThreadRead(selected);

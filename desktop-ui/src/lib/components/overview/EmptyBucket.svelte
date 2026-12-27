@@ -16,14 +16,12 @@
 
   const { snapshot: snapshotOverride }: Props = $props();
   const snap = $derived(snapshotOverride !== undefined ? snapshotOverride : pageView.current);
-  // A story passes its own snapshot; the page reads the tabs adapter.
   const activeRow = $derived(
     snapshotOverride !== undefined ? snapshotOverride?.tabs.find((t) => t.is_active) : (tabsResource.activeTab ?? undefined),
   );
   const copy = $derived(emptyBucketCopy(snap));
   const scope = $derived(reviewScopeFromMode(snap?.mode));
   const prNumber = $derived(resolveActivePrNumber(snap ?? null));
-  // The same review flow as the Overview's AI review button and ⌘K → a → r.
   const reviewCmd = $derived(reviewFlowCommand(snap ?? null, scope));
   const flowBusy = $derived(reviewFlowControls(snap?.review_flow).busy);
   const toggle = $derived(
