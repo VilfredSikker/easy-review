@@ -21,6 +21,7 @@ use er_store::kinds::memory_feedback::collect_feedback;
 use er_store::ArtifactStore;
 
 use super::{status, SetupRequest, SetupRun, STEP_GITHUB_FEEDBACK};
+use crate::agent_jobs::feedback_condense::{condense, reply_threads, Condensed, ReplyThread};
 use crate::agent_jobs::memory_condense::rule_input;
 
 pub const READ_AGAIN_ACTION: &str = "read_again";
@@ -78,6 +79,7 @@ pub struct Read {
     proposed: Vec<MemoryEntry>,
     viewer_downs: Vec<FeedbackEvent>,
     authors: Authors,
+    replies: Option<Vec<ReplyThread>>,
 }
 
 impl Read {
@@ -93,6 +95,7 @@ impl Read {
             proposed: Vec::new(),
             viewer_downs: Vec::new(),
             authors: Authors::default(),
+            replies: None,
         }
     }
 
@@ -106,6 +109,12 @@ impl Read {
 
     pub fn proposed(&self) -> &[MemoryEntry] {
         &self.proposed
+    }
+
+    pub fn condense(&self, run: &SetupRun<'_>, run_id: &str) -> Option<Condensed> {
+        self.replies
+            .as_deref()
+            .map(|threads| condense(run, threads, run_id))
     }
 
     pub fn proposes(&self) -> bool {
@@ -264,6 +273,11 @@ pub fn read(run: &SetupRun<'_>, run_id: &str) -> Read {
         took_ms: elapsed(started),
         proposed,
         viewer_downs: viewer_downs(&harvest, &authors),
+        replies: run
+            .config
+            .repo_setup
+            .github_feedback_agent_pass
+            .then(|| reply_threads(&harvest, &authors)),
         authors,
     }
 }

@@ -132,4 +132,10 @@ describe("memoryPageModel", () => {
       "From GitHub votes at setup",
     );
   });
+
+  it("names the GitHub replies and PRs behind an entry the agent pass proposed", () => {
+    const replies = { flow: "github_replies", pr: null, prs: [11, 12] };
+    expect(provenanceLine(row({ proposedBy: replies }))).toBe("From GitHub replies at setup · on PRs #11, #12");
+    expect(provenanceLine(row({ proposedBy: { ...replies, prs: [11] } }))).toBe("From GitHub replies at setup · on PR #11");
+  });
 });

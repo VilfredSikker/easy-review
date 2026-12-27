@@ -581,6 +581,13 @@ fn step_offer(
             step.note.as_deref().and_then(note_text).map(str::to_string),
             Some(READ_AGAIN_ACTION.to_string()),
         ),
+        super::STEP_GITHUB_REPLIES => (
+            step.note
+                .as_deref()
+                .and_then(crate::agent_jobs::feedback_condense::note_text)
+                .map(str::to_string),
+            None,
+        ),
         _ => (None, None),
     }
 }
@@ -764,7 +771,8 @@ fn plan_wire(facts: &SetupFacts) -> wire::RepoSetupPlan {
         repo: plan.request.name(),
         default_branch: plan.request.default_branch.clone(),
         commit: short(&plan.commit).to_string(),
-        agent_calls: u32::try_from(plan.agent_calls()).unwrap_or(u32::MAX),
+        agent_calls: u32::try_from(plan.agent_calls(&facts.suggest, super::FeedbackChoice::Config))
+            .unwrap_or(u32::MAX),
         github_calls: u32::try_from(
             plan.github_calls(&facts.suggest, super::FeedbackChoice::Config),
         )

@@ -13,6 +13,7 @@ const STEPS: Record<string, string> = {
   digest_instructions: "Read instruction files",
   rank_risk_rules: "Write risk rules",
   read_github_feedback: "GitHub feedback",
+  condense_github_replies: "Condense GitHub replies",
   write_results: "Save the results",
   clear_not_now: "Clear “Not now”",
 };
