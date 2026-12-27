@@ -460,6 +460,27 @@ async fn load_queue(
     Ok((owner, name, project_name, prs))
 }
 
+const ENRICH_CONCURRENCY: usize = 4;
+
+fn bounded_blocking<R, F>(
+    gate: &std::sync::Arc<tokio::sync::Semaphore>,
+    work: F,
+) -> tokio::task::JoinHandle<Option<R>>
+where
+    F: FnOnce() -> R + Send + 'static,
+    R: Send + 'static,
+{
+    let gate = std::sync::Arc::clone(gate);
+    tokio::spawn(async move {
+        let _permit = gate.acquire_owned().await.ok()?;
+        tokio::task::spawn_blocking(work).await.ok()
+    })
+}
+
+fn enrich_gate() -> std::sync::Arc<tokio::sync::Semaphore> {
+    std::sync::Arc::new(tokio::sync::Semaphore::new(ENRICH_CONCURRENCY))
+}
+
 async fn enrich_production_lines(
     ports: &Ports,
     owner: &str,
@@ -467,6 +488,7 @@ async fn enrich_production_lines(
     prs: &mut [QueuePr],
     max_enrich: usize,
 ) {
+    let gate = enrich_gate();
     let jobs: Vec<_> = prs
         .iter()
         .take(max_enrich)
@@ -477,7 +499,7 @@ async fn enrich_production_lines(
             let ports = ports.clone();
             (
                 number,
-                tokio::task::spawn_blocking(move || {
+                bounded_blocking(&gate, move || {
                     gh_pr_prod_diff_stats(&ports, &owner, &repo, number)
                 }),
             )
@@ -485,7 +507,7 @@ async fn enrich_production_lines(
         .collect();
     let mut by_number = std::collections::HashMap::new();
     for (number, handle) in jobs {
-        if let Ok(Ok(stats)) = handle.await {
+        if let Ok(Some(Ok(stats))) = handle.await {
             by_number.insert(number, stats.production.lines_changed() as u64);
         }
     }
@@ -497,6 +519,7 @@ async fn enrich_production_lines(
 }
 
 async fn enrich_ci(ports: &Ports, owner: &str, repo: &str, prs: &mut [QueuePr], max_enrich: usize) {
+    let gate = enrich_gate();
     let jobs: Vec<_> = prs
         .iter()
         .take(max_enrich)
@@ -507,7 +530,7 @@ async fn enrich_ci(ports: &Ports, owner: &str, repo: &str, prs: &mut [QueuePr], 
             let ports = ports.clone();
             (
                 number,
-                tokio::task::spawn_blocking(move || {
+                bounded_blocking(&gate, move || {
                     headless::checks_state(&ports, &owner, &repo, number)
                 }),
             )
@@ -515,7 +538,7 @@ async fn enrich_ci(ports: &Ports, owner: &str, repo: &str, prs: &mut [QueuePr], 
         .collect();
     let mut by_number = std::collections::HashMap::new();
     for (number, handle) in jobs {
-        if let Ok(state) = handle.await {
+        if let Ok(Some(state)) = handle.await {
             by_number.insert(number, state);
         }
     }
@@ -739,6 +762,7 @@ async fn query_cross_repo(
     let mut tagged: Vec<TaggedRankedPr<'_>> = Vec::new();
     let mut batches: Vec<(String, String, String, Vec<QueuePr>)> = Vec::new();
 
+    let gate = enrich_gate();
     let mut list_jobs = Vec::new();
     for project in &file.projects {
         let Some(remote) = project.remote.as_deref() else {
@@ -750,11 +774,18 @@ async fn query_cross_repo(
         let project_name = project.name.clone();
         list_jobs.push((project_name, owner.clone(), name.clone(), {
             let ports = ports.clone();
-            tokio::task::spawn_blocking(move || headless::open_queue(&ports, &owner, &name, 50))
+            bounded_blocking(&gate, move || {
+                headless::open_queue(&ports, &owner, &name, 50)
+            })
         }));
     }
     for (project_name, owner, name, handle) in list_jobs {
-        let prs = handle.await.ok().and_then(|r| r.ok()).unwrap_or_default();
+        let prs = handle
+            .await
+            .ok()
+            .flatten()
+            .and_then(|r| r.ok())
+            .unwrap_or_default();
         batches.push((project_name, owner, name, prs));
     }
 
@@ -1840,6 +1871,43 @@ mod tests {
             "changed_files": 1,
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn enrichment_runs_at_most_a_few_github_reads_at_once() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap();
+        let in_flight = std::sync::Arc::new(AtomicUsize::new(0));
+        let peak = std::sync::Arc::new(AtomicUsize::new(0));
+        let done = runtime.block_on(async {
+            let gate = enrich_gate();
+            let jobs: Vec<_> = (0..16)
+                .map(|_| {
+                    let in_flight = std::sync::Arc::clone(&in_flight);
+                    let peak = std::sync::Arc::clone(&peak);
+                    bounded_blocking(&gate, move || {
+                        let now = in_flight.fetch_add(1, Ordering::SeqCst) + 1;
+                        peak.fetch_max(now, Ordering::SeqCst);
+                        std::thread::sleep(std::time::Duration::from_millis(20));
+                        in_flight.fetch_sub(1, Ordering::SeqCst);
+                    })
+                })
+                .collect();
+            let mut done = 0;
+            for job in jobs {
+                if job.await.unwrap().is_some() {
+                    done += 1;
+                }
+            }
+            done
+        });
+        assert_eq!(done, 16);
+        let peak = peak.load(Ordering::SeqCst);
+        assert!(peak <= ENRICH_CONCURRENCY, "{peak} reads ran at once");
     }
 
     #[test]
