@@ -230,13 +230,18 @@ impl FlowRunner {
         let runner = self.clone();
         // Unnamed on purpose: the storage guard lets only unnamed worker
         // threads use a process-wide test root.
-        let _ = thread::Builder::new().spawn(move || {
+        let pending = Arc::clone(&self.advance_pending);
+        let spawned = thread::Builder::new().spawn(move || {
             runner.advance_pending.store(false, Ordering::Release);
             let mut guard = runner.lock();
             let SharedFlows { flows, host, .. } = &mut *guard;
             flows.advance_review_flows(host);
             runner.send_update(&mut guard);
         });
+        if let Err(error) = spawned {
+            pending.store(false, Ordering::Release);
+            log::warn!("review flow advance not started: {error}");
+        }
     }
 
     /// Load-time recovery of the named buckets. Stale arena runs and a dead
