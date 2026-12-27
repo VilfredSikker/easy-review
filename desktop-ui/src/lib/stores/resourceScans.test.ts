@@ -214,10 +214,10 @@ describe("resource source scans", () => {
     const callers = sources().filter((f) => old.test(stripped(f)));
     expect(callers).toEqual([]);
     const reads = stripped(join("lib", "stores", "annotationReads.ts"));
-    for (const kind of ["review_json", "review_revisions", "browser_asset"]) {
+    for (const kind of ["review_json", "browser_asset"]) {
       expect(reads).toContain(`kind: "${kind}"`);
     }
-    expect(reads.match(/annotationsResource\.fetchedTab\(\)/g)).toHaveLength(3);
+    expect(reads.match(/annotationsResource\.fetchedTab\(\)/g)).toHaveLength(2);
     expect(reads).not.toMatch(/\bapp\b|\.mode\b/);
     expect(reads).not.toContain('kind: "annotation_screenshot"');
   });

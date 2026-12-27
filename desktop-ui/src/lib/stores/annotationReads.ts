@@ -2,7 +2,6 @@ import { resourceClient } from "$lib/protocol/client";
 import type { ErError } from "$lib/protocol/generated/ErError";
 import type { Resource } from "$lib/protocol/generated/Resource";
 import type { ResourceKey } from "$lib/protocol/generated/ResourceKey";
-import type { ReviewRevision } from "$lib/protocol/generated/ReviewRevision";
 import type { TabKey } from "$lib/protocol/generated/TabKey";
 import { annotationsResource } from "./annotationsResource.svelte";
 
@@ -23,13 +22,6 @@ export async function readReviewJson(): Promise<string> {
   const value = await fetchOne({ kind: "review_json", tab });
   if (value.kind === "review_json" && value.json !== null) return value.json;
   throw new Error("No review.json found");
-}
-
-export async function listReviewRevisions(): Promise<ReviewRevision[]> {
-  const tab = annotationsResource.fetchedTab();
-  if (tab === null) return [];
-  const value = await fetchOne({ kind: "review_revisions", tab });
-  return value.kind === "review_revisions" ? value.revisions : [];
 }
 
 export async function readBrowserAsset(assetId: string): Promise<string> {
