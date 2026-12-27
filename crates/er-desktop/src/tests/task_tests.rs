@@ -17,10 +17,6 @@ use super::{review_flow_test_state, ReviewFlowTestDir};
 use crate::state::DesktopState;
 use er_service::ServiceHost;
 
-/// Drops the queued tasks, opens both gates and waits for every task to
-/// end, so no agent outlives the test. One that did would hold a slot of
-/// the process's pool for a minute, and a later test at a cap of one would
-/// wait on it.
 fn release(state: &DesktopState, agent: &Agent) {
     for row in tasks(state)
         .into_iter()
@@ -205,11 +201,6 @@ fn a_queued_task_is_removed_from_jobs() {
     });
 }
 
-/// An importance run that finishes well has the settings view load the
-/// repo's rules again, so `risk(key)` moves, and refreshes the loaded tabs on
-/// the repo, so their rows take the committed tiers at once. The test commits
-/// the table and finishes a queued importance task by hand: a run that
-/// commits a table needs a real provider CLI.
 #[test]
 fn a_finished_importance_run_refilters_the_loaded_tabs_on_its_repo() {
     with_storage(|dir| {
@@ -258,8 +249,6 @@ fn a_finished_importance_run_refilters_the_loaded_tabs_on_its_repo() {
         wait_until("the tab's rows to take the committed tier", || {
             tier().as_deref() == Some("low")
         });
-        // The review still runs on the gated agent: end it before the
-        // storage goes, so it frees the process's one slot.
         release(&state, &agent);
     });
 }
@@ -536,8 +525,6 @@ fn a_queued_scoped_reviewer_tells_its_start_once() {
         );
         open_gate(&agent.first);
         open_gate(&agent.second);
-        // The slot pool is the process's, so a test in another module can
-        // hold the one slot; the tick's poll starts the queue once it frees.
         let deadline = Instant::now() + Duration::from_secs(60);
         loop {
             crate::task_hooks::poll(&state);
@@ -629,7 +616,6 @@ fn no_desktop_module_plans_a_desktop_run() {
             .collect::<Vec<_>>()
             .join("\n")
     }
-    // Built at run time, so this test's own source does not match them.
     let needles = [
         ["ensure_diff", "_artifacts"].concat(),
         ["build_diagram", "_prompt"].concat(),

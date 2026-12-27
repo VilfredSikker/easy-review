@@ -1,6 +1,3 @@
-//! The in-app shell drawer's PTY sessions, and the dev-server URL the
-//! review browser opens first.
-
 use std::path::Path;
 
 use er_protocol::{ErError, ErErrorKind};
@@ -189,11 +186,6 @@ fn with_session(
     act(session).map_err(failed)
 }
 
-// ── Dev-URL detection ─────────────────────────────────────────────────────────
-
-/// Pure helper: given the textual contents of a `package.json`, return the
-/// best-guess local dev-server URL. Returns the Vite default if a
-/// `package.json` was found but no signal matched.
 fn detect_dev_url_from_package_json(text: &str) -> Option<String> {
     let json: serde_json::Value = serde_json::from_str(text).ok()?;
     let scripts = json.get("scripts").and_then(|v| v.as_object());
@@ -202,7 +194,6 @@ fn detect_dev_url_from_package_json(text: &str) -> Option<String> {
         .or_else(|| scripts.and_then(|s| s.get("start").and_then(|v| v.as_str())));
 
     if let Some(cmd) = script {
-        // Explicit port flag wins.
         if let Some(port) = explicit_port(cmd) {
             return Some(format!("http://localhost:{port}"));
         }
@@ -210,17 +201,14 @@ fn detect_dev_url_from_package_json(text: &str) -> Option<String> {
             return Some(format!("http://localhost:{port}"));
         }
     }
-    // package.json present but no signal — fall back to Vite default.
     Some("http://localhost:5173".to_string())
 }
 
-/// Scan a script string for `--port N` or `-p N` and return N.
 fn explicit_port(cmd: &str) -> Option<u16> {
     let tokens: Vec<&str> = cmd.split_whitespace().collect();
     let mut i = 0;
     while i < tokens.len() {
         let t = tokens[i];
-        // --port=N
         if let Some(rest) = t.strip_prefix("--port=") {
             if let Ok(n) = rest.parse() {
                 return Some(n);
@@ -231,7 +219,6 @@ fn explicit_port(cmd: &str) -> Option<u16> {
                 return Some(n);
             }
         }
-        // --port N  /  -p N
         if (t == "--port" || t == "-p") && i + 1 < tokens.len() {
             if let Ok(n) = tokens[i + 1].parse() {
                 return Some(n);
@@ -242,10 +229,8 @@ fn explicit_port(cmd: &str) -> Option<u16> {
     None
 }
 
-/// Recognize common dev-server commands and return their conventional port.
 fn port_from_command(cmd: &str) -> Option<u16> {
     let c = cmd.to_lowercase();
-    // Order matters: check longer/more-specific patterns first.
     if c.contains("next dev") {
         return Some(3000);
     }
@@ -283,7 +268,6 @@ pub fn detect_dev_url(repo_root: String) -> Result<Option<String>, ErError> {
         let text = std::fs::read_to_string(&pkg).map_err(failed)?;
         return Ok(detect_dev_url_from_package_json(&text));
     }
-    // No package.json — caller may extend later (pyproject.toml / Cargo.toml).
     Ok(None)
 }
 

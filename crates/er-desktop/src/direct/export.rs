@@ -1,7 +1,3 @@
-//! The review export: the tab's annotations as markdown, returned to the page
-//! or written to disk for an agent. Each command renders the tab its key names
-//! from that tab's published content.
-
 use er_protocol::{ErError, ExportOptions, HandoffPacket};
 use tauri::State;
 
@@ -9,8 +5,6 @@ use super::failed;
 use crate::state::run_blocking;
 use crate::state::DesktopState;
 
-/// Render the tab's annotations as markdown and return the body to the UI
-/// for clipboard copy / preview.
 #[tauri::command]
 pub async fn export_review(
     tab: er_protocol::TabKey,
@@ -23,9 +17,6 @@ pub async fn export_review(
         .map_err(failed)?
 }
 
-/// Render and write to disk. Empty `path` writes `export.md` in the tab's
-/// view bucket. Returns the resolved absolute path so the UI can show it in a
-/// toast.
 #[tauri::command]
 pub async fn export_review_to_file(
     tab: er_protocol::TabKey,
@@ -39,8 +30,6 @@ pub async fn export_review_to_file(
         .map_err(failed)?
 }
 
-/// The palette's export: every default, written to `export.md` in the tab's
-/// view bucket. Answers the path it wrote.
 #[tauri::command]
 pub async fn export_to_agent(
     tab: er_protocol::TabKey,
@@ -79,7 +68,6 @@ pub(crate) fn packet_of_tab(
     })
 }
 
-/// The export of the tab `wire` names, rendered from its published content.
 pub(crate) fn render_tab(
     desktop: &DesktopState,
     wire: er_protocol::TabKey,
@@ -89,8 +77,6 @@ pub(crate) fn render_tab(
     Ok(crate::export::render_content(&content, options))
 }
 
-/// Writes the export of the tab `wire` names to `path`, or to `export.md` in
-/// its view bucket when `path` is empty. Answers the path written.
 pub(crate) fn write_tab(
     desktop: &DesktopState,
     wire: er_protocol::TabKey,
@@ -102,8 +88,6 @@ pub(crate) fn write_tab(
     write_export(&body, path, &content.context.er_dir).map_err(failed)
 }
 
-/// Writes `body` to `path`, or to `export.md` in `dir` when `path` is empty.
-/// Answers the path written.
 fn write_export(body: &str, path: &str, dir: &str) -> Result<String, String> {
     let target = if path.trim().is_empty() {
         std::fs::create_dir_all(dir).map_err(|e| format!("Failed to create {dir}: {e}"))?;
@@ -117,8 +101,7 @@ fn write_export(body: &str, path: &str, dir: &str) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
-    /// A sync command runs on the main thread, and each of these renders under
-    /// a lock, so each is async and runs its body on the blocking pool.
+    // ADR 0015
     #[test]
     fn the_export_commands_run_off_the_main_thread() {
         let src = include_str!("export.rs");

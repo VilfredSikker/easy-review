@@ -1,11 +1,4 @@
-//! The desktop side of the workspace seam (ADR 0067): the desktop's
-//! `ServiceHost` and the relay its events feed.
-//!
-//! The desktop's host is the one built with the app records (ADR 0070). Every
-//! event from it goes to one relay thread, which bumps the desktop revision
-//! for each event that changes what the page shows, so the backend tick
-//! follows it, and wakes the resource relay for each published view and tab
-//! list. The records owner wakes the resource relay itself.
+//! ADR 0067, 0070
 
 use std::path::PathBuf;
 use std::sync::mpsc::Sender;
@@ -14,9 +7,6 @@ use er_service::app_records::AppOwner;
 use er_service::front_end::tabs_record::TabDescriptor;
 use er_service::{Event, ServiceHost, WorkspaceDeps};
 
-/// The desktop's host over `deps`, hooked to `owner`'s publishes, with every
-/// event it sends handed to `relay` and, when given, to `wake`. The relay
-/// hears the revision to re-read; see [`relay_events`].
 pub fn host(
     deps: WorkspaceDeps,
     settings_path: PathBuf,
@@ -31,16 +21,10 @@ pub fn host(
     ServiceHost::with_app_records(deps, settings_path, owner).with_events(tx)
 }
 
-/// The actor a tab's content lives on. The open routes key the same way.
 pub fn actor_key(tab: &TabDescriptor) -> String {
     tab.workspace_key()
 }
 
-/// Each event that changes what the front end reads goes to the relay with
-/// the revision to re-read: a tab list its own, a view or a flow change its
-/// view's. A panel record and a records publish carry no revision of their
-/// own, so each re-sends the latest. A published view and a tab list also
-/// wake `wake`.
 fn relay_events(
     events: impl IntoIterator<Item = Event>,
     relay: &dyn Fn(u64),
@@ -67,9 +51,6 @@ fn relay_events(
     }
 }
 
-/// A published view, a flow's record change, a panel record the view does
-/// not carry, a tab list and a records publish all change what the page
-/// shows, so each makes it re-read.
 fn bumps_revision(event: &Event) -> bool {
     matches!(
         event,
@@ -88,7 +69,6 @@ fn wakes_resources(event: &Event) -> bool {
     )
 }
 
-/// A host for a test, with no relay: the desktop's builder over `ports`.
 #[cfg(test)]
 pub(crate) fn test_host(
     ports: er_service::front_end::Ports,
@@ -125,7 +105,6 @@ mod tests {
         )
     }
 
-    /// The desktop's host, its relay sending each revision to the receiver.
     fn relayed(
         ports: Ports,
         owner: &AppOwner,
@@ -157,8 +136,6 @@ mod tests {
         }
     }
 
-    /// An actor's change reaches the relay as an event; nothing polls the
-    /// desktop revision for it.
     #[test]
     fn an_actor_revision_reaches_the_relay() {
         let tmp = tempfile::tempdir().expect("temp dir");
@@ -179,8 +156,6 @@ mod tests {
         assert_eq!(revisions.recv_timeout(Duration::from_secs(5)), Ok(1));
     }
 
-    /// The flow events reach the page through the same revision as a view,
-    /// with no poll of their own.
     #[test]
     fn flow_events_bump_the_desktop_revision() {
         assert!(bumps_revision(&Event::WorkflowChanged {
@@ -211,8 +186,6 @@ mod tests {
         seen.into_inner().unwrap_or_default()
     }
 
-    /// A panel record the view does not carry makes the page re-read on its
-    /// own, with no view published beside it, at the latest revision.
     #[test]
     fn a_lone_panel_record_reaches_the_relay() {
         let panel = || Event::PanelRunChanged {
@@ -232,8 +205,6 @@ mod tests {
         );
     }
 
-    /// Reading a tab's content, or dropping it, for a repo with no actor
-    /// starts none: a reader must never pay an actor's start.
     #[test]
     fn reading_content_starts_no_actor() {
         let tmp = tempfile::tempdir().expect("temp dir");
@@ -250,8 +221,6 @@ mod tests {
         assert_eq!(service.actor_count(), 0, "a read started an actor");
     }
 
-    /// A tab command's new list reaches the relay the same way, so the tab
-    /// strip refreshes on the event rather than a poll.
     #[test]
     fn a_tab_revision_reaches_the_relay() {
         let tmp = tempfile::tempdir().expect("temp dir");
@@ -266,8 +235,6 @@ mod tests {
         });
     }
 
-    /// A sidebar write reaches the relay through the host's events, so the
-    /// tick follows it with no bump of its own.
     #[test]
     fn a_records_publish_reaches_the_relay() {
         let tmp = tempfile::tempdir().expect("temp dir");
@@ -280,8 +247,6 @@ mod tests {
         });
     }
 
-    /// A tab change runs the follower on its own thread, so the desktop
-    /// follows the registry without a tab command waiting on it.
     #[test]
     fn a_tab_change_runs_the_follower() {
         let tmp = tempfile::tempdir().expect("temp dir");

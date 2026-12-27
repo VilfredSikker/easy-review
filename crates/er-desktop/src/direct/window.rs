@@ -1,5 +1,3 @@
-//! The main window's own mechanics.
-
 use er_protocol::ErError;
 
 use super::failed;

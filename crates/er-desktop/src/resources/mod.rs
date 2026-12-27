@@ -1,10 +1,4 @@
-//! The resource host: each `ResourceKey` answered from its one owner.
-//!
-//! The owners are the app registry (`tabs`), the workspace actors through
-//! `ServiceHost`, the settings actor and the desktop's own owners; each
-//! resource joins the dispatch below when its entry lands. A read answers from
-//! what the owner last published and never waits on an actor's queue
-//! (ADR 0067). Every module here takes `DesktopState`.
+//! ADR 0067
 
 pub mod activity;
 pub mod ai_asks;

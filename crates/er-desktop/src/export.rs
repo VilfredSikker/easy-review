@@ -1,19 +1,7 @@
-//! Desktop face of the review export. The renderer lives in the engine; this
-//! module only adds per-item exclusion.
-//!
-//! The Export view can leave out single items, but it only knows the items the
-//! page lists, and the page omits some the engine still exports (resolved
-//! questions and notes, arbiter-graded duplicate findings). An allow-list built
-//! from what the UI sees would silently drop those, so the UI sends exclusions
-//! instead and they are turned into the engine's allow-lists here, against the
-//! tab's whole AI state.
-
 use er_protocol::ExportOptions;
 use er_service::front_end::ai::AiState;
 use er_service::front_end::review_export::ExportOpts;
 
-/// A tab's published content rendered with `options`: its branch, its AI
-/// section, and the browser annotations in its view bucket, `context.er_dir`.
 pub fn render_content(content: &er_service::TabContent, options: &ExportOptions) -> String {
     let source = er_service::front_end::review_export::ExportSource {
         branch: &content.tab.current_branch,
@@ -43,8 +31,6 @@ fn keep_unexcluded<'a>(
     )
 }
 
-/// The engine's options for `options`: a toggle left out keeps the engine's
-/// default, and each exclusion list becomes an allow-list over `ai`.
 fn resolve_exclusions(ai: &AiState, options: &ExportOptions) -> ExportOpts {
     let defaults = ExportOpts::default();
     let mut out = ExportOpts {
@@ -156,7 +142,6 @@ mod tests {
         ai
     }
 
-    /// `ai` rendered with `options`, as `render_content` renders a tab's.
     fn render_markdown(ai: &AiState, options: &ExportOptions) -> String {
         let source = er_service::front_end::review_export::ExportSource {
             branch: "feature",
@@ -167,8 +152,6 @@ mod tests {
         er_service::front_end::review_export::render(&source, &resolve_exclusions(ai, options))
     }
 
-    /// The snapshot never lists resolved questions, so the UI cannot name
-    /// them; excluding a different question must not drop them.
     #[test]
     fn excluding_one_question_keeps_resolved_ones() {
         let opts: ExportOptions =
@@ -213,9 +196,6 @@ mod tests {
         assert!(!out.contains("Leave me out"), "{out}");
     }
 
-    /// The payloads the page sends: the quick copy's one toggle, which keeps
-    /// every other default, and the Export page's every toggle with its
-    /// exclusions.
     #[test]
     fn the_pages_payloads_map_onto_the_engine_options() {
         let quick: ExportOptions =
@@ -247,9 +227,6 @@ mod tests {
         assert_eq!(opts.include_note_ids, None);
     }
 
-    /// The Export view counts items from the rendered markdown
-    /// (`countExportedItems` in `desktop-ui/src/lib/exportOptions.ts`): one
-    /// `### … — <Kind> (` heading per exported item. Pin the shape it reads.
     #[test]
     fn every_exported_item_gets_one_counted_heading() {
         let out = render_markdown(&ai(), &ExportOptions::default());

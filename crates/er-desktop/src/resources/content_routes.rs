@@ -1,8 +1,4 @@
-//! The routes for a tab's content: open a tab, refresh its diff, switch its
-//! mode, select or parse its files, mark them reviewed, close it.
-//!
-//! Each route takes its key from the app registry's active tab and its context
-//! from that tab's published content (ADR 0071).
+//! ADR 0071
 
 use std::sync::Arc;
 
@@ -51,12 +47,6 @@ fn cleared(reply: Reply) -> Result<usize, String> {
     }
 }
 
-/// Loads `key` and waits for the reply. The claim keeps the activation
-/// follower from posting a second load once this one is on its way; the
-/// route loads either way, since it answers with the result. The follower
-/// can still claim first, when the tab change that opened `key` reaches it
-/// before this call: the actor then refuses whichever first load lands
-/// second, and a refused load whose key now holds content has loaded.
 fn load(state: &DesktopState, key: TabKey, tab: &TabDescriptor) -> Result<usize, String> {
     let _ = state.service.claim_load(key);
     let command = Command::LoadTab {
@@ -154,8 +144,6 @@ pub(crate) fn app_command(state: &DesktopState, command: AppCommand) -> Result<T
     }
 }
 
-/// Drops a closed or replaced tab's content on the actor that loaded it. An
-/// actor that is not up holds no content and is not started for the drop.
 fn drop_content(state: &DesktopState, entry: &TabEntry) -> Result<(), String> {
     let drop = Command::DropTab { key: entry.key };
     if let Some(dropped) = state
@@ -234,9 +222,6 @@ fn tab_of(kind: TabKind, repo_root: String) -> TabDescriptor {
     }
 }
 
-/// Closes the tab `key` names and drops its content. The descriptor is read
-/// first, since the registry forgets it on close; an actor that is not up
-/// holds no content and is not started for the drop.
 pub(crate) fn close_key(state: &DesktopState, key: TabKey) -> Result<TabsView, String> {
     let view = state.service.registry().tabs_view();
     let entry = view
@@ -250,9 +235,6 @@ pub(crate) fn close_key(state: &DesktopState, key: TabKey) -> Result<TabsView, S
     Ok(closed)
 }
 
-/// Refreshes `key`'s diff, or loads it if it never loaded, which is how a
-/// tab whose first load failed tries again. Answers how many reviewed marks
-/// the refresh cleared.
 pub(crate) fn refresh_tab(state: &DesktopState, key: TabKey, force: bool) -> Result<usize, String> {
     let active = listed(state, key)?;
     if state.service.tab_content(active.key, &active.tab).is_none() {
@@ -271,14 +253,9 @@ pub(crate) fn refresh_tab(state: &DesktopState, key: TabKey, force: bool) -> Res
 pub(crate) struct Synced {
     pub reviewed_cleared: usize,
     pub repo_root: String,
-    /// The PR whose GitHub status the caller refreshes. The merge box compares
-    /// that status with the synced head, so a stale one blocks the merge.
     pub status_key: Option<(String, String, u64)>,
 }
 
-/// Refetches `key`'s diff as a sync does, and lines the stale pill's
-/// baselines up with what the pill compares: a PR tab adopts the PR list's
-/// head, and a branch view records the base it just fetched as the probed one.
 pub(crate) fn sync_tab(state: &DesktopState, key: TabKey) -> Result<Synced, String> {
     let active = listed(state, key)?;
     let content = content_of(state, &active)?;
@@ -290,7 +267,6 @@ pub(crate) fn sync_tab(state: &DesktopState, key: TabKey) -> Result<Synced, Stri
         background: false,
     };
     let reviewed_cleared = cleared(send(state, &active.tab, command)?)?;
-    // The refresh may have resolved the base again.
     let synced = state
         .service
         .tab_content(key, &active.tab)
@@ -304,7 +280,6 @@ pub(crate) fn sync_tab(state: &DesktopState, key: TabKey) -> Result<Synced, Stri
     })
 }
 
-/// The views the workspace loads, by the names the page sends.
 pub(crate) fn routed_mode(mode: &str) -> Option<DiffMode> {
     match mode {
         "branch" => Some(DiffMode::Branch),
@@ -321,8 +296,6 @@ pub(crate) fn routed_mode(mode: &str) -> Option<DiffMode> {
 
 const SWITCH_TRIES: u8 = 3;
 
-/// Shows `key` in `mode`, under the same feature gate as the active tab's
-/// switch.
 pub(crate) fn set_tab_mode(
     state: &DesktopState,
     key: TabKey,
@@ -424,8 +397,6 @@ pub(crate) fn change_tab_base(state: &DesktopState, key: TabKey, base: &str) -> 
     Ok(())
 }
 
-/// Expands `path` in `key`'s diff in full, or compacts it again. Either
-/// choice is kept across the tab's later loads.
 pub(crate) fn set_file_compacted(
     state: &DesktopState,
     key: TabKey,
@@ -448,10 +419,6 @@ pub(crate) fn set_file_compacted(
     Ok(())
 }
 
-/// Sends a reviewed write the page painted on `key` with the context of
-/// that tab's content. Refused when `key` is not the registry's active tab
-/// (decision A), and, for a write that names the view it was painted on,
-/// when the content shows another one.
 pub(crate) fn write_keyed(
     state: &DesktopState,
     key: TabKey,
@@ -469,13 +436,6 @@ pub(crate) fn write_keyed(
     Ok(())
 }
 
-/// Sends an annotation write the page painted on `key` to that tab's own
-/// workspace, with the context of its content, whichever tab the registry
-/// has active: a tab the page still shows is written, the one it left is
-/// not. Refused when the content shows another view than `view`, since
-/// what the write names (a line, a thread) belongs to the painted view.
-/// `build` reads the content it is handed. Answers the
-/// workspace's reply and the tab the write went to.
 pub(crate) fn write_on_key(
     state: &DesktopState,
     key: TabKey,

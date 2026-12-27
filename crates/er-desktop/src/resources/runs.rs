@@ -1,7 +1,3 @@
-//! The run and task commands on `er_send`. Each queues an agent task, or
-//! removes or stops one, and its `Ack` names `jobs`, which lists the task
-//! until it finishes.
-
 use std::sync::Arc;
 
 use er_protocol::{Ack, Command, ResourceChanged, ResourceKey, ResourceVersion};
@@ -71,8 +67,6 @@ pub fn apply(desktop: &DesktopState, command: Command) -> Routed {
     }))
 }
 
-/// Sidebar triage: queued on the task host, with the
-/// request set shown in `jobs`.
 pub(crate) fn triage_ctx(desktop: &DesktopState) -> AutoTriageContext {
     let desktop_revision = Arc::clone(&desktop.desktop_revision);
     AutoTriageContext {

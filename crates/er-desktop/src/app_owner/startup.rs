@@ -1,7 +1,3 @@
-//! The sidebar steps `main.rs` runs, kept in the library so the tests run
-//! the code the app runs. They read only what the registry and the settings
-//! actor publish.
-
 use std::sync::atomic::AtomicU64;
 use std::sync::Arc;
 use std::time::Duration;
@@ -11,8 +7,6 @@ use er_service::front_end::config::InboxConfig;
 
 use crate::state::DesktopState;
 
-/// How long the metadata loop waits before its next refresh: twice as long
-/// while the active tab is a remote PR.
 pub fn meta_refresh_interval(state: &DesktopState) -> Duration {
     let remote = state
         .service
@@ -25,9 +19,6 @@ pub fn meta_refresh_interval(state: &DesktopState) -> Duration {
     Duration::from_secs(if remote { 120 } else { 60 })
 }
 
-/// The root the first metadata pass reads on the service path: the
-/// registry's active tab's, read once the restore has run, or `fallback` when
-/// that tab has no local root (a remote PR) or no tab is open.
 pub fn launch_root(registry: &er_service::AppRegistry, fallback: Option<&str>) -> String {
     use er_service::front_end::tabs_record::TabKind;
 
@@ -41,9 +32,6 @@ pub fn launch_root(registry: &er_service::AppRegistry, fallback: Option<&str>) -
         .unwrap_or_default()
 }
 
-/// The active tab's PR as `(owner/repo, number)` for the head probe.
-/// None when the tab shows no PR or its origin cannot be resolved, which skips
-/// this tick. The registry's active tab names it, so no lock skips one.
 pub fn pr_head_probe_target(state: &DesktopState) -> Option<(String, u64)> {
     let (remote, number, root) = {
         let view = state.service.registry().tabs_view();
@@ -56,7 +44,6 @@ pub fn pr_head_probe_target(state: &DesktopState) -> Option<(String, u64)> {
         };
         (remote, tab.pr_number?, tab.repo_root.clone())
     };
-    // A remote tab names its repository; a local PR tab resolves it from origin.
     if let Some(slug) = remote {
         return slug.split_once('/').map(|_| (slug.clone(), number));
     }
@@ -68,20 +55,14 @@ pub fn pr_head_probe_target(state: &DesktopState) -> Option<(String, u64)> {
     Some((format!("{owner}/{repo}"), number))
 }
 
-/// The inbox prefs the PR sweep and the setup hook's flush read, from the
-/// settings actor's view, which owns the config.
 pub fn inbox_prefs(state: &DesktopState) -> InboxConfig {
     settings_inbox_prefs(state)
 }
 
-/// The inbox prefs as the settings actor last published them.
 pub fn settings_inbox_prefs(desktop: &DesktopState) -> InboxConfig {
     desktop.service.settings().view().config.inbox.clone()
 }
 
-/// Has the sidebar's owner build `inbox` with the settings actor's prefs.
-/// A publish never starts the actor: until something starts it, the owner
-/// holds the inbox it has.
 pub fn read_inbox_prefs_from_settings(desktop: &DesktopState) {
     let service = std::sync::Arc::clone(&desktop.service);
     desktop.app_owner.read_inbox_prefs_from(move || {
@@ -90,15 +71,10 @@ pub fn read_inbox_prefs_from_settings(desktop: &DesktopState) {
     });
 }
 
-/// The setup hook's step: shows the inbox items the sweep added before the
-/// window had a handle to notify through.
 pub fn flush_pending_notifications(state: &DesktopState) {
     state.app_owner.flush_notifications(&inbox_prefs(state));
 }
 
-/// Registers the project of every tab the registry lists, and, while no
-/// project is registered at all, the active tab's repository; then
-/// publishes. It reads the registry's list, which holds every restored tab.
 pub fn register_open_projects(state: &DesktopState) {
     use er_service::app_records::projects::{self, TabProjectRef};
     let owner = &state.app_owner;
@@ -122,8 +98,6 @@ pub fn register_open_projects(state: &DesktopState) {
     owner.publish();
 }
 
-/// Runs the owner's inbox sweep after a PR-list refresh, and bumps the
-/// desktop revision for each change it reports.
 pub fn sweep_inbox(
     owner: &AppOwner,
     github: &dyn er_service::front_end::github::GitHub,

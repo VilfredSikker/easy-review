@@ -1,19 +1,8 @@
-//! `session` and `panels`: the chrome that belongs to no tab.
-//!
-//! `session` has two writers. The settings actor owns the AI pick's labels
-//! and the config load error, the desktop the watcher's status, the update
-//! check and the rest. Its version is the settings revision plus the
-//! desktop's count of its own writes; both only rise, so the sum does too,
-//! and a write on either side moves it.
-
 use er_protocol::{AppUpdate, Panels, Reviewer, Session, WatchStatus};
 use er_service::SettingsView;
 
 use crate::state::DesktopState;
 
-/// `session`'s version, with the settings revision of `settings`: zero
-/// while the settings actor has not started, which is the revision it
-/// starts at.
 pub fn session_version(desktop: &DesktopState, settings: Option<&SettingsView>) -> u64 {
     settings.map_or(0, |view| view.revision) + desktop.session.revision()
 }
@@ -73,7 +62,6 @@ pub fn panels(desktop: &DesktopState) -> (u64, Panels) {
     )
 }
 
-/// The panels' toggle count, read without building them.
 pub fn panels_version(desktop: &DesktopState) -> u64 {
     desktop.view.lock().map_or(0, |view| view.panels_revision())
 }

@@ -1,12 +1,8 @@
-//! The "Mark lines" attribution cache. `DesktopState` holds it, and
-//! `direct/line_commits.rs` fills it from the blame it runs.
-
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 
 use er_service::front_end::git::LineAttribution;
 
-/// Bounds memory across long sessions; one entry is one file of one range.
 const CACHE_CAP: usize = 256;
 
 pub type LineCommitsCache = Arc<Mutex<LineCommitsLru>>;
@@ -19,7 +15,6 @@ pub(crate) struct CacheKey {
     pub(crate) working_tree: bool,
     pub(crate) path: String,
     pub(crate) old_path: Option<String>,
-    /// The file's `FileRow.cache_key`.
     pub(crate) hunks_key: String,
 }
 
