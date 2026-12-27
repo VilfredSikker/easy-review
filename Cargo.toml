@@ -24,6 +24,7 @@ notify-debouncer-mini = "0.7"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 ts-rs = "=12.0.1"
 
+# ADR 0038
 [workspace.lints.clippy]
 pedantic = { level = "deny", priority = -1 }
 uninlined_format_args = "allow"
@@ -87,6 +88,7 @@ budgeted = [
 ]
 impl-cohesion = { max-groups = 1, min-group-lines = 40 }
 
+# ADR 0115
 disk-access = { allow = [
   "crates/er-agent/src/agent_runtime.rs",
   "crates/er-agent/src/env_path.rs",
