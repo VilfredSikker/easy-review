@@ -432,7 +432,7 @@ struct ByteCount {
 impl std::io::Write for ByteCount {
     fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
         self.bytes += bytes.len();
-        self.newlines += bytes.iter().filter(|&&byte| byte == b'\n').count();
+        self.newlines += bytes.split(|&byte| byte == b'\n').count() - 1;
         Ok(bytes.len())
     }
 
