@@ -473,15 +473,12 @@ impl<'a> KnowledgeRepo<'a> {
 }
 
 pub fn routed_docs(artifact: KnowledgeArtifact, paths: &[String]) -> Vec<RoutedDoc> {
-    let table: Vec<(usize, &[String])> = artifact
-        .docs
-        .iter()
-        .enumerate()
-        .map(|(index, doc)| (index, doc.routes.as_slice()))
-        .collect();
+    let table = routes::RouteTable::from_owners(
+        (artifact.docs.iter().enumerate()).map(|(index, doc)| (index, doc.routes.as_slice())),
+    );
     let mut owned: Vec<Vec<String>> = vec![Vec::new(); artifact.docs.len()];
     for path in paths {
-        if let Some(&index) = routes::owner_of(path, &table) {
+        if let Some(&index) = table.owner_of(path) {
             if let Some(held) = owned.get_mut(index) {
                 if !held.contains(path) {
                     held.push(path.clone());
