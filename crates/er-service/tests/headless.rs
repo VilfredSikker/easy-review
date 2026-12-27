@@ -1,5 +1,3 @@
-//! The `headless` module holds what MCP calls and nothing more (ADR 0075).
-
 #[path = "support/source_scan.rs"]
 mod source_scan;
 
@@ -19,8 +17,6 @@ fn code(files: &[PathBuf]) -> String {
         .join("\n")
 }
 
-/// A `headless` function is named in er-mcp's code (comments and tests
-/// left out), or called by another `headless` function.
 #[test]
 fn every_headless_function_is_one_mcp_calls_or_one_it_needs() {
     let mut files = rust_files(&crates().join("er-service/src/headless"));
@@ -54,10 +50,6 @@ fn literal(text: &str) -> &str {
     text
 }
 
-/// Question and note replies have one writer (ADR 0075): outside tests, one
-/// place gives a row a parent. That counts a `PrivateAnnotation` literal whose
-/// `in_reply_to` is set (`in_reply_to: …` other than `None`, or the
-/// shorthand `in_reply_to,`), and any `x.in_reply_to = …` other than `None`.
 #[test]
 fn one_writer_builds_question_and_note_replies() {
     let test_file = |path: &PathBuf| {

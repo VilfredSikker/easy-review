@@ -1,9 +1,3 @@
-//! The owner's inbox writes: the sweep after a PR-list refresh, the GitHub
-//! notifications it takes in, the filing of finished background tasks, and
-//! the native notifications they raise. Each write saves the inbox and then
-//! publishes. The owner decides what to notify, by the kind's prefs and the
-//! seen set; the desktop's notifier shows it.
-
 use std::collections::{HashMap, HashSet};
 
 use er_core::config::InboxConfig;
@@ -19,11 +13,8 @@ use crate::app_records::projects::{self, ProjectRecord};
 #[cfg(test)]
 mod tests;
 
-/// What [`AppOwner::set_notifier`] takes: shows one item, and answers
-/// whether it was shown.
 pub type Notifier = dyn Fn(&InboxItem) -> bool + Send + Sync;
 
-/// The desktop revision bumps a sweep owes, by their profile-log reason.
 pub type SweepBumps = Vec<&'static str>;
 
 struct InboxTask<'a> {
@@ -36,10 +27,6 @@ struct InboxTask<'a> {
 }
 
 impl AppOwner {
-    /// Has `notify` show each item the owner decides to notify. It runs under
-    /// the inbox lock, so the seen-set check and the mark are one step, and it
-    /// must not call back into the owner. The first call wins; until then
-    /// nothing is shown and nothing is marked.
     pub fn set_notifier(&self, notify: impl Fn(&InboxItem) -> bool + Send + Sync + 'static) {
         let _ = self.notifier.set(Box::new(notify));
     }

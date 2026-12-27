@@ -1,8 +1,5 @@
 use std::path::{Path, PathBuf};
 
-/// Only the desktop's composition registers the app records' kinds; the TUI
-/// and MCP build their registries from the shared table alone, which their
-/// "does not claim" tests read.
 #[test]
 fn only_the_desktop_registers_the_app_record_kinds() {
     let call = concat!("register_desktop", "_kinds(");
@@ -68,12 +65,6 @@ fn service_sources() -> Vec<(String, String)> {
     out
 }
 
-/// Inside er-service the owner is the one writer of the projects record and
-/// the one saver of the inbox: no other module calls the record's writers,
-/// the engine's, or the inbox's save, by path or by a name it imports, so
-/// none can write and skip the publish. The owner's files are `app_owner.rs`
-/// and the `impl AppOwner` blocks beside it. `projects.rs` and its `pins`
-/// hold the record's writers and call the store's.
 #[test]
 fn only_the_owner_writes_the_projects_record_and_saves_the_inbox() {
     let owner = [

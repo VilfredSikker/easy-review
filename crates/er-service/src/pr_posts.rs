@@ -1,12 +1,3 @@
-//! The PR-level posts: a PR-wide comment, a line comment outside any review,
-//! and a bare review decision, run as actor effects.
-//!
-//! The two comments go through the shared post session, and the line poster's
-//! own pending-review check refuses a line comment GitHub would attach to a
-//! draft. A PR-wide comment sent with a client id reconciles a resend after an
-//! unknown outcome; a line comment and one sent with none take a fresh id, so
-//! such a resend can post a second copy.
-
 use er_core::diff::{parse_diff, DiffFile};
 
 use crate::annotations::fetch_raw;
@@ -51,8 +42,6 @@ pub(crate) fn post_pr_comment(
     Ok(posted(context, pr, false))
 }
 
-/// The hunk of `file` holding `line` on `side`, so the recorded row anchors
-/// where the line is; the first hunk when the line is not in the diff.
 fn hunk_index(files: &[DiffFile], file: &str, line: usize, side: &str) -> usize {
     let on_side = |old: Option<usize>, new: Option<usize>| {
         if side == "LEFT" {
@@ -141,13 +130,10 @@ pub(crate) fn submit_decision(
             summary,
         )?;
     }
-    // A review's summary is in what the next pull returns.
     github.invalidate_comments();
     Ok(posted(context, pr, true))
 }
 
-/// The wording for a failed review write. GitHub's classification picks the
-/// hints; no error text is read.
 pub fn review_write_message(error: WorkspaceError) -> String {
     match error {
         WorkspaceError::Github(gh) => {

@@ -1,7 +1,3 @@
-//! `diff(tab)`: one tab's file list and diff summary, built from the
-//! content the workspace published for it. The builder lives beside the
-//! service view, so another front end can reuse it.
-
 use std::time::SystemTime;
 
 use er_core::config::ErConfig;
@@ -24,15 +20,10 @@ pub struct DiffInputs<'a> {
     pub file_kinds: FileKindRepoConfig,
     pub risk_rules: RiskRules,
     pub filter: &'a str,
-    /// The tab's recent filters, newest first.
     pub filter_history: &'a [String],
-    /// Newest file first, by the mtimes the load stamped.
     pub sort_by_mtime: bool,
 }
 
-/// The rule tables a tab's file list filters by: its repo's `[file_kinds]`,
-/// and its `[risk]` merged over the committed risk-rules artifact. Both front
-/// ends filter with these, so a `kind:` or `risk:` rule keeps the same files.
 pub fn file_rule_tables(
     content: &TabContent,
     config: &ErConfig,
@@ -45,9 +36,6 @@ pub fn file_rule_tables(
     )
 }
 
-/// The version `diff(tab)` answers at: the newest revision of any section its
-/// rows read. Revisions start at 1, so loaded content is always above the
-/// version-0 answer of a tab that has not loaded.
 pub fn diff_version(content: &TabContent) -> u64 {
     content
         .diff
@@ -59,7 +47,6 @@ pub fn diff_version(content: &TabContent) -> u64 {
         .max(content.freshness.revision)
 }
 
-/// The files a tab's list shows, in the order both front ends use.
 pub fn listed_files<'f>(
     content: &'f TabContent,
     view: &FileListView<'_>,
@@ -110,7 +97,6 @@ pub fn diff_resource(content: &TabContent, inputs: &DiffInputs<'_>) -> wire::Tab
         &tab.current_branch,
         overview.map_or("", |o| o.head_branch.as_str()),
     ]);
-    // A base pinned under `refs/er/` is a deleted branch's commit, no name to show.
     let tab_base = if er_github::is_pinned_pr_base(&tab.base_branch) {
         ""
     } else {
@@ -234,8 +220,6 @@ fn file_row(
     }
 }
 
-/// One suggestion per file kind the diff has (code first), the presets, then
-/// the tab's recent filters.
 fn suggestions(files: &[&DiffFile], inputs: &DiffInputs<'_>) -> Vec<wire::FilterSuggestion> {
     const ORDER: [FileKind; 5] = [
         FileKind::Production,

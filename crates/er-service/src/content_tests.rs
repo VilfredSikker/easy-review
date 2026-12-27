@@ -121,8 +121,6 @@ fn content_of(view: &WorkspaceView, key: TabKey) -> anyhow::Result<Arc<crate::Ta
         .ok_or_else(|| anyhow::anyhow!("no content under {key:?}"))
 }
 
-/// A load that ran on the actor thread would trip the guard there, and the
-/// reply would never arrive.
 #[test]
 fn a_loaded_tab_publishes_its_diff_and_context() -> anyhow::Result<()> {
     with_root(|repo| {
@@ -240,8 +238,6 @@ fn a_question_lands_in_the_ai_section_of_every_tab_on_its_bucket() -> anyhow::Re
     })
 }
 
-/// An arena tick republishes the view; the sections behind it must be the
-/// same allocations, or every tick would copy every open diff.
 #[test]
 fn an_arena_tick_shares_every_section() -> anyhow::Result<()> {
     with_root(|repo| {
@@ -513,7 +509,6 @@ fn the_content_routes_stay_within_the_latency_budget() -> anyhow::Result<()> {
             ("open", direct_open, routed_open),
             ("mark reviewed", direct_mark, routed_mark),
         ] {
-            // 10% or 2 ms over the direct median, whichever is larger.
             let budget = (direct * 11 / 10).max(direct + Duration::from_millis(2));
             assert!(
                 routed <= budget,
@@ -524,8 +519,6 @@ fn the_content_routes_stay_within_the_latency_budget() -> anyhow::Result<()> {
     })
 }
 
-/// What a load effect would hand back for a tab with no files, built without
-/// an actor so the patch steps run on their own.
 pub(crate) fn loaded_tab(repo: &str) -> Box<LoadedTab> {
     Box::new(LoadedTab {
         tab: ResolvedTab {
@@ -843,7 +836,6 @@ fn the_diff_resource_names_both_pr_heads() {
     );
     assert_eq!(heads(&pr_tab(DiffMode::PrDiff, false)), both, "PR Diff");
     assert_eq!(heads(&pr_tab(DiffMode::Branch, true)), both, "a remote PR");
-    // The local branch view shows the working tree, which no PR head names.
     let local = (Some("built-head".to_string()), None);
     assert_eq!(heads(&pr_tab(DiffMode::Branch, false)), local, "local view");
 

@@ -80,7 +80,6 @@ fn what_the_sweep_files_survives_a_reload() {
         assert_eq!(kinds(&load_inbox_state()), ["github_refresh_failed"]);
     });
     in_storage(|| {
-        // A failed refresh takes in no GitHub notifications, so no `gh` runs.
         let bumps = owner(Some("me")).sweep_inbox(
             &er_github::FakeGitHub::default(),
             &prefs,
@@ -95,8 +94,6 @@ fn what_the_sweep_files_survives_a_reload() {
     });
 }
 
-/// A sweep and a task filing each move `inbox` before they answer, with no
-/// publish between.
 #[test]
 fn the_sweep_and_the_filing_move_the_inbox_by_themselves() {
     in_storage(|| {
@@ -138,8 +135,6 @@ fn an_item_is_shown_once() {
     });
 }
 
-/// A shown item's mark is saved by the filing that showed it, so a restart
-/// does not show it again.
 #[test]
 fn a_shown_mark_is_saved_with_the_filing() {
     in_storage(|| {
@@ -154,8 +149,6 @@ fn a_shown_mark_is_saved_with_the_filing() {
     });
 }
 
-/// The notifier runs after the filing loop has dropped its guard and takes
-/// the inbox lock afresh, so a finished review never waits on its own lock.
 #[test]
 fn ai_review_done_inbox_notify_does_not_deadlock() {
     let tmp = tempfile::tempdir().unwrap();

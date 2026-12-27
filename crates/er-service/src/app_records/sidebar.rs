@@ -11,11 +11,8 @@ pub struct BranchInfo {
     pub upstream: Option<String>,
     pub is_current: bool,
     pub is_merged: bool,
-    /// When the branch has a checked-out worktree on disk, its absolute path.
-    /// Informational only — clicking a branch never navigates here.
     #[serde(default)]
     pub worktree_path: Option<String>,
-    /// PR number for the open PR whose head branch matches this branch name, if any.
     #[serde(default)]
     pub pr_number: Option<u64>,
 }
@@ -32,29 +29,20 @@ pub struct PrInfo {
     pub assignees: Vec<String>,
     #[serde(default)]
     pub reviewers: Vec<String>,
-    /// "PASSING" | "FAILING" | "PENDING" | null
     #[serde(default)]
     pub checks_state: Option<String>,
-    /// "APPROVED" | "CHANGES_REQUESTED" | "REVIEW_REQUIRED" | null
     #[serde(default)]
     pub review_decision: Option<String>,
-    /// ISO 8601 timestamp — used to sort recently merged PRs.
     #[serde(default)]
     pub merged_at: Option<String>,
-    /// True when the current gh user has an APPROVED latest review on this PR.
     #[serde(default)]
     pub approved_by_me: bool,
-    /// Base branch (e.g. "main"). Plumbed from `gh pr list` so callers can skip a
-    /// second `gh pr view` round-trip when opening the PR.
     #[serde(default)]
     pub base_ref: String,
-    /// Head commit SHA — used as the cache freshness key for `pr_open_cache`.
     #[serde(default)]
     pub head_oid: String,
-    /// PR `updatedAt` ISO timestamp — part of the freshness key.
     #[serde(default)]
     pub updated_at: String,
-    /// Transient: latest review per reviewer (login, state). Not serialized to frontend.
     #[serde(skip)]
     pub latest_reviewer_states: Vec<(String, String)>,
 }
@@ -65,17 +53,12 @@ pub struct CheckSummary {
     pub status: String,
     pub conclusion: String,
     pub url: Option<String>,
-    /// ISO-8601 start and end; `None` until reached.
     #[serde(default)]
     pub started_at: Option<String>,
     #[serde(default)]
     pub completed_at: Option<String>,
-    /// Wall time of a finished check, computed once here so the UI does not
-    /// re-parse GitHub's timestamps. `None` while running or untimed.
     #[serde(default)]
     pub duration_secs: Option<u64>,
-    /// Status-context text (a deploy preview's "Ready"), shown where a check
-    /// has no duration.
     #[serde(default)]
     pub description: Option<String>,
 }
@@ -113,16 +96,11 @@ impl From<er_github::FailedCheck> for FailedCheckSummary {
     }
 }
 
-/// One person (or team) on the PR's reviewer list: a pending request, a
-/// submitted review, or both. Folded by `er_github::pr_reviewers`.
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct GhReviewerSummary {
     pub reviewer: String,
     pub is_team: bool,
-    /// A review is requested from them now (first ask or re-ask).
     pub requested: bool,
-    /// The review that counts for them (`APPROVED`, `CHANGES_REQUESTED`,
-    /// `DISMISSED`, `COMMENTED`); `None` until they review.
     pub state: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub commit_oid: Option<String>,
@@ -172,54 +150,34 @@ pub struct GithubStatusRecord {
     pub last_updated: Option<String>,
     #[serde(default)]
     pub is_authored_by_me: bool,
-    /// GitHub's merge-box verdict (`CLEAN`, `BEHIND`, `BLOCKED`, `DIRTY`, …).
     #[serde(default)]
     pub merge_state_status: Option<String>,
     #[serde(default)]
     pub head_oid: String,
     #[serde(default)]
     pub is_cross_repository: bool,
-    /// Method of a pending auto-merge; `None` when auto-merge is off.
     #[serde(default)]
     pub auto_merge_method: Option<String>,
-    /// Whether the head branch still exists. Looked up only once a same-repo
-    /// PR is merged or closed; `None` while open, for a fork PR, or when
-    /// GitHub could not answer.
     #[serde(default)]
     pub head_branch_exists: Option<bool>,
     #[serde(default)]
     pub repo_merge: Option<RepoMergeRecord>,
-    /// Queued on a merge-queue branch: `gh pr merge` there only enqueues, and
-    /// the PR stays open until the queue merges it. Looked up only for bases
-    /// that have a queue.
     #[serde(default)]
     pub in_merge_queue: bool,
-    /// The base branch has a merge queue, so merging enqueues and the queue,
-    /// not this PR, picks the method. Looked up only for open PRs.
     #[serde(default)]
     pub base_has_merge_queue: bool,
-    /// The viewer may merge past the base branch's unmet requirements
-    /// (`gh pr merge --admin`). Looked up only while the PR is blocked.
     #[serde(default)]
     pub can_bypass_rules: bool,
-    /// When the PR was opened (ISO-8601). `gh pr view` has no timeline, so the
-    /// "opened" event is built from this instead (ADR 0026).
     #[serde(default)]
     pub created_at: Option<String>,
-    /// Commits on the PR.
     #[serde(default)]
     pub commit_count: usize,
-    /// Requested reviewers first, then everyone else who reviewed.
     #[serde(default)]
     pub reviewers: Vec<GhReviewerSummary>,
-    /// Which fetch produced this entry (`gh_status_cache::store_fetched`).
-    /// Process-local, so never sent or persisted.
     #[serde(skip)]
     pub fetch_ticket: u64,
 }
 
-/// Repository merge settings the merge box needs. Cached per repo in the
-/// engine, so this costs a `gh` call once per TTL, not once per poll.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Hash, schemars::JsonSchema)]
 pub struct RepoMergeRecord {
     pub merge_commit_allowed: bool,
@@ -252,10 +210,6 @@ pub struct WorktreeRecord {
     pub is_pr: bool,
     pub pr_number: Option<u64>,
     pub is_merged: bool,
-    /// The repo (owner/repo slug) this worktree belongs to. Worktrees of one
-    /// repository share a `.git/config`, so every row of a given list carries
-    /// the same value; it may still differ from the active *project's* remote,
-    /// which can point at a different repository entirely.
     #[serde(default)]
     pub remote: Option<String>,
 }
@@ -294,8 +248,6 @@ pub fn minimal_pr_info(number: u64, title: &str) -> PrInfo {
     }
 }
 
-/// The sidebar shows five and reveals the rest with "Show more"; the PR cache
-/// keeps 50 closed PRs, so this bounds the snapshot payload, not the fetch.
 pub const RECENTLY_MERGED_LIMIT: usize = 25;
 
 pub fn recently_merged_prs(mut prs: Vec<PrInfo>) -> Vec<PrInfo> {

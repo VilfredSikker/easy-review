@@ -1,10 +1,3 @@
-//! OS handoffs that are not agent runs: the clipboard, the editor and the
-//! uninstall helper's detached shell.
-//!
-//! `er::agent_spawn` treats this module as the engine's one place to launch a
-//! program other than an agent. Every call is a user-visible handoff, so it
-//! takes no agent slot.
-
 use std::ffi::OsString;
 use std::io::Write;
 use std::path::Path;
@@ -214,7 +207,6 @@ pub fn spawn_deferred_removal_powershell(script: &str) -> std::io::Result<()> {
     Ok(())
 }
 
-/// The process start time used to tell a reused PID apart, on unix.
 #[cfg(unix)]
 pub fn process_start_token(pid: u32) -> Option<String> {
     let output = Command::new("ps")
