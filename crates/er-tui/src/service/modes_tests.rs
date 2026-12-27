@@ -1,5 +1,3 @@
-//! The mode keys, the mtime sort and the base change (P71.1).
-
 use er_service::test_support::{er_core, er_store};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -246,7 +244,6 @@ fn the_rule_tables_are_read_again_after_a_refresh() {
     });
 }
 
-/// Only the view orders files, through `listed_files`.
 #[test]
 fn the_file_order_comes_from_the_service() {
     for (name, text) in &service_sources() {
@@ -441,8 +438,6 @@ fn a_refused_restore_switch_keeps_the_filter_and_toggles() {
     });
 }
 
-/// A reload refused as moved every time is sent four times in all, then
-/// the refusal shows, and nothing more is sent.
 #[test]
 fn a_moved_reload_is_resent_three_times_at_most() {
     let repo = fixture(1);

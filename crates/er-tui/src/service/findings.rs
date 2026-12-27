@@ -1,13 +1,3 @@
-//! The findings: Ctrl+j/k across the files, the File panel's j/k and
-//! Enter, the AI Summary panel's keys and its checklist toggle, and the reply
-//! on a focused finding. All of it reads the published AI state; the
-//! checklist toggle and the reply go to the actor of the tab they were
-//! pressed on.
-//!
-//! Both finding steps skip a finding the Gate hides: Ctrl+j/k
-//! keeps the findings that pass `Finding::passes`, and the panel's j/k steps
-//! through the rows the File panel draws.
-
 use std::collections::HashSet;
 
 use er_service::front_end::ai::{AiState, AnnotationKind, Place, Placement, ReviewFocus};
@@ -22,9 +12,6 @@ use super::tui_view::{is_stub, TabViewState};
 use crate::input::keys::AiSummaryAction;
 use crate::screen::findings::{drawn_file_findings, on_file, reason_label};
 
-/// Ctrl+j/k: moves the focus to the next or previous finding in the diff's
-/// files that pass the Gate, wrapping, and selects its file and line.
-/// Answers the file it newly selected.
 pub fn jump(state: &mut TabViewState, content: &TabContent, forward: bool) -> Option<usize> {
     let ai = &content.ai.state;
     let files = &content.diff.files;
@@ -118,7 +105,6 @@ pub fn place_if_parsed(state: &mut TabViewState, content: &TabContent) {
     let Some(at) = state.place_on_parse else {
         return;
     };
-    // The selection moved on before the parse: the placement is dropped.
     if at != state.selected_file {
         state.place_on_parse = None;
         return;
@@ -372,13 +358,10 @@ fn widen(
 pub enum Summary {
     Done,
     Notice(String),
-    /// Enter selected a file; it may need a parse.
     Jumped {
         index: usize,
         notice: String,
     },
-    /// Space on a checklist row: the toggle to send, and whether the row is
-    /// checked after it, read from the row at the press.
     Toggle {
         command: Box<Command>,
         checked: bool,
@@ -474,11 +457,8 @@ fn item_count(state: &TabViewState, ai: &AiState) -> usize {
     }
 }
 
-/// Where the AI Summary panel's files and checklist sections start,
-/// estimated from what the panel draws.
 fn section_offsets(ai: &AiState, detached: usize) -> (u16, u16) {
     let section = if detached == 0 { 0 } else { 3 + 3 * detached };
-    // The tab bar and rule, then the summary's header and a blank.
     let mut line: usize = 4 + section;
     match &ai.summary {
         Some(summary) => {
@@ -509,8 +489,6 @@ fn section_offsets(ai: &AiState, detached: usize) -> (u16, u16) {
     (row(files), row(line))
 }
 
-/// Enter in the AI Summary panel: selects the file under the cursor and
-/// focuses its first anchored finding among the findings the Gate shows.
 fn jump_to_file(state: &mut TabViewState, content: &TabContent) -> Summary {
     let ai = &content.ai.state;
     if state.review_focus == ReviewFocus::Detached {
@@ -584,8 +562,6 @@ fn jump_to_detached_file(state: &mut TabViewState, content: &TabContent) -> Summ
     }
 }
 
-/// `r` with no comment focused: a reply draft on the focused finding. Submit sends it as the
-/// service's finding reply.
 pub fn start_reply(state: &mut TabViewState, content: &TabContent) -> Focus {
     let Some(id) = state.focused_finding_id.clone() else {
         return Focus::Nothing;

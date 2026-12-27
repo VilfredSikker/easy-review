@@ -1,6 +1,3 @@
-//! The TUI's start: the command line's targets become registry tabs, each
-//! loaded on its workspace's actor.
-
 use anyhow::Context;
 use er_service::front_end::github;
 use er_service::front_end::tabs_record::{TabDescriptor, TabKind};
@@ -26,7 +23,6 @@ pub struct StartTab {
 pub struct Start {
     pub tabs: Vec<StartTab>,
     pub notices: Vec<String>,
-    /// `--filter`, which the first tab applies before its session restores.
     pub filter: Option<String>,
 }
 
@@ -74,8 +70,6 @@ pub fn plan(args: &Args, ports: &er_service::front_end::Ports) -> anyhow::Result
     if let (Some(number), Some(first)) = (args.pr, start.tabs.first_mut()) {
         ports.github.ensure_installed()?;
         let root = first.tab.repo_root.clone();
-        // The repo names the PR, so an open of the same PR from the Open hub
-        // finds this tab (`same_pr`) instead of listing a second one.
         let repo = ports.github.get_repo_info(git, &root).ok();
         *first = local_pr(root, number, repo);
     }

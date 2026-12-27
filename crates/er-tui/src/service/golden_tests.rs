@@ -22,7 +22,6 @@ pub(crate) struct Scene {
     pub(crate) watching: bool,
     pub(crate) config_load_error: Option<String>,
     pub(crate) jobs: Jobs,
-    /// The settings view the hubs open on; its config is the scene's.
     pub(crate) settings: er_service::SettingsView,
 }
 
@@ -122,9 +121,6 @@ const fn fixture_of(name: &'static str, width: u16, height: u16, build: fn(&mut 
     }
 }
 
-/// The goldens' tab: `feature` over `main` at
-/// `/tmp/test`, in Branch, showing `golden.rs`'s diff, with the default
-/// config and no AI selection.
 fn scene(loaded: &TabContent, settings: &er_service::SettingsView) -> Scene {
     let mut content = loaded.clone();
     content.tab.repo_root = "/tmp/test".into();
@@ -226,7 +222,6 @@ fn check(fixtures: &[Fixture]) {
             .filter_map(|fixture| {
                 let mut scene = scene(loaded, settings);
                 (fixture.build)(&mut scene);
-                // The loop follows the tour each tick.
                 super::tour::follow(&mut scene.state.tour, &scene.content);
                 scene.state.detached.follow(&scene.content);
                 let drawn = draw(&scene, fixture.width, fixture.height, &mut hl);
@@ -406,9 +401,6 @@ fn history(scene: &mut Scene, age: &str) {
     scene.state.history.follow(&scene.content);
 }
 
-/// The History row draws a commit's age after ` · <hash> · `, where the
-/// frozen frames collapse it to `<age>`; a row that moved it elsewhere
-/// would freeze a raw age into the goldens, so this draws the real row.
 #[test]
 fn the_history_rows_age_collapses_in_a_frozen_frame() {
     with_loaded(|loaded, settings| {
@@ -427,9 +419,6 @@ fn the_history_rows_age_collapses_in_a_frozen_frame() {
     });
 }
 
-/// A watched file's text draws from what the reader landed, so the draw
-/// reads no file: the fixture's repo has no `.env.local`, and a draw that
-/// read it would show the read's error in place of the landed text.
 #[test]
 fn a_watched_file_draws_the_landed_text_and_reads_no_file() {
     use crate::screen::watched::{FileRead, WatchedContent};
@@ -456,9 +445,6 @@ fn a_watched_file_draws_the_landed_text_and_reads_no_file() {
     });
 }
 
-/// The app chrome, the hubs, the other overlays and the status-bar input
-/// modes. The search line is pinned by the frozen frames of
-/// `filter_tests::search_keys_match_the_app`.
 const CHROME: &[Fixture] = &[
     fixture_of("chrome_tabs_update_notice", 100, 16, |scene| {
         scene.tab_names.push("docs".into());

@@ -24,54 +24,55 @@ use crossterm::{
 use er_service::front_end::{github, uninstall};
 use std::io::{self, Write};
 
-/// Terminal UI for reviewing git diffs
 #[derive(Parser)]
 #[command(name = "er", version, about)]
 struct Cli {
     #[command(subcommand)]
     command: Option<Commands>,
 
-    /// Repository paths to open (defaults to current directory)
+    #[arg(help = "Repository paths to open (defaults to current directory)")]
     paths: Vec<String>,
 
-    /// Open a specific PR by number (from the current repo)
-    #[arg(long)]
+    #[arg(long, help = "Open a specific PR by number (from the current repo)")]
     pr: Option<u64>,
 
-    /// Pre-apply a file filter expression (e.g. '+*.rs,-*.lock')
-    #[arg(long)]
+    #[arg(
+        long,
+        help = "Pre-apply a file filter expression (e.g. '+*.rs,-*.lock')"
+    )]
     filter: Option<String>,
 
-    /// Review a PR from any directory without a local clone
-    #[arg(long)]
+    #[arg(long, help = "Review a PR from any directory without a local clone")]
     remote: bool,
 
-    /// Override the base branch to diff against (useful for stacked branches)
-    #[arg(long)]
+    #[arg(
+        long,
+        help = "Override the base branch to diff against (useful for stacked branches)"
+    )]
     target: Option<String>,
 }
 
 #[derive(Subcommand)]
 enum Commands {
-    /// Remove Easy Review config, review data, and installed apps from this machine
+    #[command(
+        about = "Remove Easy Review config, review data, and installed apps from this machine"
+    )]
     Uninstall {
-        /// Skip the confirmation prompt
-        #[arg(short = 'y', long)]
+        #[arg(short = 'y', long, help = "Skip the confirmation prompt")]
         yes: bool,
-        /// Print what would be removed without deleting anything
-        #[arg(long)]
+        #[arg(long, help = "Print what would be removed without deleting anything")]
         dry_run: bool,
-        /// Keep managed review storage (`…/easy-review`)
-        #[arg(long)]
+        #[arg(long, help = "Keep managed review storage (`…/easy-review`)")]
         keep_data: bool,
-        /// Keep `config.toml` and `agents.toml` (backups included), and `~/.config/er`
-        #[arg(long)]
+        #[arg(
+            long,
+            help = "Keep `config.toml` and `agents.toml` (backups included), and `~/.config/er`"
+        )]
         keep_config: bool,
-        /// Keep the `er` binary and desktop app bundle
-        #[arg(long)]
+        #[arg(long, help = "Keep the `er` binary and desktop app bundle")]
         keep_apps: bool,
     },
-    /// Download and install the latest release in place of this binary
+    #[command(about = "Download and install the latest release in place of this binary")]
     Update,
     #[command(
         about = "Read this repository's instruction files into its profile, risk rules and memory (exit 0 done or unchanged, 1 not run, 2 failed)",

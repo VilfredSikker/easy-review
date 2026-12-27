@@ -1,7 +1,3 @@
-//! The Log panel and the status bar's running commands, read from the
-//! service's task host for the tab's bucket. The host keeps each bucket's
-//! log after its tasks leave the list (ADR 0074).
-
 use std::collections::{HashMap, HashSet};
 
 use er_service::front_end::agent_log::{AgentLogEntry, AgentLogSource};
@@ -57,8 +53,6 @@ fn stamp(tasks: &TaskHost, er_dir: &str) -> Stamp {
     (er_dir.to_string(), rows)
 }
 
-/// Whether a command runs on `er_dir`, so the open Log panel draws each
-/// tick: an output line moves no row and sends no event.
 pub fn any_running(tasks: &TaskHost, er_dir: &str) -> bool {
     !running(tasks, er_dir).is_empty()
 }

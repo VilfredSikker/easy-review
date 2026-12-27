@@ -1,9 +1,3 @@
-//! OS handoffs for the TUI: unpacking the downloaded release with the system
-//! `tar`.
-//!
-//! `er::agent_spawn` treats this module as the TUI's one place to launch a
-//! program. Every call is a user-visible handoff, so it takes no agent slot.
-
 use std::path::Path;
 use std::process::{Command, ExitStatus, Output, Stdio};
 use std::time::Duration;

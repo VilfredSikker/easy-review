@@ -1,7 +1,3 @@
-//! The Open hub's worktree picker and folder browser. The worktrees come
-//! from the list the hub's opening asked the service for; a folder is one
-//! local directory read, made on the loop at the key press.
-
 use crate::dir_browse::read_directory;
 use er_service::front_end::git::Worktree;
 

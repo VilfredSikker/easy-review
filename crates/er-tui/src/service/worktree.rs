@@ -1,7 +1,3 @@
-//! The working-tree keys and the Git hub (P69.1). Each write goes to
-//! the service as a command; the reply's notice is what the status line
-//! says, and a refused write shows the port's message.
-
 use er_service::front_end::tab_identity::DiffMode;
 use er_service::front_end::TabKey;
 use er_service::{Command, TabContent};
@@ -119,7 +115,6 @@ impl GitHub {
         }
     }
 
-    /// The hub without the review row, as its parity goldens were recorded.
     #[cfg(test)]
     pub fn drop_review_row(&mut self) {
         if let Some(at) = self.picks.iter().position(|pick| *pick == GitPick::Review) {

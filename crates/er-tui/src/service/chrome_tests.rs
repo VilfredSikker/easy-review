@@ -144,8 +144,6 @@ fn the_width_keys_hold_the_apps_limits() {
 fn the_split_diff_focus_and_scroll_follow_the_app() {
     let _golden = super::parity::guard();
     let flag_repo = fixture(1);
-    // Three lines added at the top, so the old and new numbers differ on
-    // the context lines below them.
     {
         let repo = &flag_repo;
         let file = repo.path().join("src/f000.rs");
@@ -183,8 +181,6 @@ fn the_split_diff_focus_and_scroll_follow_the_app() {
         let draft = &state(&shell, key).draft;
         assert_json("draft", &(draft.line, draft.side.as_deref()));
         assert_eq!(draft.side.as_deref(), Some("LEFT"));
-        // The cursor is on a context line whose old number is three less
-        // than its new one; the old side takes the old number.
         let content = shell
             .active_content()
             .unwrap_or_else(|| panic!("no content"));
@@ -310,13 +306,10 @@ fn the_composer_line_scroll_and_cancel_keys_draw_like_the_app() {
     });
 }
 
-/// The keys on both paths, with no frame compared.
 fn blind(shell: &mut Shell, code: KeyCode) {
     shell.handle_key(key(code));
 }
 
-/// Opens the Open hub and moves to the row whose label holds `label`, on
-/// both paths. The hub's frames are P75.2's to compare.
 fn to_open_row(shell: &mut Shell, label: &str) {
     blind(shell, KeyCode::Char('o'));
     for _ in 0..32 {
@@ -371,8 +364,6 @@ fn one_line_fields_take_backspace_and_esc_like_the_app() {
     });
 }
 
-/// Every AI hub row runs, toggles or opens something: none is left with
-/// no route, so the hub has nothing that answers unported.
 #[test]
 fn every_ai_hub_row_runs_or_toggles() {
     let repo = fixture(1);
@@ -390,7 +381,6 @@ fn every_ai_hub_row_runs_or_toggles() {
 }
 
 fn to_git_row(shell: &mut Shell, hl: &mut Highlighter, label: &str) {
-    // The goldens were drawn without the review row.
     blind(shell, KeyCode::Char('g'));
     super::tests::without_review_row(shell);
     for _ in 0..16 {
