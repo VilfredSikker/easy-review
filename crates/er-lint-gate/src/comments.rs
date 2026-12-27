@@ -121,8 +121,9 @@ pub struct Comment {
 
 pub fn comments(source: &str, lang: Lang) -> Vec<Comment> {
     match lang {
-        Lang::Shell | Lang::Yaml | Lang::Just => hash_comments(source, false),
-        Lang::Python | Lang::Toml => hash_comments(source, true),
+        Lang::Shell | Lang::Just => hash_comments(source, HashDialect::Shell),
+        Lang::Yaml => hash_comments(source, HashDialect::Yaml),
+        Lang::Python | Lang::Toml => hash_comments(source, HashDialect::Python),
         Lang::Rust | Lang::Script | Lang::Svelte | Lang::Html | Lang::Css => {
             let mut lexer = Lexer::new(source);
             match lang {
@@ -552,7 +553,15 @@ impl Lexer {
     }
 }
 
-fn hash_comments(source: &str, python: bool) -> Vec<Comment> {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum HashDialect {
+    Shell,
+    Yaml,
+    Python,
+}
+
+fn hash_comments(source: &str, dialect: HashDialect) -> Vec<Comment> {
+    let python = dialect == HashDialect::Python;
     let mut out = Vec::new();
     let mut quote: Option<&str> = None;
     let mut heredoc: Option<(String, bool)> = None;
@@ -620,6 +629,13 @@ fn hash_comments(source: &str, python: bool) -> Vec<Comment> {
                         });
                         break;
                     }
+                    i += 1;
+                }
+                '"' | '\''
+                    if dialect == HashDialect::Yaml
+                        && i > 0
+                        && chars.get(i - 1).is_some_and(|p| p.is_alphanumeric()) =>
+                {
                     i += 1;
                 }
                 '"' | '\'' => {
@@ -702,7 +718,11 @@ pub fn count(root: &Path) -> anyhow::Result<(Baseline, FileLines)> {
         let Some(lang) = Lang::from_path(&path) else {
             continue;
         };
-        let bytes = std::fs::read(&path).with_context(|| format!("reading {}", path.display()))?;
+        let bytes = match std::fs::read(&path) {
+            Ok(bytes) => bytes,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(err) => return Err(err).with_context(|| format!("reading {}", path.display())),
+        };
         let found = counted_lines(&String::from_utf8_lossy(&bytes), lang);
         if found.is_empty() {
             continue;

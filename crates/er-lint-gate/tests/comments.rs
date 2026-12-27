@@ -126,6 +126,18 @@ fn directives_are_exempt_only_in_their_own_language() {
 }
 
 #[test]
+fn an_apostrophe_in_a_plain_yaml_scalar_does_not_hide_later_comments() {
+    let yaml = concat!(
+        "description: The repository's memory\n",
+        "# hidden comment one\n",
+        "# hidden comment two\n",
+        "name: \"quoted 'inner' #not\"\n",
+        "other: it's the bot's turn # trailing\n",
+    );
+    assert_eq!(lines(yaml, Lang::Yaml), vec![2, 3, 5]);
+}
+
+#[test]
 fn config_files_count_hash_comments() {
     let yaml = concat!(
         "# top\n",
@@ -179,4 +191,20 @@ fn a_file_that_is_not_utf8_is_still_counted() {
     std::fs::write(root.path().join("scripts/a.sh"), b"echo \xff\n# counted\n").unwrap();
     let (counts, _) = er_lint_gate::comments::count(root.path()).unwrap();
     assert_eq!(counts["scripts/a.sh"]["comment"].count, 1);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_dangling_symlink_is_skipped() {
+    let root = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(root.path().join("scripts")).unwrap();
+    std::os::unix::fs::symlink(
+        root.path().join("missing.sh"),
+        root.path().join("scripts/gone.sh"),
+    )
+    .unwrap();
+    std::fs::write(root.path().join("scripts/a.sh"), "# counted\n").unwrap();
+    let (counts, _) = er_lint_gate::comments::count(root.path()).unwrap();
+    assert_eq!(counts["scripts/a.sh"]["comment"].count, 1);
+    assert!(!counts.contains_key("scripts/gone.sh"));
 }

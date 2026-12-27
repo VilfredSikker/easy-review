@@ -281,10 +281,16 @@ end
   faults << "#{job} lacks #{scope}: write" unless given[scope] == "write"
   faults << "#{job} cannot check out" unless %w[read write].include?(given["contents"])
 end
-release_steps = workflow["jobs"]["release"]["steps"]
-npm_check = release_steps.index { |step| step["run"].to_s.include?("scripts/npm-versions-check.sh") }
-publish = release_steps.index { |step| step["uses"].to_s.start_with?("softprops/action-gh-release") }
-faults << "the release publishes before the npm versions are checked" unless npm_check && publish && npm_check < publish
+checker, _ = workflow["jobs"].find do |_, job|
+  job.fetch("steps", []).any? { |step| step["run"].to_s.include?("scripts/npm-versions-check.sh") }
+end
+if checker.nil? || checker == "npm"
+  faults << "no job before the build checks the npm versions"
+else
+  %w[build build-desktop].each do |name|
+    faults << "#{name} does not wait for #{checker}" unless Array(workflow["jobs"][name]["needs"]).include?(checker)
+  end
+end
 puts faults
 exit faults.empty? ? 0 : 1
 RB

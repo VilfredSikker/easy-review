@@ -9,8 +9,32 @@ permissions:
   contents: read
 
 jobs:
+  versions:
+    name: Check versions match the tag
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Verify app versions match tag
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME#v}"
+          CARGO=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
+          TAURI=$(jq -r .version crates/er-desktop/tauri.conf.json)
+          for pair in "Cargo.toml:$CARGO" "tauri.conf.json:$TAURI"; do
+            if [ "${pair#*:}" != "$TAG" ]; then
+              echo "Version mismatch in ${pair%%:*}: ${pair#*:} != tag $TAG"
+              exit 1
+            fi
+          done
+
+      - name: Verify npm versions match tag
+        if: ${{ vars.PUBLISH_NPM == 'true' }}
+        run: ./scripts/npm-versions-check.sh "${GITHUB_REF_NAME#v}"
+
   build:
     name: Build ${{ matrix.target }}
+    needs: versions
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
@@ -58,6 +82,7 @@ jobs:
 
   build-desktop:
     name: Build signed desktop DMG (macOS arm64)
+    needs: versions
     runs-on: macos-latest
     continue-on-error: true
     env:
@@ -139,23 +164,6 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-
-      - name: Verify app versions match tag
-        run: |
-          set -euo pipefail
-          TAG="${GITHUB_REF_NAME#v}"
-          CARGO=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
-          TAURI=$(jq -r .version crates/er-desktop/tauri.conf.json)
-          for pair in "Cargo.toml:$CARGO" "tauri.conf.json:$TAURI"; do
-            if [ "${pair#*:}" != "$TAG" ]; then
-              echo "Version mismatch in ${pair%%:*}: ${pair#*:} != tag $TAG"
-              exit 1
-            fi
-          done
-
-      - name: Verify npm versions match tag
-        if: ${{ vars.PUBLISH_NPM == 'true' }}
-        run: ./scripts/npm-versions-check.sh "${GITHUB_REF_NAME#v}"
 
       - name: Download TUI artifacts
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
