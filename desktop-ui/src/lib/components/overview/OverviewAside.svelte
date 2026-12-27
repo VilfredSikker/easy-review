@@ -165,7 +165,7 @@
           mergeBox={false}
         />
         {#if ai}
-          <CommentsCard {ai} active={false} />
+          <CommentsCard {ai} />
         {/if}
       </div>
     </OverviewSection>
