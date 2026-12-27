@@ -28,7 +28,17 @@ pub(crate) fn branch_overview(
     number: u64,
 ) -> Option<PrOverviewData> {
     let github = &deps.ports().github;
-    github.overview(&tab.repo_root, Some(number)).ok().flatten()
+    logged_overview(github.overview(&tab.repo_root, Some(number)), number)
+}
+
+fn logged_overview(
+    read: Result<Option<PrOverviewData>, er_github::GhError>,
+    number: u64,
+) -> Option<PrOverviewData> {
+    read.unwrap_or_else(|error| {
+        log::warn!("the overview of PR #{number} was not read: {error}");
+        None
+    })
 }
 
 pub(crate) fn read_stack(
@@ -102,12 +112,11 @@ fn fetch_overview(
     number: u64,
 ) -> Option<PrOverviewData> {
     let github = &deps.ports().github;
-    match remote {
+    let read = match remote {
         Some((owner, repo)) => github.overview_remote(owner, repo, number),
         None => github.overview(&tab.repo_root, Some(number)),
-    }
-    .ok()
-    .flatten()
+    };
+    logged_overview(read, number)
 }
 
 fn fetch_commits(
