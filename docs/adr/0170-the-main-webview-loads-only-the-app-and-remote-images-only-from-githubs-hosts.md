@@ -2,6 +2,7 @@
 
 _Area: front-ends._
 
+_Amended by ADR 0207: `connect-src` allows no remote host and `frame-src` is `'none'`._
 _Amends ADR 0026._
 
 The main webview holds every app command, the terminal's spawn and write among them, so what it may navigate to and what it may load decide what a page author, a PR author or a dev server can reach through it. Two pieces decide that: the Content Security Policy in the desktop's Tauri config and the navigation policy in `crates/er-desktop/src/main_webview_policy.rs`. Neither had a recorded reason, and the CSP allowed images from any `https:` host. A PR body, a comment or a markdown file in the diff with `![x](https://tracker.example/p.gif?pr=42)` was fetched as soon as it was drawn, which told the image's host the reviewer's IP address and when they looked. GitHub's own page sends such images through its camo proxy; `referrerpolicy="no-referrer"` hides only the page, not the visit.
