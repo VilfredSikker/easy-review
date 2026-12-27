@@ -6,7 +6,8 @@
 
 use portable_pty::CommandBuilder;
 use std::path::Path;
-use std::process::Command;
+use std::process::{Child, Command, ExitStatus};
+use std::thread::JoinHandle;
 
 /// The command for the in-app terminal: the user's `$SHELL`, falling back to
 /// zsh, with the TTY defaults. The PTY handoff itself stays in `terminal.rs`.
@@ -28,8 +29,22 @@ pub fn open_vscode_at(repo_root: &str, file_path: &Path, line_num: usize) -> any
         .arg("-g")
         .arg(format!("{}:{}", file_path.display(), line_num))
         .spawn()
+        .map(reap_in_background)
         .context("Failed to open VS Code (is `code` on PATH?)")?;
     Ok(())
+}
+
+fn reap_in_background(mut child: Child) -> Option<JoinHandle<std::io::Result<ExitStatus>>> {
+    std::thread::Builder::new()
+        .name("er-os-handoff".into())
+        .spawn(move || child.wait())
+        .ok()
+}
+
+fn handed_off(spawned: std::io::Result<Child>) -> Result<(), String> {
+    spawned
+        .map(|child| drop(reap_in_background(child)))
+        .map_err(|e| e.to_string())
 }
 
 pub fn external_http_target(url: &str) -> Result<String, String> {
@@ -53,7 +68,7 @@ pub fn open_external_url(url: &str) -> Result<(), String> {
     } else {
         Command::new("explorer").arg(&url).spawn()
     };
-    result.map(|_| ()).map_err(|e| e.to_string())
+    handed_off(result)
 }
 
 /// Reveal `target` in the system file manager.
@@ -65,7 +80,7 @@ pub fn reveal_folder(target: &Path) -> Result<(), String> {
     } else {
         Command::new("explorer").arg(target).spawn()
     };
-    result.map(|_| ()).map_err(|e| e.to_string())
+    handed_off(result)
 }
 
 /// Reveal `target` in the system file manager, selecting it where supported.
@@ -79,7 +94,7 @@ pub fn reveal_path(target: &Path) -> Result<(), String> {
         let arg = format!("/select,{}", target.display());
         Command::new("explorer").arg(arg).spawn()
     };
-    result.map(|_| ()).map_err(|e| e.to_string())
+    handed_off(result)
 }
 
 #[cfg(test)]
@@ -108,5 +123,17 @@ mod tests {
             assert!(external_http_target(url).is_err(), "{url}");
             assert!(open_external_url(url).is_err(), "{url}");
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_handed_off_program_is_waited_for_once_it_exits() {
+        let child = Command::new("true").spawn();
+        let child = child.unwrap_or_else(|e| panic!("spawn true: {e}"));
+        let reaper = reap_in_background(child).unwrap_or_else(|| panic!("no reaper thread"));
+        let status = reaper
+            .join()
+            .unwrap_or_else(|_| panic!("the reaper panicked"));
+        assert!(status.as_ref().is_ok_and(|s| s.success()), "{status:?}");
     }
 }
