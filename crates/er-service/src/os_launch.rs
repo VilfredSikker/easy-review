@@ -13,29 +13,22 @@ use std::process::{Command, Stdio};
 use anyhow::Context;
 
 pub fn copy_to_clipboard(text: &str) -> anyhow::Result<()> {
-    let (cmd, args): (&str, Vec<&str>) = if cfg!(target_os = "macos") {
-        ("pbcopy", vec![])
+    let (cmd, args): (&str, &[&str]) = if cfg!(target_os = "macos") {
+        ("pbcopy", &[])
     } else if cfg!(target_os = "windows") {
-        ("clip", vec![])
+        ("clip", &[])
     } else {
-        // Linux — try xclip, fall back to xsel
-        if Command::new("which")
-            .arg("xclip")
-            .output()
-            .map(|o| o.status.success())
-            .unwrap_or(false)
-        {
-            ("xclip", vec!["-selection", "clipboard"])
-        } else {
-            ("xsel", vec!["--clipboard", "--input"])
-        }
+        let wayland =
+            std::env::var_os("WAYLAND_DISPLAY").is_some_and(|display| !display.is_empty());
+        linux_clipboard_tool(wayland, is_installed)
+            .context("No clipboard tool found: install wl-clipboard, xclip or xsel")?
     };
 
     let mut child = Command::new(cmd)
-        .args(&args)
+        .args(args)
         .stdin(Stdio::piped())
         .spawn()
-        .context("Failed to open clipboard command")?;
+        .with_context(|| format!("Failed to open clipboard command {cmd}"))?;
 
     if let Some(ref mut stdin) = child.stdin {
         stdin.write_all(text.as_bytes())?;
@@ -43,6 +36,31 @@ pub fn copy_to_clipboard(text: &str) -> anyhow::Result<()> {
 
     child.wait().context("Clipboard command failed")?;
     Ok(())
+}
+
+fn linux_clipboard_tool(
+    wayland: bool,
+    installed: impl Fn(&str) -> bool,
+) -> Option<(&'static str, &'static [&'static str])> {
+    const WAYLAND: (&str, &[&str]) = ("wl-copy", &[]);
+    const X11: [(&str, &[&str]); 2] = [
+        ("xclip", &["-selection", "clipboard"]),
+        ("xsel", &["--clipboard", "--input"]),
+    ];
+    wayland
+        .then_some(WAYLAND)
+        .into_iter()
+        .chain(X11)
+        .find(|(tool, _)| installed(tool))
+}
+
+fn is_installed(tool: &str) -> bool {
+    Command::new("which")
+        .arg(tool)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
 }
 
 const WINDOWED_EDITORS: [&str; 23] = [
@@ -114,6 +132,11 @@ impl EditorCommand {
     }
 
     pub fn spawn(&self) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            !self.takes_terminal,
+            "$EDITOR {} runs in a terminal, so it cannot open here: set $EDITOR to an editor with its own window",
+            self.program
+        );
         Command::new(&self.program)
             .args(&self.args)
             .stdin(Stdio::null())
@@ -266,6 +289,26 @@ mod tests {
         for terminal in ["vim", "nano", "hx", "emacs -nw", "/home/me/code/bin/nvim"] {
             assert!(command(terminal).2, "{terminal} needs the terminal");
         }
+    }
+
+    #[test]
+    fn a_terminal_editor_is_refused_rather_than_started_without_a_terminal() {
+        for terminal in ["vim", "nano", "hx", "emacs -nw"] {
+            let editor = EditorCommand::new(terminal, "/repo", Path::new("/repo/a.rs"), 1);
+            let error = editor.spawn().unwrap_err().to_string();
+            assert!(error.contains("runs in a terminal"), "{terminal}: {error}");
+        }
+    }
+
+    #[test]
+    fn linux_copies_with_the_first_clipboard_tool_installed() {
+        let only = |tools: &'static [&'static str]| move |tool: &str| tools.contains(&tool);
+        let tool =
+            |wayland, installed| linux_clipboard_tool(wayland, installed).map(|(tool, _)| tool);
+        assert_eq!(tool(true, only(&["wl-copy", "xclip"])), Some("wl-copy"));
+        assert_eq!(tool(false, only(&["wl-copy", "xclip"])), Some("xclip"));
+        assert_eq!(tool(true, only(&["xsel"])), Some("xsel"));
+        assert_eq!(tool(true, only(&[])), None);
     }
 
     #[test]
