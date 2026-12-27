@@ -68,6 +68,13 @@ pub fn parse_github_updated_at(updated_at: &str) -> Option<i64> {
     Some(days * 86_400 + hour * 3600 + minute * 60 + second)
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PrFileChange {
+    pub path: String,
+    pub additions: u64,
+    pub deletions: u64,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ThreadAddressingSummary {
     pub thread_count: usize,
