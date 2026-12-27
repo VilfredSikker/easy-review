@@ -1,4 +1,9 @@
 {
+  "crates/er-agent/Cargo.toml": {
+    "comment": {
+      "count": 3
+    }
+  },
   "crates/er-agent/src/argv.rs": {
     "comment": {
       "count": 88
@@ -102,6 +107,16 @@
   "crates/er-core/src/visible_files.rs": {
     "comment": {
       "count": 7
+    }
+  },
+  "crates/er-desktop/Cargo.toml": {
+    "comment": {
+      "count": 5
+    }
+  },
+  "crates/er-desktop/permissions/app-commands.toml": {
+    "comment": {
+      "count": 2
     }
   },
   "crates/er-desktop/src/app_owner/startup.rs": {
@@ -554,6 +569,11 @@
       "count": 21
     }
   },
+  "crates/er-service/Cargo.toml": {
+    "comment": {
+      "count": 9
+    }
+  },
   "crates/er-service/src/actor.rs": {
     "comment": {
       "count": 79
@@ -710,6 +730,11 @@
     }
   },
   "crates/er-service/src/card_asks/tests.rs": {
+    "comment": {
+      "count": 4
+    }
+  },
+  "crates/er-service/src/config/ai_hub_catalog.toml": {
     "comment": {
       "count": 4
     }
@@ -1102,6 +1127,11 @@
   "crates/er-store/src/tree.rs": {
     "comment": {
       "count": 12
+    }
+  },
+  "crates/er-tui/Cargo.toml": {
+    "comment": {
+      "count": 11
     }
   },
   "crates/er-tui/src/golden.rs": {
