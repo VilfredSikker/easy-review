@@ -796,8 +796,7 @@ mod tests {
                 &[SidecarKind::Review],
                 &inputs,
             )
-            .err()
-            .expect("a kit without the PR's branches")
+            .expect_err("a kit without the PR's branches")
         });
         assert!(
             error

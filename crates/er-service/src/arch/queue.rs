@@ -8,14 +8,13 @@ use super::ArchRunner;
 use crate::repo_marks::HeadMoved;
 
 type Next = Option<(String, String)>;
-type CacheStamp = (std::time::SystemTime, u64);
 
 #[derive(Clone)]
 pub struct ArchQueue {
     runner: ArchRunner,
     store: ArtifactStore,
     busy: Arc<Mutex<BTreeMap<String, Next>>>,
-    mapped: Arc<Mutex<BTreeMap<String, (CacheStamp, bool)>>>,
+    mapped: Arc<Mutex<BTreeMap<String, (std::time::SystemTime, bool)>>>,
 }
 
 impl ArchQueue {
@@ -67,10 +66,9 @@ impl ArchQueue {
 
     pub(super) fn has_runs(&self, owner: &str, repo: &str) -> bool {
         let key = format!("{owner}/{repo}");
-        let stamp = arch_map_key(owner, repo).ok().and_then(|cache_key| {
-            let meta = std::fs::metadata(self.store.path(&cache_key)).ok()?;
-            Some((meta.modified().ok()?, meta.len()))
-        });
+        let stamp = arch_map_key(owner, repo)
+            .ok()
+            .and_then(|cache_key| er_store::mtime::modified(&self.store.path(&cache_key)));
         let Some(stamp) = stamp else {
             return false;
         };
