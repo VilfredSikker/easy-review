@@ -47,7 +47,6 @@ function fakeBackend() {
         throw new Error(`unexpected ${command}`);
     }
   };
-  /** Moves the rules as an importance run's reload does; answers the new version. */
   const reload = () => (version += 1);
   return { run, names: () => calls.map((c) => c.command), calls, reload };
 }
@@ -64,7 +63,6 @@ describe("RiskAdapter", () => {
     const view = await adapterRisk.load(TARGET, ["db/a.sql", "src/b.rs"]);
     expect(view.files.map((f) => f.path)).toEqual(["db/a.sql", "src/b.rs"]);
     expect(view.rules[0].fileCount).toBe(1);
-    // A second load with other paths answers those paths, not the held ones.
     const again = await adapterRisk.load(TARGET, ["db/a.sql", "db/b.sql"]);
     expect(again.rules[0].fileCount).toBe(2);
     expect(backend.names().filter((n) => !n.startsWith("er_"))).toEqual([]);

@@ -44,11 +44,6 @@ const THINKING_RESPONSE: FindingResponseView = {
   deletable: false,
 };
 
-/**
- * `annotations(tab)`'s AI slice with the in-flight replies of `jobs` joined
- * on: a "…thinking" reply after a thread's last, and a "…thinking" response
- * after a finding's, keyed as `jobs` keys them.
- */
 export function joinJobs(ai: AiAnnotations, jobs: Jobs | null): Ai {
   const pending = new Map((jobs?.ai_replies ?? []).map((job) => [job.target, job]));
   const thread = (t: ThreadView): ThreadView => {

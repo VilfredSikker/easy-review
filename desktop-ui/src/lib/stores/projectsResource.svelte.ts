@@ -8,7 +8,6 @@ import { resources } from "./resourceStore";
 import { tabsResource } from "./tabsResource.svelte";
 import { WorktreesAdapter } from "./worktreesAdapter";
 
-/** How often the PR lists' age is read again, so "N min old" and the stale flag follow time. */
 const CLOCK_MS = 30_000;
 let now = $state(Date.now());
 setInterval(() => (now = Date.now()), CLOCK_MS);
@@ -29,8 +28,6 @@ export const worktreesResource = new WorktreesAdapter({
   activeTab,
 });
 
-// Each listed project's branches and each named remote's PR lists are shown
-// while the list names them, and the active tab's worktrees while it is active.
 $effect.root(() => {
   $effect(() => projectsResource.showBranches(projectsResource.projectIds));
   $effect(() => projectsResource.showPrs(projectsResource.remotes));

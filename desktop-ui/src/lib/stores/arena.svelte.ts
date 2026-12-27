@@ -78,14 +78,12 @@ class ArenaStore {
   liveRuns = $state<LiveRunEntry[]>([]);
   liveRunStates = $state<Record<string, LiveRunState>>({});
   overlayRunId = $state<string | null>(null);
-  /** Flow overlays accept through the bucket-bound flow command. */
   flowAcceptanceOrigin = $state<FlowAcceptanceOrigin | null>(null);
   lastConfig = $state<ArenaStartConfig | null>(null);
   liveSnapshot = $state<ArenaRunView | null>(null);
   overlaySnapshot = $state<ArenaRunView | null>(null);
   progress = $state<ArenaProgressState | null>(null);
   layoutMode = $state<"bracket" | "matrix" | "funnel">("matrix");
-  /** Matrix round; null follows the last round of whichever run is open. */
   matrixRound = $state<number | null>(null);
   importExcluded = $state<Record<string, string[]>>({});
   digests = $state<Record<string, ArenaRunDigest>>({});
@@ -94,7 +92,6 @@ class ArenaStore {
   loading = $state(false);
   runStartedAt = $state<number | null>(null);
 
-  /** @deprecated use liveSnapshot — kept for components not yet migrated */
   get snapshot(): ArenaRunView | null {
     return this.overlayOpen ? this.overlaySnapshot : this.liveSnapshot;
   }
@@ -111,7 +108,6 @@ class ArenaStore {
     return pageView.current?.arena_runs ?? [];
   }
 
-  /** Runs on the current branch (snapshot list is already branch-filtered; keep client filter as guard). */
   get branchSummaries(): ArenaRunSummary[] {
     const branch = pageView.current?.branch;
     if (!branch) return this.summaries;
@@ -123,10 +119,6 @@ class ArenaStore {
   }
 
   get hasLiveRun(): boolean {
-    // A background run on any tab keeps the indicator alive after switching
-    // branches — but only while it is genuinely active. Gating on status
-    // (rather than list length) avoids a stale indicator in the brief window
-    // where a run is Complete on disk but not yet pruned from active_run_ids().
     if (this.backgroundRuns.some((s) => isArenaRunActive(s.status))) return true;
     const id = pageView.current?.active_arena_run ?? this.liveRunId;
     if (!id) return false;
@@ -232,12 +224,6 @@ class ArenaStore {
     }
   }
 
-  /**
-   * Validate the current tab's expert findings: dedupe them, then rule on the
-   * result with one arbiter call. Returns the run id, or null when the experts
-   * produced nothing to validate — in which case the toast says so rather than
-   * a run being started against an empty set.
-   */
   async validateFindings(): Promise<string | null> {
     try {
       const runId = await arenaAdapter.validateFindings();
@@ -294,9 +280,8 @@ class ArenaStore {
       }
       return n;
     } catch (e) {
-      // app.cmd already reported the mutation failure. Show errors from route
-      // validation or the follow-up receipt read here.
-      if (route?.kind !== "flow" || !flowCommandAttempted || flowCommandCompleted) {
+      const reportedByAppCmd = route?.kind === "flow" && flowCommandAttempted && !flowCommandCompleted;
+      if (!reportedByAppCmd) {
         app.showToast("error", asErError(e).message);
       }
       throw e;
@@ -568,8 +553,6 @@ class ArenaStore {
       app.showToast("error", "Cancel the run before deleting it");
       return;
     }
-    // Confirmation is handled inline by the caller (two-step button); native
-    // confirm() is a no-op in the Tauri webview.
     try {
       await arenaAdapter.delete(runId);
       if (this.overlayRunId === runId) {
@@ -588,13 +571,6 @@ class ArenaStore {
     }
   }
 
-  /**
-   * Open a run on the arena page. Switching between runs keeps the page up
-   * while the next one loads; the flow origin is replaced only once the new
-   * snapshot is in hand, so acceptance never pairs one run with another's
-   * origin. The sequence number drops a slower response for a run the user
-   * already clicked away from.
-   */
   async openOverlay(runId?: string) {
     const id = runId ?? this.branchSummaries[0]?.id;
     if (!id) return;
@@ -633,7 +609,6 @@ class ArenaStore {
     return new Set(this.importExcluded[runId] ?? []);
   }
 
-  /** "Leave out of import" and its undo; held in memory, scoped to the run. */
   toggleImportExcluded(runId: string, findingId: string) {
     const cur = this.importExcluded[runId] ?? [];
     const next = cur.includes(findingId) ? cur.filter((id) => id !== findingId) : [...cur, findingId];
@@ -646,13 +621,7 @@ class ArenaStore {
     return this.acceptFindings(snapshot.run.id, ids);
   }
 
-  /**
-   * "Keep anyway": a human override recorded beside the arbiter's ruling,
-   * which the engine keeps as the round-255 ballot and rationale (ADR 0035).
-   * The finding still needs the explicit import afterwards (ADR 0024).
-   */
   async keepAnyway(runId: string, findingId: string) {
-    // `arena_override` resolves runs by id, not through the flow's captured bucket.
     if (this.flowAcceptanceOrigin?.runId === runId) {
       arenaWarn("store: keepAnyway refused — run is flow-managed", { runId });
       return;
@@ -698,8 +667,6 @@ class ArenaStore {
     }
   }
 
-  /** Open a Deep run through its captured bucket and retain that origin for
-   * acceptance and later overlay refreshes, even after switching tabs. */
   async openFlowOverlay(erDir: string, runId: string) {
     if (!erDir || !runId) return;
     try {
@@ -785,10 +752,6 @@ class ArenaStore {
   }
 
   syncFromSnapshot() {
-    // Prefer the run we're already tracking; only adopt a background run on
-    // another tab when nothing is tracked yet (keeps a live run visible across
-    // a branch switch without hijacking it to the newest run when several run
-    // concurrently).
     const active =
       pageView.current?.active_arena_run ??
       this.liveRunId ??

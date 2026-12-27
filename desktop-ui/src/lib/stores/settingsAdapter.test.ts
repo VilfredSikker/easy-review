@@ -45,7 +45,6 @@ function fakeBackend() {
     calls.push({ command, args });
     switch (command) {
       case "er_fetch":
-        // Slower than a microtask, so a write that did not wait reads the old value.
         await new Promise((r) => setTimeout(r, 5));
         return (args.keys as unknown[]).map((key) => ({
           key,
@@ -55,7 +54,6 @@ function fakeBackend() {
       case "er_versions":
         return (args.keys as unknown[]).map(() => version) as T;
       case "er_send": {
-        // Tauri rejects with the command's error value, here an `ErError`.
         // eslint-disable-next-line no-throw-literal -- the IPC error is a plain object, not an Error
         if (refuse) throw { kind: "refused", message: refuse };
         const sent = args.command as Command;
@@ -68,7 +66,6 @@ function fakeBackend() {
       case "get_config_hub":
         return { ...wireSettings(theme), warnings: [] } as T;
       case "apply_config_patch": {
-        // The old commands reject with the bare text.
         if (refuse) throw refuse;
         const patch = args.patch as { value: string };
         theme = patch.value;
@@ -100,7 +97,6 @@ describe("SettingsAdapter", () => {
     await settings.open();
     expect(themeOf(settings.read())).toBe("dark");
     await settings.patch("display.theme", "paper");
-    // The write resolves once the version its Ack names is held.
     expect(themeOf(settings.read())).toBe("paper");
     expect(backend.names().filter((n) => !n.startsWith("er_"))).toEqual([]);
     expect(backend.calls.filter((c) => c.command === "er_send").map((c) => c.args.command)).toEqual([

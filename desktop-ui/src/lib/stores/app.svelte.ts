@@ -52,10 +52,6 @@ export interface LogEntry {
 
 const MAX_LOGS = 500;
 
-/**
- * Dwell for a backend notification flagged `long` — the desktop's counterpart
- * to the TUI's `NOTIFICATION_DWELL_LONG`. Overrides `showToast`'s default.
- */
 export const TOAST_LONG_MS = 8_000;
 
 export type DiffViewMode = "unified" | "split";
@@ -77,7 +73,6 @@ function loadCompactLines(): boolean {
 
 function loadWrapLines(): boolean {
   if (typeof localStorage === "undefined") return true;
-  // Default on — long lines wrap inside the fixed 50/50 panels.
   return localStorage.getItem(WRAP_LINES_KEY) !== "0";
 }
 
@@ -93,11 +88,6 @@ function loadCommentVisibility(): CommentVisibility {
   }
 }
 
-/**
- * Sends a command through `er_send` or another store's path, or answers null
- * when it does not take the command. The stores that route hand their routes in; this
- * module does not import them.
- */
 export type CmdRoute = (command: string, args: Record<string, unknown> | undefined) => Promise<void> | null;
 
 class AppStore {
@@ -109,14 +99,10 @@ class AppStore {
   compactLines = $state<boolean>(loadCompactLines());
   wrapLines = $state<boolean>(loadWrapLines());
   commentVisibility = $state<CommentVisibility>(loadCommentVisibility());
-  /** Drop reviewed files from the diff column. Presentation only: the engine's
-   *  unreviewed filter would rebuild `files` on every checkmark, which the
-   *  reviewed-revision path exists to avoid (ADR 0072). */
   hideReviewed = $state<boolean>(loadFlag(HIDE_REVIEWED_KEY, false));
   lineNumbers = $state<boolean>(loadFlag(LINE_NUMBERS_KEY, true));
   markLines = $state<boolean>(loadFlag(MARK_LINES_KEY, false));
   currentSyntaxTheme = $state(DEFAULT_SYNTAX_THEME_ID);
-  /** The review view the page showed last, so a switch resets the AI filter once. */
   private shownIdentity: string | null = null;
 
   private toastTimers = new Map<number, ReturnType<typeof setTimeout>>();
@@ -250,7 +236,6 @@ class AppStore {
     }
   }
 
-  /** Paint chrome locally, then tell the backend. */
   togglePanel(panel: "left" | "tree" | "right") {
     if (panel === "right") {
       rightRail.toggle();
@@ -304,11 +289,6 @@ class AppStore {
     return null;
   }
 
-  /**
-   * Sends a command through the first route that takes it; a command no
-   * route takes is an error. What the command changed reaches the page
-   * through the resources.
-   */
   async cmd(
     command: string,
     args?: Record<string, unknown>,

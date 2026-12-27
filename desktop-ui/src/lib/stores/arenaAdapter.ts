@@ -38,7 +38,6 @@ interface ArenaAdapterDeps {
   store: Pick<ResourceStore, "get" | "send">;
   client: Pick<ResourceClient, "fetch">;
   activeKey: () => TabKey | null;
-  /** Called after a write that changes the active tab's run list, which nothing pushes. */
   runsMoved?: () => void;
 }
 
@@ -74,7 +73,6 @@ export function summaryOf(row: ArenaRunRow): ArenaRunSummary {
   };
 }
 
-/** A live run as the running pill lists it; the record's title and counts are not part of `jobs`. */
 function liveSummary(job: ArenaRunJob): ArenaRunSummary {
   return {
     id: job.run_id,
@@ -123,7 +121,6 @@ export class ArenaAdapter {
     return held?.kind === "jobs" ? held.arena_runs : [];
   }
 
-  /** `jobs`' version, which moves with every live run's progress; null before it is held. */
   jobsVersion(): number | null {
     return this.deps.store.get(JOBS)?.version ?? null;
   }

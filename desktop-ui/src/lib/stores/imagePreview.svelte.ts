@@ -2,7 +2,6 @@ import { untrack } from 'svelte';
 import { ImagePreviewCache, type ImagePreviewResponse } from '$lib/imagePreview';
 import type { PageView, FileView } from '$lib/pageTypes';
 
-/** Reads from the active tab's content; null when no tab is open. */
 let routed: (path: string, context: string) => Promise<ImagePreviewResponse> | null = () => null;
 const cache = new ImagePreviewCache((path, context) => routed(path, context) ?? Promise.reject(new Error('no tab is open')));
 export const imagePreview = {

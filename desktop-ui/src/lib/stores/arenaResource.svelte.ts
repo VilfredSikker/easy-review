@@ -9,7 +9,6 @@ import { resources } from "./resourceStore";
 import { tabsResource } from "./tabsResource.svelte";
 
 let runs = $state<ArenaRunSummary[]>([]);
-/** Bumped by a write that adds or removes a run, so the list is read again. */
 let runsWritten = $state(0);
 
 export const arenaAdapter = new ArenaAdapter({
