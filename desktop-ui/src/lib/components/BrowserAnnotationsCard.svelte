@@ -7,6 +7,7 @@
 </script>
 
 <script lang="ts">
+  import { untrack } from "svelte";
   import { readBrowserAsset } from "$lib/stores/annotationReads";
   import { app } from "$lib/stores/app.svelte";
   import { pageView } from "$lib/stores/pageView.svelte";
@@ -60,8 +61,20 @@
       });
   }
 
+  function dropThumbsOutside(live: Set<string>) {
+    for (const assetId of Object.keys(thumbs)) {
+      if (!live.has(assetId)) delete thumbs[assetId];
+    }
+  }
+
   $effect(() => {
-    for (const a of annotations) ensureThumb(assetOf(a.image));
+    const live = new Set<string>();
+    for (const a of annotations) {
+      const assetId = assetOf(a.image);
+      if (assetId) live.add(assetId);
+      ensureThumb(assetId);
+    }
+    untrack(() => dropThumbsOutside(live));
   });
 
   function onCurrentOrigin(path: string): string | null {

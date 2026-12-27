@@ -42,4 +42,3 @@ export function canPromote(
 ): boolean {
   return onPrView && !finding.resolved && finding.promoted_to == null;
 }
-

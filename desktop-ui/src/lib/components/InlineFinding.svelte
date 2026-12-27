@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { asErError } from "$lib/protocol/client";
   import { annotationDrafts } from "$lib/stores/annotationDrafts.svelte";
   import type { FlatFinding, ThreadView } from "$lib/pageTypes";
   import { app } from "$lib/stores/app.svelte";
@@ -164,7 +165,7 @@
       confirmingFix = false;
       app.showToast("success", FIX_APPLIED_NOTICE);
     } catch (e) {
-      fixError = e instanceof Error ? e.message : String(e);
+      fixError = asErError(e).message;
     } finally {
       applyingFix = false;
     }
@@ -180,7 +181,7 @@
       );
       showPromote = false;
     } catch (e) {
-      promoteError = e instanceof Error ? e.message : String(e);
+      promoteError = asErError(e).message;
     }
   }
 

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { asErError } from "$lib/protocol/client";
   import { getNavigator } from "$lib/nav/navigator";
   import { showPage } from "$lib/nav/entryPoints";
   import { getDiffLists } from "$lib/diffList/diffLists.svelte";
@@ -84,7 +85,7 @@
       );
       promoting = null;
     } catch (e) {
-      promoteError = e instanceof Error ? e.message : String(e);
+      promoteError = asErError(e).message;
     }
   }
 </script>

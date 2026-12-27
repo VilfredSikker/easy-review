@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { asErError } from "$lib/protocol/client";
   import { getDiffLists } from "$lib/diffList/diffLists.svelte";
   import { annotationDrafts } from "$lib/stores/annotationDrafts.svelte";
   import { app } from "$lib/stores/app.svelte";
@@ -121,7 +122,7 @@
       draft.showReply = false;
       return true;
     } catch (e) {
-      draft.replyError = e instanceof Error ? e.message : String(e);
+      draft.replyError = asErError(e).message;
       return false;
     }
   }
@@ -179,7 +180,7 @@
       await app.cmd("promote_to_comment", { id: thread.id, body }, { throwOnError: true });
       showPromote = false;
     } catch (e) {
-      promoteError = e instanceof Error ? e.message : String(e);
+      promoteError = asErError(e).message;
     }
   }
 
