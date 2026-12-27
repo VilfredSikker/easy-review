@@ -11,6 +11,7 @@ export const PAD_X = 20;
 export const PAD_Y = 18;
 export const BAND_INSET = 12;
 export const BIG_MAP = 20;
+export const META_LINE = 13;
 
 export interface Metrics {
   tileW: number;
@@ -56,6 +57,7 @@ export interface MapLayout {
   height: number;
   bounds: Bounds;
   big: boolean;
+  metaRows: number;
 }
 
 export interface LayoutInput {
@@ -64,6 +66,7 @@ export interface LayoutInput {
   findings: readonly ArchFinding[];
   addedEdges?: readonly ArchEdge[];
   addedBypasses?: readonly ArchEdge[];
+  metaRows?: number;
 }
 
 export interface Band {
@@ -148,13 +151,20 @@ function sweepBand(band: Band, near: ReadonlyMap<string, string[]>, pos: Map<str
     centre.set(id, others.length > 0 ? sum / others.length : (pos.get(id) ?? 0));
   }
   band.ids.sort((a, b) => (centre.get(a) ?? 0) - (centre.get(b) ?? 0));
-  band.ids.forEach((id, at) => pos.set(id, (at + 0.5) / band.ids.length));
+  band.ids.forEach((id, at) => pos.set(id, slotPosition(at, band.ids.length)));
+}
+
+function slotPosition(at: number, count: number): number {
+  if (count <= WRAP) return (at + 0.5) / count;
+  const rowStart = at - (at % WRAP);
+  const rowLength = Math.min(WRAP, count - rowStart);
+  return (at - rowStart + 0.5 + (WRAP - rowLength) / 2) / WRAP;
 }
 
 export function orderBands(bands: readonly Band[], edges: readonly ArchEdge[], sweeps = 4): Band[] {
   const ordered = bands.map((band) => ({ ...band, ids: [...band.ids] }));
   const pos = new Map<string, number>();
-  for (const band of ordered) band.ids.forEach((id, at) => pos.set(id, (at + 0.5) / band.ids.length));
+  for (const band of ordered) band.ids.forEach((id, at) => pos.set(id, slotPosition(at, band.ids.length)));
   const near = neighbours(edges);
   for (let sweep = 0; sweep < sweeps; sweep++) {
     for (const band of sweep % 2 === 0 ? ordered : [...ordered].reverse()) sweepBand(band, near, pos);
@@ -217,7 +227,10 @@ export function layoutMap(input: LayoutInput): MapLayout {
   const outside = outsideIds(input.parts, edges);
   if (outside.length > 0) grouped.push({ key: "outside", label: OUTSIDE_ROW, outside: true, ids: outside });
   const big = input.parts.length > BIG_MAP;
-  const placed = placeBands(orderBands(grouped, edges), input.parts, big ? BIG_METRICS : METRICS);
+  const base = big ? BIG_METRICS : METRICS;
+  const metaRows = Math.max(1, input.metaRows ?? 1);
+  const metrics = { ...base, tileH: base.tileH + (metaRows - 1) * META_LINE };
+  const placed = placeBands(orderBands(grouped, edges), input.parts, metrics);
   const tiles = new Map(placed.bands.flatMap((band) => band.tiles).map((tile) => [tile.id, tile]));
   const bypass = bypassKeys(input.findings, input.edges);
   for (const edge of input.addedBypasses ?? []) bypass.add(lineKey(edge.from, edge.to));
@@ -245,5 +258,6 @@ export function layoutMap(input: LayoutInput): MapLayout {
     height: placed.height,
     bounds: routed.extent ? uniteBounds(frame, routed.extent) : frame,
     big,
+    metaRows,
   };
 }

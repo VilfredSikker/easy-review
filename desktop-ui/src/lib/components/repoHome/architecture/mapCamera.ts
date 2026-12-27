@@ -32,23 +32,23 @@ const IN_VIEW_MARGIN = 40;
 
 export const IDENTITY: Camera = { k: 1, x: 0, y: 0 };
 
-const clampZoom = (k: number) => Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, k));
+const clampZoom = (k: number, floor: number) => Math.max(Math.min(MIN_ZOOM, floor), Math.min(MAX_ZOOM, k));
 
 export function fitCamera(bounds: Bounds, view: Size, reserveRight = 0): Camera {
   const width = view.width - reserveRight;
   if (width <= FIT_PAD || view.height <= FIT_PAD || bounds.width <= 0 || bounds.height <= 0) return IDENTITY;
-  const k = Math.max(MIN_ZOOM, Math.min(FIT_MAX, (width - FIT_PAD) / bounds.width, (view.height - FIT_PAD) / bounds.height));
+  const k = Math.min(FIT_MAX, (width - FIT_PAD) / bounds.width, (view.height - FIT_PAD) / bounds.height);
   return { k, x: (width - bounds.width * k) / 2 - bounds.x * k, y: (view.height - bounds.height * k) / 2 - bounds.y * k };
 }
 
-export function zoomAt(camera: Camera, point: Point, factor: number): Camera {
-  const k = clampZoom(camera.k * factor);
+export function zoomAt(camera: Camera, point: Point, factor: number, floor = MIN_ZOOM): Camera {
+  const k = clampZoom(camera.k * factor, floor);
   const ratio = k / camera.k;
   return { k, x: point.x - (point.x - camera.x) * ratio, y: point.y - (point.y - camera.y) * ratio };
 }
 
-export function zoomStep(camera: Camera, view: Size, steps: number): Camera {
-  return zoomAt(camera, { x: view.width / 2, y: view.height / 2 }, ZOOM_STEP ** steps);
+export function zoomStep(camera: Camera, view: Size, steps: number, floor = MIN_ZOOM): Camera {
+  return zoomAt(camera, { x: view.width / 2, y: view.height / 2 }, ZOOM_STEP ** steps, floor);
 }
 
 export function wheelFactor(deltaY: number, deltaMode = 0): number {

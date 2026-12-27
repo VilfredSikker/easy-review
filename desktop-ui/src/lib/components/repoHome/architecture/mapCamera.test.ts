@@ -38,6 +38,22 @@ describe("fitCamera", () => {
     expect(reserved.x + (map.x + map.width) * reserved.k).toBeLessThanOrEqual(500);
   });
 
+  it("still contains a map too big for the zoom floor, and lets the zoom go down to that fit", () => {
+    const tall = { x: 0, y: 0, width: 1098, height: 2110 };
+    const canvas = { width: 1072, height: 525 };
+    expect(tall.height * MIN_ZOOM).toBeGreaterThan(canvas.height);
+    const camera = fitCamera(tall, canvas);
+    expect(camera.k).toBeLessThan(MIN_ZOOM);
+    expect(camera.y + tall.y * camera.k).toBeGreaterThanOrEqual(0);
+    expect(camera.y + (tall.y + tall.height) * camera.k).toBeLessThanOrEqual(canvas.height);
+    expect(camera.x + tall.x * camera.k).toBeGreaterThanOrEqual(0);
+    expect(camera.x + (tall.x + tall.width) * camera.k).toBeLessThanOrEqual(canvas.width);
+    expect(minimap(tall, camera, canvas).whole).toBe(true);
+    expect(zoomStep(camera, canvas, -1, camera.k).k).toBeCloseTo(camera.k);
+    expect(zoomStep(zoomStep(camera, canvas, 2, camera.k), canvas, -4, camera.k).k).toBeCloseTo(camera.k);
+    expect(zoomAt(IDENTITY, { x: 0, y: 0 }, 0.001, 0.5).k).toBe(MIN_ZOOM);
+  });
+
   it("stays put before the view has a size", () => {
     expect(fitCamera(map, { width: 0, height: 0 })).toEqual(IDENTITY);
     expect(fitCamera({ x: 0, y: 0, width: 0, height: 0 }, view)).toEqual(IDENTITY);

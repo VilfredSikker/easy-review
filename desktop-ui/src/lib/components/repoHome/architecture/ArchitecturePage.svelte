@@ -4,7 +4,7 @@
   import CompareSummary from "./CompareSummary.svelte";
   import MapCanvas from "./MapCanvas.svelte";
   import { layoutMap } from "./archLayout";
-  import { compareNote, mapStatus, overlayNote, runtimeHint } from "./archText";
+  import { compareNote, mapStatus, metaRowCount, overlayNote, runtimeHint } from "./archText";
   import type { ArchView } from "./archView.svelte";
 
   const { view }: { view: ArchView } = $props();
@@ -13,10 +13,19 @@
   const overlay = $derived(view.overlay);
   const compare = $derived(view.compare);
   const drawn = $derived(overlay?.available && !overlay.extracting && !overlay.error ? overlay : null);
-  const layout = $derived(
-    map ? layoutMap({ parts: map.parts, edges: map.edges, findings: map.findings, addedEdges: drawn?.newEdges, addedBypasses: drawn?.newBypasses }) : null,
-  );
   const overlays = $derived({ overlay: drawn, docs: view.docs, compare });
+  const layout = $derived(
+    map
+      ? layoutMap({
+          parts: map.parts,
+          edges: map.edges,
+          findings: map.findings,
+          addedEdges: drawn?.newEdges,
+          addedBypasses: drawn?.newBypasses,
+          metaRows: metaRowCount(overlays),
+        })
+      : null,
+  );
   const shownCompare = $derived(compare && !compare.extracting && !compare.error ? compare : null);
   const notes = $derived(
     [overlayNote(overlay), view.compareOn && map?.release ? compareNote(compare, map.release, view.compareAsked) : null, view.failure].filter(
@@ -106,7 +115,7 @@
           <MapCanvas {layout} {overlays} />
         </div>
         <p class="m-0 text-[12px] text-muted">
-          {#if drawn}Orange: parts PR #{drawn.pr} changes. Green: calls it adds. {/if}Red dashed: a call that skips the declared port.
+          {#if drawn}Orange: parts PR #{drawn.pr} changes. Green: calls it adds.{/if} Red dashed: a call that skips the declared port.
         </p>
       {:else if map.commit}
         <p class="m-0 text-[13px] text-muted">The map has no parts.</p>

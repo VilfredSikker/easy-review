@@ -37,6 +37,7 @@ async function open(map: object = ledgerMap, extra: Partial<FakeScenario> = {}) 
 }
 
 const tile = (id: string) => page.locator(`[data-testid="arch-tile"][data-part="${id}"]`);
+const metaRows = (id: string) => tile(id).getByTestId("arch-tile-meta").allTextContents();
 const fetched = async (kind: string) =>
   (await app.backend()).requests.filter((request) => request.cmd === "er_fetch" && request.kinds.includes(kind)).length;
 const sent = async (command: string) =>
@@ -50,7 +51,7 @@ describe("repo architecture page", () => {
     ]);
     expect(await page.getByTestId("arch-tile").count()).toBe(9);
     expect(await page.locator('[data-testid="arch-edge"][data-bypass="true"]').count()).toBe(1);
-    expect(await tile("web").textContent()).toContain("312 files");
+    expect(await metaRows("web")).toEqual(["312 files"]);
     expect(await page.getByTestId("arch-status").textContent()).toBe("Map extracted at 4f2c9a1 · no agent involved");
     expect(await page.getByTestId("arch-findings").textContent()).toContain("Reaches x-svc-stripe without going through payments");
     expect(app.errors).toEqual([]);
@@ -118,6 +119,27 @@ describe("repo architecture page", () => {
     expect(app.errors).toEqual([]);
   }, 60_000);
 
+  it("fits a 120-part map over 12 layers, even below the usual zoom floor", async () => {
+    const layers = Array.from({ length: 12 }, (_, at) => `Layer ${at + 1}`);
+    const parts = layers.flatMap((layer, band) =>
+      Array.from({ length: 10 }, (_, at) => ({ id: `l${band}-p${at}`, label: `ledger ${band}.${at}`, layer, files: 4, docId: null, docFreshness: null })),
+    );
+    const edges = parts.slice(10).map((held, at) => ({ from: parts[at].id, to: held.id, references: 1 }));
+    await open({ ...ledgerMap, parts, edges, findings: [] });
+    expect(await page.getByTestId("arch-tile").count()).toBe(120);
+    expect(Number((await page.getByTestId("arch-zoom").textContent())!.replace("%", ""))).toBeLessThan(25);
+    const canvas = await page.getByTestId("arch-graph").boundingBox();
+    const boxes = await page.getByTestId("arch-tile").evaluateAll((all) => all.map((held) => held.getBoundingClientRect().toJSON() as DOMRect));
+    for (const box of boxes) {
+      expect(box.left).toBeGreaterThanOrEqual(canvas!.x);
+      expect(box.right).toBeLessThanOrEqual(canvas!.x + canvas!.width);
+      expect(box.top).toBeGreaterThanOrEqual(canvas!.y);
+      expect(box.bottom).toBeLessThanOrEqual(canvas!.y + canvas!.height);
+    }
+    expect(await page.getByTestId("arch-minimap").count()).toBe(0);
+    expect(app.errors).toEqual([]);
+  }, 60_000);
+
   it("turns the PR overlay on and off, offering only PRs whose head is here", async () => {
     await open();
     expect(await fetched("arch_overlay")).toBe(0);
@@ -127,15 +149,28 @@ describe("repo architecture page", () => {
 
     await picker.selectOption("421");
     await page.waitForSelector('[data-testid="arch-tile"][data-part="payments"][data-tone="changed"]');
-    expect(await tile("payments").textContent()).toContain("changed in PR #421");
+    expect(await metaRows("payments")).toEqual(["changed in PR #421"]);
+    expect(await page.getByText("Green: calls it adds. Red dashed: a call that skips the declared port.").count()).toBe(1);
     expect(await tile("web").getAttribute("data-tone")).toBe("importing");
+
+    await page.getByRole("button", { name: "Doc freshness" }).click();
+    await page.waitForFunction(() => document.querySelectorAll('[data-part="payments"] [data-testid="arch-tile-meta"]').length === 2);
+    expect(await metaRows("payments")).toEqual(["changed in PR #421", "doc aging"]);
+    expect(await metaRows("web")).toEqual(["imports a change", "no doc"]);
+    const fills = await tile("payments").getByTestId("arch-tile-meta").evaluateAll((rows) => rows.map((row) => (row as SVGElement).style.fill));
+    expect(fills).toEqual(["var(--color-risk-med)", "var(--color-warning)"]);
+    const rowBoxes = await tile("payments").getByTestId("arch-tile-meta").evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().toJSON() as DOMRect));
+    const tileBox = await tile("payments").locator("rect").boundingBox();
+    expect(rowBoxes[0].bottom).toBeLessThanOrEqual(rowBoxes[1].top + 1);
+    expect(rowBoxes[1].bottom).toBeLessThanOrEqual(tileBox!.y + tileBox!.height);
+    await page.getByRole("button", { name: "Doc freshness" }).click();
     expect(await page.locator('[data-testid="arch-edge"][data-added="true"]').count()).toBe(1);
     expect(await page.getByTestId("arch-review-gets").textContent()).toContain("PR #421 changes payments and API service");
     expect(await fetched("arch_overlay")).toBeGreaterThan(0);
 
     await picker.selectOption("");
     await page.waitForSelector('[data-testid="arch-tile"][data-part="payments"][data-tone="plain"]');
-    expect(await tile("payments").textContent()).toContain("77 files");
+    expect(await metaRows("payments")).toEqual(["77 files"]);
     expect(await page.locator('[data-testid="arch-edge"][data-added="true"]').count()).toBe(0);
     expect(app.errors).toEqual([]);
   }, 60_000);
@@ -144,8 +179,8 @@ describe("repo architecture page", () => {
     await open();
     await page.getByRole("button", { name: "Doc freshness" }).click();
     expect(await page.getByRole("button", { name: "Doc freshness" }).getAttribute("aria-pressed")).toBe("true");
-    expect(await tile("ledger-store").textContent()).toContain("doc out of date");
-    expect(await tile("web").textContent()).toContain("no doc");
+    expect(await metaRows("ledger-store")).toEqual(["doc out of date"]);
+    expect(await metaRows("web")).toEqual(["no doc"]);
 
     const release = page.getByRole("button", { name: "Main vs release/v1.0.0" });
     await release.click();

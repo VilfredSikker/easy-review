@@ -67,6 +67,11 @@ function sides(from: Placed, to: Placed): [Side, Side] {
 
 const centreX = (tile: Placed) => tile.x + tile.w / 2;
 
+function byId(a: string, b: string): number {
+  if (a === b) return 0;
+  return a < b ? -1 : 1;
+}
+
 export function spreadEnds(tiles: ReadonlyMap<string, Placed>, edges: readonly { from: string; to: string }[]): Map<string, Point> {
   const slots = new Map<string, Slot[]>();
   const add = (tile: Placed, side: Side, slot: Slot) => {
@@ -89,7 +94,7 @@ export function spreadEnds(tiles: ReadonlyMap<string, Placed>, edges: readonly {
     const [id, side] = slotKey.split("\u0000");
     const tile = tiles.get(id);
     if (!tile) continue;
-    list.sort((a, b) => centreX(a.other) - centreX(b.other) || a.other.id.localeCompare(b.other.id));
+    list.sort((a, b) => centreX(a.other) - centreX(b.other) || byId(a.other.id, b.other.id));
     list.forEach((slot, index) => {
       const x = tile.x + tile.w * (SPREAD_START + SPREAD_SPAN * ((index + 0.5) / list.length));
       at.set(`${slot.key}\u0000${slot.end}`, { x, y: side === "bottom" ? tile.y + tile.h : tile.y });

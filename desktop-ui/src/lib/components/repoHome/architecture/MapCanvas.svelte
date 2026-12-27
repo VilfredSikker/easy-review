@@ -1,12 +1,13 @@
 <script lang="ts">
   import type { Attachment } from "svelte/attachments";
   import type { PillTone } from "$lib/pillTone";
-  import type { LineModel, MapLayout, TileModel } from "./archLayout";
+  import { META_LINE, type LineModel, type MapLayout, type TileModel } from "./archLayout";
   import { clipText, tileMeta, tileTone, type Overlays } from "./archText";
   import {
     cameraTransform,
     centreAt,
     fitCamera,
+    MIN_ZOOM,
     MINI,
     minimap,
     minimapToWorld,
@@ -43,7 +44,9 @@
 
   const view = $derived({ width, height });
   const fitKey = $derived(`${layout.bounds.x},${layout.bounds.y},${layout.bounds.width},${layout.bounds.height}`);
-  const camera = $derived(moved !== null && moved.key === fitKey ? moved.camera : fitCamera(layout.bounds, view));
+  const fitted = $derived(fitCamera(layout.bounds, view));
+  const floor = $derived(Math.min(MIN_ZOOM, fitted.k));
+  const camera = $derived(moved !== null && moved.key === fitKey ? moved.camera : fitted);
   const mini = $derived(minimap(layout.bounds, camera, view));
   const tiles = $derived(layout.bands.flatMap((band) => band.tiles));
 
@@ -59,7 +62,7 @@
     const onWheel = (event: WheelEvent) => {
       event.preventDefault();
       const box = el.getBoundingClientRect();
-      move(zoomAt(camera, { x: event.clientX - box.left, y: event.clientY - box.top }, wheelFactor(event.deltaY, event.deltaMode)));
+      move(zoomAt(camera, { x: event.clientX - box.left, y: event.clientY - box.top }, wheelFactor(event.deltaY, event.deltaMode), floor));
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
@@ -93,8 +96,8 @@
     if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || typing(event.target)) return;
     if (document.querySelector("[data-modal]")) return;
     if (event.key === "0") fit();
-    else if (event.key === "+" || event.key === "=") move(zoomStep(camera, view, 1));
-    else if (event.key === "-") move(zoomStep(camera, view, -1));
+    else if (event.key === "+" || event.key === "=") move(zoomStep(camera, view, 1, floor));
+    else if (event.key === "-") move(zoomStep(camera, view, -1, floor));
     else return;
     event.preventDefault();
   }
@@ -111,6 +114,7 @@
 
   const labelMax = (tile: TileModel) => (tile.w > 150 ? 20 : 17);
   const metaMax = (tile: TileModel) => Math.floor((tile.w - 12) / 5.8);
+  const labelY = (tile: TileModel) => (tile.h - (layout.metaRows - 1) * META_LINE) / 2 - 3;
   const bandCount = (count: number, outside: boolean) => {
     if (outside) return count === 1 ? "1 system" : `${count} systems`;
     return count === 1 ? "1 part" : `${count} parts`;
@@ -172,24 +176,27 @@
           data-tone={tone}
         >
           <rect width={tile.w} height={tile.h} rx={tile.outside ? tile.h / 2 : 7} />
-          <text class="tile-label" x={tile.w / 2} y={tile.h / 2 - 3} text-anchor="middle">{clipText(tile.label, labelMax(tile))}</text>
-          <text
-            class="tile-meta"
-            x={tile.w / 2}
-            y={tile.h / 2 + 12}
-            text-anchor="middle"
-            style:fill={meta.tone ? TONE_FILL[meta.tone] : null}>{clipText(meta.text, metaMax(tile))}</text
-          >
-          <title>{tile.label === tile.id ? tile.id : `${tile.label} (${tile.id})`}{meta.text ? `, ${meta.text}` : ""}</title>
+          <text class="tile-label" x={tile.w / 2} y={labelY(tile)} text-anchor="middle">{clipText(tile.label, labelMax(tile))}</text>
+          {#each meta.rows as row, index (index)}
+            <text
+              class="tile-meta"
+              x={tile.w / 2}
+              y={labelY(tile) + 15 + index * META_LINE}
+              text-anchor="middle"
+              style:fill={row.tone ? TONE_FILL[row.tone] : null}
+              data-testid="arch-tile-meta">{clipText(row.text, metaMax(tile))}</text
+            >
+          {/each}
+          <title>{tile.label === tile.id ? tile.id : `${tile.label} (${tile.id})`}{meta.title ? `, ${meta.title}` : ""}</title>
         </g>
       {/each}
     </g>
   </svg>
 
   <div class="absolute right-3 top-3 flex items-center overflow-hidden rounded-md border border-border bg-surface text-[12px] text-fg-2" data-map-control>
-    <button type="button" class="border-r border-border px-2.5 py-1 hover:bg-hover" title="Zoom out (-)" aria-label="Zoom out" onclick={() => move(zoomStep(camera, view, -1))}>−</button>
+    <button type="button" class="border-r border-border px-2.5 py-1 hover:bg-hover" title="Zoom out (-)" aria-label="Zoom out" onclick={() => move(zoomStep(camera, view, -1, floor))}>−</button>
     <span class="min-w-12 border-r border-border px-2 text-center font-mono text-[11px] text-fg-3" data-testid="arch-zoom">{zoomPercent(camera)}</span>
-    <button type="button" class="border-r border-border px-2.5 py-1 hover:bg-hover" title="Zoom in (+)" aria-label="Zoom in" onclick={() => move(zoomStep(camera, view, 1))}>+</button>
+    <button type="button" class="border-r border-border px-2.5 py-1 hover:bg-hover" title="Zoom in (+)" aria-label="Zoom in" onclick={() => move(zoomStep(camera, view, 1, floor))}>+</button>
     <button type="button" class="px-2.5 py-1 hover:bg-hover" title="Fit to screen (0)" onclick={fit} data-testid="arch-fit">Fit</button>
   </div>
 

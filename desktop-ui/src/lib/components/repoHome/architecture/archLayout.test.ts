@@ -1,9 +1,9 @@
 import { describe, expect, it } from "bun:test";
 import type { ArchEdge } from "$lib/protocol/generated/ArchEdge";
 import type { ArchPart } from "$lib/protocol/generated/ArchPart";
-import { ledgerCompare, ledgerMap, ledgerOverlay } from "./archFixture";
-import { BIG_METRICS, bypassKeys, layoutMap, lineWeight, METRICS, orderBands, OUTSIDE_ROW, outsideLabel, WRAP } from "./archLayout";
-import { clipText, compareNote, joinNames, mapStatus, overlayNote, tileBadges, tileMeta } from "./archText";
+import { ledgerCompare, ledgerLargeMap, ledgerMap, ledgerOverlay } from "./archFixture";
+import { BIG_METRICS, bypassKeys, layoutMap, lineWeight, META_LINE, METRICS, orderBands, OUTSIDE_ROW, outsideLabel, WRAP } from "./archLayout";
+import { clipText, compareNote, joinNames, mapStatus, metaRowCount, overlayNote, tileBadges, tileMeta } from "./archText";
 
 const layout = layoutMap(ledgerMap);
 const tiles = (held = layout) => held.bands.flatMap((band) => band.tiles);
@@ -187,6 +187,13 @@ describe("layoutMap", () => {
   });
 });
 
+describe("determinism", () => {
+  it("lays the same map out the same way every time", () => {
+    expect(JSON.stringify(layoutMap(ledgerLargeMap))).toBe(JSON.stringify(layoutMap(ledgerLargeMap)));
+    expect(JSON.stringify(layoutMap({ ...ledgerLargeMap, metaRows: 3 }))).toBe(JSON.stringify(layoutMap({ ...ledgerLargeMap, metaRows: 3 })));
+  });
+});
+
 describe("bypassKeys", () => {
   it("matches only the edge the finding names", () => {
     const keys = bypassKeys(ledgerMap.findings, [
@@ -213,10 +220,32 @@ describe("outsideLabel", () => {
 describe("tile meta", () => {
   const none = { overlay: null, docs: false, compare: null };
 
-  it("shows the file count, or the badges joined, in the badge's tone", () => {
-    expect(tileMeta(tile("payments"), none)).toEqual({ text: "77 files", tone: null });
-    expect(tileMeta(tile("x-svc-stripe"), none)).toEqual({ text: "outside system", tone: null });
-    expect(tileMeta(tile("payments"), { ...none, overlay: ledgerOverlay, docs: true })).toEqual({ text: "changed in PR #421 · doc aging", tone: "risk-med" });
+  it("shows the file count, or one row per badge in that badge's own tone", () => {
+    expect(tileMeta(tile("payments"), none)).toEqual({ rows: [{ text: "77 files", tone: null }], title: "77 files" });
+    expect(tileMeta(tile("x-svc-stripe"), none).rows).toEqual([{ text: "outside system", tone: null }]);
+    expect(tileMeta(tile("payments"), { ...none, overlay: ledgerOverlay, docs: true }).rows).toEqual([
+      { text: "changed in PR #421", tone: "risk-med" },
+      { text: "doc aging", tone: "warning" },
+    ]);
+    expect(tileMeta(tile("payments"), { overlay: ledgerOverlay, docs: true, compare: ledgerCompare })).toEqual({
+      rows: [
+        { text: "changed in PR #421", tone: "risk-med" },
+        { text: "was Service", tone: "warning" },
+        { text: "doc aging", tone: "warning" },
+      ],
+      title: "changed in PR #421, was Service in release/v1.0.0, doc aging",
+    });
+  });
+
+  it("makes room for one row per lens that is on", () => {
+    expect(metaRowCount(none)).toBe(1);
+    expect(metaRowCount({ ...none, docs: true })).toBe(1);
+    expect(metaRowCount({ overlay: ledgerOverlay, docs: true, compare: ledgerCompare })).toBe(3);
+    expect(metaRowCount({ overlay: { ...ledgerOverlay, available: false }, docs: true, compare: { ...ledgerCompare, extracting: true } })).toBe(1);
+    const tall = layoutMap({ ...ledgerMap, metaRows: 3 });
+    expect(tile("payments", tall).h).toBe(METRICS.tileH + 2 * META_LINE);
+    expect(tall.metaRows).toBe(3);
+    expect(layout.metaRows).toBe(1);
   });
 
   it("clips long text with an ellipsis", () => {
