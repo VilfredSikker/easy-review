@@ -95,12 +95,18 @@ impl PrBotConfig {
     }
 }
 
+pub const DEFAULT_GITHUB_FEEDBACK_PRS: u32 = 100;
+pub const MAX_GITHUB_FEEDBACK_PRS: u32 = 500;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct RepoSetupConfig {
     pub suggest_on_instruction_files: bool,
     pub suggest_on_out_of_date_docs: bool,
     pub suggest_on_flagged_docs: bool,
+    pub github_feedback: bool,
+    pub github_feedback_prs: u32,
+    pub github_feedback_agent_pass: bool,
 }
 
 impl Default for RepoSetupConfig {
@@ -109,6 +115,9 @@ impl Default for RepoSetupConfig {
             suggest_on_instruction_files: true,
             suggest_on_out_of_date_docs: true,
             suggest_on_flagged_docs: true,
+            github_feedback: true,
+            github_feedback_prs: DEFAULT_GITHUB_FEEDBACK_PRS,
+            github_feedback_agent_pass: false,
         }
     }
 }
@@ -116,6 +125,10 @@ impl Default for RepoSetupConfig {
 impl RepoSetupConfig {
     pub fn is_default(&self) -> bool {
         *self == Self::default()
+    }
+
+    pub fn feedback_prs(&self) -> usize {
+        self.github_feedback_prs.clamp(1, MAX_GITHUB_FEEDBACK_PRS) as usize
     }
 
     #[must_use]
@@ -130,6 +143,7 @@ impl RepoSetupConfig {
             suggest_on_flagged_docs: patch
                 .suggest_on_flagged_docs
                 .unwrap_or(self.suggest_on_flagged_docs),
+            ..self
         }
     }
 }

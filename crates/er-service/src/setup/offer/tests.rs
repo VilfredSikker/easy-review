@@ -60,6 +60,7 @@ fn a_repo_never_set_up_is_offered_with_what_will_run_and_its_cost() {
         assert!(view.offer);
         let plan = view.plan.expect("an offer shows its plan");
         assert_eq!(plan.agent_calls, 2);
+        assert_eq!(plan.github_calls, 111);
         assert_eq!(plan.default_branch, "main");
         assert_eq!(plan.commit.len(), 12);
         assert_eq!(
@@ -220,7 +221,9 @@ fn a_started_setup_is_a_setup_task_whose_result_is_shown_then_accepted() {
             .iter()
             .any(|rule| rule.pattern == "docs/**" && rule.tier == "low"));
         assert!(summary.instruction_files.contains(&"CLAUDE.md".to_string()));
-        assert_eq!(done.plan.unwrap().agent_calls, 0);
+        let plan = done.plan.unwrap();
+        assert_eq!(plan.agent_calls, 0);
+        assert_eq!(plan.github_calls, 0);
 
         setups.accept(&root);
 
@@ -415,11 +418,12 @@ fn a_desktop_run_is_one_journal_entry_with_step_rows_shown_as_the_last_run() {
                     Some("claude"),
                     wire::SetupStepResult::Done
                 ),
+                ("read_github_feedback", None, wire::SetupStepResult::Skipped),
                 ("write_results", None, wire::SetupStepResult::Done),
             ]
         );
         assert_eq!(last.steps[3].wrote, ["risk_rules"]);
-        assert_eq!(last.steps[4].wrote, ["memory", "repo_profile"]);
+        assert_eq!(last.steps[5].wrote, ["memory", "repo_profile"]);
         assert_eq!(last.wrote, ["memory", "repo_profile", "risk_rules"]);
     });
 }
@@ -561,6 +565,7 @@ fn with_every_toggle_off_a_repo_never_set_up_is_still_offered() {
             suggest_on_instruction_files: false,
             suggest_on_out_of_date_docs: false,
             suggest_on_flagged_docs: false,
+            ..RepoSetupConfig::default()
         });
         setups.check(&root);
         let view = checked(&setups, &root);
@@ -606,5 +611,36 @@ fn a_settings_change_reaches_the_view_without_a_recheck() {
         assert_eq!(view.status, wire::RepoSetupStatus::NeverSetUp);
         assert_eq!(view.settings, settings(45, false));
         assert!(setups.revision() > before);
+    });
+}
+
+#[test]
+fn read_again_runs_as_a_setup_task_and_a_github_failure_shows_its_note() {
+    let fixture = fixture();
+    er_store::root::with_process_test_storage_root(&fixture.storage, || {
+        let (setups, _moved) = setups();
+        let host = watched(&setups);
+        let root = root(&fixture);
+        assert!(setups
+            .read_again_with(&root, &host, &hooks(), || None)
+            .is_err());
+        setups.check(&root);
+        checked(&setups, &root);
+
+        let id = setups
+            .read_again_with(&root, &host, &hooks(), || None)
+            .unwrap();
+
+        let row = host.rows().into_iter().find(|row| row.id == id).unwrap();
+        assert_eq!(row.kind, SETUP_TASK_KIND);
+        let failed = until(&setups, &root, |view| {
+            view.status == wire::RepoSetupStatus::Failed
+        });
+        assert_eq!(failed.task_id.as_deref(), Some(id.as_str()));
+        let reason = failed.reason.unwrap_or_default();
+        assert!(reason.contains("GitHub could not be read"), "{reason}");
+        assert!(
+            crate::activity::tests::entries(&er_store::layout::store(), OWNER, REPO).is_empty()
+        );
     });
 }

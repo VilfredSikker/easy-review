@@ -11,7 +11,7 @@ use er_agent::prompts;
 use er_core::activity::{
     ActivityArea, ActivityChange, ActivityEntry, ActivityResult, ActivityStep, StepResult,
 };
-use er_core::config::{AiSelection, ErConfig};
+use er_core::config::{AiSelection, ErConfig, RepoSetupConfig};
 use er_core::knowledge::{KnowledgeArtifact, KnowledgeDoc};
 use er_core::memory::{replace_source, MemorySource};
 use er_core::repo_profile::{InstructionFile, RepoProfile};
@@ -23,7 +23,7 @@ use er_github::ports::Ports;
 use er_github::GitHub;
 use er_protocol::{ErError, TaskJob};
 use er_store::kinds::memory::memory_present;
-use er_store::kinds::repo_profile::{read_repo_profile, ProfileState};
+use er_store::kinds::repo_profile::{load_repo_profile, read_repo_profile, ProfileState};
 use er_store::kinds::repo_txn::{with_repo_lock, RepoTxn};
 use er_store::kinds::risk_rules::load_risk_rules_artifact;
 use er_store::ArtifactStore;
@@ -44,6 +44,7 @@ use crate::knowledge::setup_docs::{
 use crate::repo_profile::{scan_repo_with_texts, ProfileSource};
 use crate::tasks::{self, refused, TaskHooks, TaskHost};
 
+pub mod github_feedback;
 pub mod offer;
 pub mod undo;
 
@@ -57,6 +58,7 @@ pub const STEP_DIGEST: &str = "digest_instructions";
 pub const STEP_RANK: &str = "rank_risk_rules";
 pub const STEP_WRITE: &str = "write_results";
 pub const STEP_CLEAR: &str = "clear_not_now";
+pub const STEP_GITHUB_FEEDBACK: &str = "read_github_feedback";
 pub const MAP_SUBJECT: &str = "arch_map";
 pub const MAP_RUNTIME_NOTE: &str = "needs Node 18+ or Bun";
 
@@ -77,6 +79,10 @@ impl Steps {
             took_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
             ..ActivityStep::new(step, agent.map(str::to_string), result)
         });
+    }
+
+    fn push(&mut self, step: ActivityStep) {
+        self.0.push(step);
     }
 }
 
@@ -105,6 +111,32 @@ pub struct SetupRequest {
     pub er_dir: String,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum FeedbackChoice {
+    #[default]
+    Config,
+    On,
+    Off,
+    Only,
+}
+
+impl FeedbackChoice {
+    pub fn reads(self, setup: &RepoSetupConfig, first_setup: bool) -> bool {
+        match self {
+            Self::On | Self::Only => true,
+            Self::Off => false,
+            Self::Config => setup.github_feedback && first_setup,
+        }
+    }
+
+    fn row(self, setup: &RepoSetupConfig, first_setup: bool) -> bool {
+        match self {
+            Self::Config => first_setup,
+            Self::On | Self::Off | Self::Only => self.reads(setup, first_setup),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SetupOutcome {
     Unchanged,
@@ -118,6 +150,7 @@ pub struct SetupWrites {
     pub docs: usize,
     pub memory: bool,
     pub profile: bool,
+    pub feedback: usize,
     pub before: Box<SetupBefore>,
 }
 
@@ -128,9 +161,18 @@ pub struct SetupPlan {
     pub instruction_files: Vec<String>,
     pub left_out: Vec<String>,
     pub unchanged: bool,
+    pub first_setup: bool,
 }
 
 impl SetupPlan {
+    pub fn github_calls(&self, setup: &RepoSetupConfig, choice: FeedbackChoice) -> usize {
+        if choice.reads(setup, self.first_setup) {
+            github_feedback::estimate(setup.feedback_prs())
+        } else {
+            0
+        }
+    }
+
     pub fn agent_calls(&self) -> usize {
         if self.unchanged {
             0
@@ -154,6 +196,8 @@ pub struct SetupRun<'a> {
     pub handle: Arc<AgentRunHandle>,
     pub log: &'a Sender<AgentLogEntry>,
     pub priced: &'a dyn Fn(Option<f32>),
+    pub feedback: FeedbackChoice,
+    pub github_left: &'a dyn Fn() -> Option<(u64, u64)>,
 }
 
 impl SetupRequest {
@@ -236,12 +280,9 @@ pub fn plan(ports: &Ports, dir: &str) -> anyhow::Result<SetupPlan> {
         MAX_DIGEST_INPUT_BYTES,
     )?;
     let rules_key = er_git::slug::rules_key(&*ports.git, &request.repo_root, None);
-    let unchanged = is_current(
-        &er_store::layout::store(),
-        &request,
-        &scanned.profile,
-        &rules_key,
-    )?;
+    let store = er_store::layout::store();
+    let unchanged = is_current(&store, &request, &scanned.profile, &rules_key)?;
+    let first_setup = first_setup(&store, &request);
     let (sent, left_out): (Vec<_>, Vec<_>) = scanned
         .profile
         .instruction_files
@@ -254,7 +295,12 @@ pub fn plan(ports: &Ports, dir: &str) -> anyhow::Result<SetupPlan> {
         instruction_files: sent,
         left_out,
         unchanged,
+        first_setup,
     })
+}
+
+fn first_setup(store: &ArtifactStore, request: &SetupRequest) -> bool {
+    load_repo_profile(&request.owner, &request.repo, store).is_none()
 }
 
 pub(crate) fn default_branch(git: &dyn Git, repo_root: &str) -> anyhow::Result<String> {
@@ -294,6 +340,7 @@ pub(crate) fn default_branch(git: &dyn Git, repo_root: &str) -> anyhow::Result<S
 pub fn run_headless(
     ports: &Ports,
     plan: &SetupPlan,
+    feedback: FeedbackChoice,
     progress: &(dyn Fn(&str) + Sync),
 ) -> anyhow::Result<SetupOutcome> {
     let (config, load_error) = crate::config::load_global_config_checked();
@@ -303,21 +350,38 @@ pub fn run_headless(
     run_headless_with(
         ports,
         plan,
-        &config,
-        &LocalJobSink,
-        &ArchRunner::new(),
+        &Headless {
+            config: &config,
+            sink: &LocalJobSink,
+            arch: &ArchRunner::new(),
+            feedback,
+            github_left: &crate::front_end::github::graphql_left,
+        },
         progress,
     )
+}
+
+pub(crate) struct Headless<'a> {
+    pub config: &'a ErConfig,
+    pub sink: &'a dyn JobSink,
+    pub arch: &'a ArchRunner,
+    pub feedback: FeedbackChoice,
+    pub github_left: &'a dyn Fn() -> Option<(u64, u64)>,
 }
 
 pub(crate) fn run_headless_with(
     ports: &Ports,
     plan: &SetupPlan,
-    config: &ErConfig,
-    sink: &dyn JobSink,
-    arch: &ArchRunner,
+    headless: &Headless<'_>,
     progress: &(dyn Fn(&str) + Sync),
 ) -> anyhow::Result<SetupOutcome> {
+    let Headless {
+        config,
+        sink,
+        arch,
+        feedback,
+        github_left,
+    } = *headless;
     let selection = crate::runs::selection(config);
     let store = er_store::layout::store();
     std::thread::scope(|scope| {
@@ -329,22 +393,26 @@ pub(crate) fn run_headless_with(
                 }
             }
         });
-        let outcome = run_setup_at(
-            &SetupRun {
-                request: &plan.request,
-                git: &ports.git,
-                github: &ports.github,
-                store: &store,
-                arch,
-                config,
-                selection: &selection,
-                sink,
-                handle: AgentRunHandle::new(),
-                log: &log,
-                priced: &|_| {},
-            },
-            &plan.commit,
-        );
+        let run = SetupRun {
+            request: &plan.request,
+            git: &ports.git,
+            github: &ports.github,
+            store: &store,
+            arch,
+            config,
+            selection: &selection,
+            sink,
+            handle: AgentRunHandle::new(),
+            log: &log,
+            priced: &|_| {},
+            feedback,
+            github_left,
+        };
+        let outcome = if feedback == FeedbackChoice::Only {
+            run_feedback_again(&run)
+        } else {
+            run_setup_at(&run, &plan.commit)
+        };
         drop(log);
         outcome
     })
@@ -369,6 +437,48 @@ pub(crate) fn start_with(
     oid: Option<String>,
     sink: Arc<dyn JobSink>,
     arch: ArchRunner,
+) -> Result<String, ErError> {
+    spawn_run(
+        host,
+        hooks,
+        request,
+        SetupJob::Full(oid),
+        sink,
+        arch,
+        crate::front_end::github::graphql_left,
+    )
+}
+
+pub(crate) fn start_feedback_with(
+    host: &TaskHost,
+    hooks: &TaskHooks,
+    request: SetupRequest,
+    github_left: fn() -> Option<(u64, u64)>,
+) -> Result<String, ErError> {
+    spawn_run(
+        host,
+        hooks,
+        request,
+        SetupJob::Feedback,
+        Arc::new(LocalJobSink),
+        ArchRunner::new(),
+        github_left,
+    )
+}
+
+enum SetupJob {
+    Full(Option<String>),
+    Feedback,
+}
+
+fn spawn_run(
+    host: &TaskHost,
+    hooks: &TaskHooks,
+    request: SetupRequest,
+    job: SetupJob,
+    sink: Arc<dyn JobSink>,
+    arch: ArchRunner,
+    github_left: fn() -> Option<(u64, u64)>,
 ) -> Result<String, ErError> {
     request.check()?;
     let config = (hooks.config)();
@@ -402,10 +512,13 @@ pub(crate) fn start_with(
                     handle: control,
                     log: &log,
                     priced: &priced,
+                    feedback: FeedbackChoice::Config,
+                    github_left: &github_left,
                 };
-                let outcome = match &oid {
-                    Some(oid) => run_setup_at(&run, oid),
-                    None => run_setup(&run),
+                let outcome = match &job {
+                    SetupJob::Full(Some(oid)) => run_setup_at(&run, oid),
+                    SetupJob::Full(None) => run_setup(&run),
+                    SetupJob::Feedback => run_feedback_again(&run),
                 };
                 if let Ok(outcome) = &outcome {
                     status(&log, outcome_line(outcome));
@@ -572,6 +685,7 @@ fn write_setup(
     let scanned = scan_repo_with_texts(&**run.git, &source, MAX_DIGEST_INPUT_BYTES)?;
     let profile = scanned.profile;
     let rules_key = er_git::slug::rules_key(&**run.git, &request.repo_root, None);
+    let first = first_setup(run.store, request);
     if is_current(run.store, request, &profile, &rules_key)? {
         steps.add(STEP_READ, None, started, StepResult::Unchanged, &[]);
         return Ok(SetupOutcome::Unchanged);
@@ -671,15 +785,31 @@ fn write_setup(
         changed_or_not(&ranked),
         &ranked,
     );
+    let setup = &run.config.repo_setup;
+    let feedback = run.feedback.row(setup, first).then(|| {
+        if run.feedback.reads(setup, first) {
+            github_feedback::read(run, run_id)
+        } else {
+            github_feedback::Read::turned_off()
+        }
+    });
+    stop_if_cancelled(run)?;
     let (entries, dropped) = (digest.entries.len(), digest.dropped);
     let started = std::time::Instant::now();
     let written = with_repo_lock(run.store, &request.owner, &request.repo, |txn| {
         let memory_was = undo::memory_entries(txn)?;
         let profile_was = undo::profile_value(run.store, &request.owner, &request.repo);
         let docs_was = undo::knowledge_docs(txn);
+        let mut learned = github_feedback::Applied::default();
         let memory = txn.update_memory(|held| {
             replace_source(held, &MemorySource::Setup, digest.entries);
+            if let Some(read) = &feedback {
+                learned = read.apply(held, run.store, request);
+            }
         })?;
+        if let Some(read) = &feedback {
+            steps.push(read.row(learned.wrote()));
+        }
         let profile = txn.store_repo_profile(profile)?;
         let docs = write_docs(run, txn, drafted.docs);
         let before = SetupBefore {
@@ -729,6 +859,7 @@ fn write_setup(
             docs: docs_drafted,
             memory,
             profile,
+            feedback: learned.count(),
             before: Box::new(before),
         }))
     });
@@ -751,6 +882,55 @@ fn write_setup(
         }
     }
     written
+}
+
+pub fn run_feedback_again(run: &SetupRun<'_>) -> anyhow::Result<SetupOutcome> {
+    let request = run.request;
+    request
+        .check()
+        .map_err(|error| anyhow::anyhow!(error.message))?;
+    let run_id = format!("setup-{}", er_core::clock::now_epoch_ms());
+    status(run.log, "setup: reading GitHub feedback again".to_string());
+    let read = github_feedback::read(run, &run_id);
+    stop_if_cancelled(run)?;
+    let started = std::time::Instant::now();
+    let writes = with_repo_lock(run.store, &request.owner, &request.repo, |txn| {
+        let memory_was = undo::memory_entries(txn)?;
+        let mut learned = github_feedback::Applied::default();
+        let memory = read.proposes()
+            && txn.update_memory(|held| {
+                learned = read.apply(held, run.store, request);
+            })?;
+        let before = SetupBefore {
+            memory: undo::diff(
+                &memory_was,
+                &undo::memory_entries(txn).unwrap_or_else(|_| memory_was.clone()),
+                |entry| &entry.id,
+            ),
+            ..SetupBefore::default()
+        };
+        let wrote: Vec<&str> = memory.then_some(MEMORY_SUBJECT).into_iter().collect();
+        let mut steps = Steps::default();
+        steps.push(read.row(memory));
+        steps.add(STEP_WRITE, None, started, changed_or_not(&wrote), &wrote);
+        journal_setup(run, txn, &run_id, wrote, steps.0, &before);
+        anyhow::Ok(SetupWrites {
+            entries: 0,
+            dropped: 0,
+            docs: 0,
+            memory,
+            profile: false,
+            feedback: learned.count(),
+            before: Box::new(before),
+        })
+    })?;
+    if writes.memory {
+        return Ok(SetupOutcome::Written(writes));
+    }
+    if let Some(note) = read.failure() {
+        anyhow::bail!("setup: GitHub feedback was not read: {note}");
+    }
+    Ok(SetupOutcome::Unchanged)
 }
 
 fn is_current(
@@ -958,9 +1138,10 @@ fn outcome_line(outcome: &SetupOutcome) -> String {
             "setup: nothing changed since the last setup, so nothing was written".to_string()
         }
         SetupOutcome::Written(writes) => format!(
-            "setup: {} memory entries from the instruction files ({} dropped), {} knowledge docs drafted; memory {}, profile {}",
+            "setup: {} memory entries from the instruction files ({} dropped), {} from GitHub feedback, {} knowledge docs drafted; memory {}, profile {}",
             writes.entries,
             writes.dropped,
+            writes.feedback,
             writes.docs,
             if writes.memory { "written" } else { "unchanged" },
             if writes.profile { "written" } else { "unchanged" },
@@ -968,7 +1149,7 @@ fn outcome_line(outcome: &SetupOutcome) -> String {
     }
 }
 
-fn status(log: &Sender<AgentLogEntry>, text: String) {
+pub(crate) fn status(log: &Sender<AgentLogEntry>, text: String) {
     let _ = log.send(AgentLogEntry {
         timestamp: std::time::Instant::now(),
         command_name: Arc::from(prompts::SETUP_TASK_KIND),

@@ -162,6 +162,7 @@ pub(super) fn claude_config() -> ErConfig {
     config.ai_hub.providers.clear();
     config.agent.command = "claude".into();
     config.agent.args = vec!["--print".into(), "{prompt}".into()];
+    config.repo_setup.github_feedback = false;
     config
 }
 
@@ -199,6 +200,8 @@ pub(super) fn setup_on(
             sink: agent,
             handle: AgentRunHandle::new(),
             log: &log,
+            feedback: FeedbackChoice::Config,
+            github_left: &|| None,
         })
     })
 }
@@ -655,9 +658,13 @@ fn headless(fixture: &Fixture, agent: &Agent) -> anyhow::Result<(SetupOutcome, V
         let outcome = run_headless_with(
             &ports(),
             &plan,
-            &claude_config(),
-            agent,
-            &no_map(),
+            &Headless {
+                config: &claude_config(),
+                sink: agent,
+                arch: &no_map(),
+                feedback: FeedbackChoice::Config,
+                github_left: &|| None,
+            },
             &|line| {
                 lines.lock().unwrap().push(line.to_string());
             },
@@ -817,9 +824,13 @@ fn a_run_reads_the_planned_commit_even_after_the_branch_moves() -> anyhow::Resul
         run_headless_with(
             &ports(),
             &planned,
-            &claude_config(),
-            &agent,
-            &no_map(),
+            &Headless {
+                config: &claude_config(),
+                sink: &agent,
+                arch: &no_map(),
+                feedback: FeedbackChoice::Config,
+                github_left: &|| None,
+            },
             &|_| {},
         )
     })?;
@@ -896,16 +907,20 @@ fn a_cli_run_is_one_journal_entry_with_a_row_per_step() -> anyhow::Result<()> {
             (STEP_MAP, None, &StepResult::Skipped),
             (STEP_DIGEST, Some("claude"), &StepResult::Done),
             (STEP_RANK, Some("claude"), &StepResult::Done),
+            (STEP_GITHUB_FEEDBACK, None, &StepResult::Skipped),
             (STEP_WRITE, None, &StepResult::Done),
         ]
     );
-    assert_eq!(entry.steps[4].wrote, [MEMORY_SUBJECT, PROFILE_SUBJECT]);
+    assert_eq!(entry.steps[4].note.as_deref(), Some("turned_off"));
+    assert_eq!(entry.steps[5].wrote, [MEMORY_SUBJECT, PROFILE_SUBJECT]);
     let shown = er_store::root::with_test_storage_root(&fixture.storage, || {
         offer::last_run(&er_store::layout::store(), OWNER, REPO)
     })
     .expect("the run is shown as the last run");
     assert_eq!(shown.entry_id, entry.id);
-    assert_eq!(shown.steps.len(), 5);
+    assert_eq!(shown.steps.len(), 6);
+    assert_eq!(shown.steps[4].note.as_deref(), Some("turned off"));
+    assert_eq!(shown.steps[4].action.as_deref(), Some("read_again"));
     Ok(())
 }
 

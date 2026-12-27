@@ -193,6 +193,9 @@ pub(super) fn full_config() -> ErConfig {
             suggest_on_instruction_files: false,
             suggest_on_out_of_date_docs: false,
             suggest_on_flagged_docs: false,
+            github_feedback: false,
+            github_feedback_prs: 20,
+            github_feedback_agent_pass: true,
         },
         pr_bot: PrBotConfig {
             logins: vec!["northwind-review[bot]".to_string()],
