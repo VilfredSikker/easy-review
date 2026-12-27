@@ -13,17 +13,17 @@ describe("CommentPulls", () => {
     expect(p.autoPullDue(KEY)).toBe(true);
     await p.run(KEY, succeed, here);
     expect(p.status(KEY)).toBe("synced");
-    p.leave();
+    p.show(null);
     expect(p.autoPullDue(KEY)).toBe(false);
   });
 
-  it("retries a failed pull on the next view of the PR, not while it stays on screen", async () => {
+  it("retries a failed pull once the PR is entered again, not while it stays on screen", async () => {
     const p = pulls();
     p.autoPullDue(KEY);
     await p.run(KEY, fail, here);
     expect(p.status(KEY)).toBe("failed");
     expect(p.autoPullDue(KEY)).toBe(false);
-    p.leave();
+    p.show(null);
     expect(p.autoPullDue(KEY)).toBe(true);
   });
 

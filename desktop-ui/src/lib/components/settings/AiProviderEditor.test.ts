@@ -9,7 +9,7 @@ describe("AiProviderEditor delete", () => {
   it("removes a provider or a model only on the confirming click", () => {
     for (const name of ["removeProvider", "removeModel"]) {
       const body = src.slice(src.indexOf(`async function ${name}`));
-      expect(body.slice(0, body.indexOf("settingsResource.delete"))).toContain("if (!confirmedDelete(");
+      expect(body.slice(0, body.indexOf("settingsResource.delete"))).toContain("if (!deletes.confirm(");
     }
   });
 });

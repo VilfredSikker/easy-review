@@ -4,6 +4,7 @@ import { app } from "$lib/stores/app.svelte";
 import { pageView } from "$lib/stores/pageView.svelte";
 import { commentAutoPullKey } from "$lib/prUrl";
 import { CommentPulls, type CommentPullStatus } from "./commentPulls";
+import { autoPullWhileMounted, followShownPr } from "./commentPullScope.svelte";
 
 const pulls = new CommentPulls(new SvelteMap<string, CommentPullStatus>());
 
@@ -21,14 +22,10 @@ export function commentPullStatus(): CommentPullStatus | null {
   return pulls.status(currentKey());
 }
 
+export function useShownPrForComments(): void {
+  followShownPr(pulls, currentKey);
+}
+
 export function useCommentAutoPull(): void {
-  pulls.leave();
-  $effect(() => {
-    const key = currentKey();
-    if (!key) {
-      pulls.leave();
-      return;
-    }
-    if (pulls.autoPullDue(key)) untrack(() => void pull());
-  });
+  autoPullWhileMounted(pulls, currentKey, () => untrack(() => void pull()));
 }

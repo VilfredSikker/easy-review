@@ -19,4 +19,10 @@ describe("actions that report success", () => {
     expect(calls.length).toBeGreaterThan(0);
     for (const call of calls) expect(call).toContain("{ throwOnError: true }");
   });
+
+  it("PreviewComposer keeps the typed text until the save succeeds", () => {
+    const src = readFileSync(join(here, "PreviewComposer.svelte"), "utf8");
+    expect(src).not.toContain("void app.cmd(");
+    expect(src).toContain("await app.cmd(command, args, { throwOnError: true });");
+  });
 });

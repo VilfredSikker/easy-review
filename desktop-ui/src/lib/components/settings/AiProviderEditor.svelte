@@ -3,7 +3,7 @@
   import type { AiModelInfo, AiProviderInfo } from "$lib/pageTypes";
   import { EFFORT_LEVELS, effortLabel } from "$lib/arena/effort";
   import Button from "$lib/components/ui/Button.svelte";
-  import { ConfirmGate } from "$lib/confirmGate";
+  import { DeleteConfirm } from "./deleteConfirm";
 
   interface Props {
     providers: AiProviderInfo[];
@@ -96,23 +96,11 @@
   }
 
   let armedDelete = $state<string | null>(null);
-  let pendingDelete: string | null = null;
-  const deleteGate = new ConfirmGate(4000, (armed) => (armedDelete = armed ? pendingDelete : null));
-  $effect(() => () => deleteGate.reset());
-
-  function confirmedDelete(key: string): boolean {
-    if (armedDelete === key) {
-      deleteGate.reset();
-      return true;
-    }
-    deleteGate.reset();
-    pendingDelete = key;
-    deleteGate.arm();
-    return false;
-  }
+  const deletes = new DeleteConfirm(4000, (key) => (armedDelete = key));
+  $effect(() => () => deletes.reset());
 
   async function removeProvider(id: string) {
-    if (!confirmedDelete(id)) return;
+    if (!deletes.confirm(id)) return;
     try {
       await settingsResource.deleteProvider(id);
       formWarnings = [];
@@ -165,7 +153,7 @@
   }
 
   async function removeModel(providerId: string, modelId: string) {
-    if (!confirmedDelete(`${providerId}::${modelId}`)) return;
+    if (!deletes.confirm(`${providerId}::${modelId}`)) return;
     try {
       await settingsResource.deleteModel(providerId, modelId);
       formWarnings = [];

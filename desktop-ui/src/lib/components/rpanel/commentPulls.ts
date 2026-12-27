@@ -11,19 +11,15 @@ export class CommentPulls {
     return key === null ? null : (this.statuses.get(key) ?? null);
   }
 
-  autoPullDue(key: string): boolean {
-    const entered = key !== this.shownKey;
+  show(key: string | null) {
+    if (key === this.shownKey) return;
     this.shownKey = key;
-    const status = this.statuses.get(key);
-    if (status === "failed" && entered) {
-      this.statuses.delete(key);
-      return true;
-    }
-    return status === undefined;
+    if (key !== null && this.statuses.get(key) === "failed") this.statuses.delete(key);
   }
 
-  leave() {
-    this.shownKey = null;
+  autoPullDue(key: string): boolean {
+    this.show(key);
+    return this.statuses.get(key) === undefined;
   }
 
   async run(key: string | null, pull: () => Promise<void>, currentKey: () => string | null): Promise<void> {

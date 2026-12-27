@@ -46,7 +46,7 @@
 
   async function insertCheckoutCommand() {
     const sid = mountedSessionId;
-    if (!branch || !sid) return;
+    if (!branch || !sid || !shell) return;
     const bytes = Array.from(new TextEncoder().encode(checkoutCommand(branch)));
     await writeToShell(sid, bytes);
     term?.focus();
@@ -262,7 +262,7 @@
     <button
       type="button"
       class="mono text-[11px] px-1.5 py-0.5 rounded-md text-fg-3 hover:bg-hover hover:text-fg disabled:opacity-40 disabled:hover:bg-transparent"
-      disabled={!branch}
+      disabled={!branch || !shell}
       onclick={insertCheckoutCommand}
       title="Type 'git checkout {branch}' into the terminal (you press Enter)"
     >
