@@ -21,6 +21,28 @@ inbox and project records are app-scoped too and follow the same home.
 Its locks cover in-memory changes only: a save snapshots the state under the
 lock and writes after releasing it, and port calls run on effect threads.
 
+## The app owner (2026-12-27)
+
+Added with the quality pass (2026-12-27).
+
+The app owner is the one writer of the sidebar's resources and of the metadata, PR and GitHub status caches, and the desktop is push-driven from the versions it stamps (ADR 0072). Its fetches run on their own threads and overlap with user actions, so it settles some races and staleness questions a reader would otherwise have to rediscover.
+
+- **Every key draws its version from one counter.** A project removed and added again under the same id never repeats a version a reader already holds.
+- **A publish holds a lock while it builds,** so two publishes cannot stamp out of order, and a key's version moves only when the value built for it differs from the last one published.
+- **A status fetch takes a ticket when it starts, and a stored status is replaced only by a fetch that started later.** Without it, a background fetch that began before a PR action and ended after it put the pre-action state back on the card. Tickets number fetches within the process and are never saved. A new cache the owner writes should take the same shape, or it brings back the old state flashing onto a card.
+- **A failed remote keeps its cached PRs.** Stale is better than gone.
+- **Freshness fails open.** An unparseable `last_updated`, or a clock that reads zero, counts as stale and fetches.
+- **A status file the store cannot read, an older version included, loads as empty.** Showing an old record with empty fields ("0 commits") or failing startup would both be worse than one cold fetch.
+- **The launch prune runs only against known projects.** The PR open cache and the status cache are saved and read back at the next launch, and would otherwise grow with every PR ever opened, so the desktop prunes each at launch to every project's saved PRs plus its most recent ones. With no known project the prune is skipped: an empty keep-set would wipe valid caches whenever the projects record is missing or damaged, so a damaged record costs a larger file for one launch rather than a cold sidebar. Each cache is pruned against its own keep-set, in its own key space; the status cache keeps the casing of the URL a PR was opened with, so its keep-set is built lowercase and its prune folds case before comparing.
+
+## The app registry (2026-12-27)
+
+Added with the quality pass (2026-12-27).
+
+- **A tab change that applied is published even when its save fails.** The list in memory already holds it and the next save writes it; the failure goes out as `CommandFailed`. Holding the change back until a later save let a retry close nothing or open a duplicate tab. `tabs.json` can therefore lag memory after a failed save, until the next one succeeds.
+- **Saves take a turn lock and read the state inside their turn,** so saves land in order and the last one always writes the newest list.
+- **A remote PR's diff is cached with the head it was fetched at, and only when the head did not move during the fetch.** A head read before and after the fetch that disagree leave the entry without a head, so it cannot pass as current.
+
 ## Consequences
 
 - The tab record lives in the shared crates, which must not name the desktop's

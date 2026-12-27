@@ -1,3 +1,4 @@
+// ADR 0072
 import { pageView } from "./pageView.svelte";
 import { tabsResource } from "./tabsResource.svelte";
 import { sessionResource } from "./sessionResource.svelte";

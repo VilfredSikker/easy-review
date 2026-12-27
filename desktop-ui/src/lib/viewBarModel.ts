@@ -1,3 +1,4 @@
+// ADR 0177
 import { annotationCounts, type AnnotationCounts } from "./annotationCounts";
 import { commentThreadsFromDiff } from "./commentVisibility";
 import { themeByName } from "./themes";
@@ -30,6 +31,7 @@ export interface ApproveGate {
   reason: string | null;
 }
 
+// ADR 0040
 export function approveGate(github: GithubStatusRecord | null | undefined, submitting: boolean): ApproveGate {
   if (!github || github.state !== "OPEN") return { visible: false, enabled: false, reason: null };
   if (github.is_authored_by_me) {

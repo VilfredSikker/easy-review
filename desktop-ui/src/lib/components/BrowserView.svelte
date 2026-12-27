@@ -56,6 +56,7 @@
 
   let clearPageArmed = $state(false);
   let clearAllArmed = $state(false);
+  // ADR 0172
   const clearPageGate = new ConfirmGate(3000, (v) => (clearPageArmed = v));
   const clearAllGate = new ConfirmGate(3000, (v) => (clearAllArmed = v));
   const activeTab = $derived(tabsResource.activeKey);

@@ -4,6 +4,8 @@ _Area: agents-jobs._
 
 _Amends ADR 0078 and ADR 0143._
 
+_Amended by ADR 0164: a card ask's thread no longer rides in the context; it is sent as fenced data in the user turn._
+
 Any user of a machine can list another user's processes with their arguments. A prompt holds diff excerpts, findings, memory and private notes, so a prompt passed as an argument shows a private repository to everyone with an account on a shared machine. The person's own processes may read it; another user's may not.
 
 ## Decision

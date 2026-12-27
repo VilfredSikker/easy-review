@@ -330,6 +330,7 @@ export function filesRenderFingerprint(files: FileView[]): string {
 const _blockCache = new Map<string, Map<string, FileBlock>>();
 const BLOCK_CACHE_PER_PATH = 3;
 
+// ADR 0175
 const RECENT_FILE_LISTS = 4;
 const _recentFileLists: { id: string; paths: Set<string> }[] = [];
 
@@ -368,6 +369,7 @@ function contentRowHeight(text: string, wrapCols: number | null, expanded: boole
   return (wrappedLineCount(drawnText(text), wrapCols) + (isLongLine(text) ? 1 : 0)) * LINE_HEIGHT;
 }
 
+// ADR 0175
 export function fileAnnotationFingerprint(
   file: FileView,
   annotationIndex: AnnotationIndex,

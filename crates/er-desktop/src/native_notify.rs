@@ -40,6 +40,7 @@ mod imp {
     static DELEGATE: OnceLock<Retained<ErInboxNotificationDelegate>> = OnceLock::new();
     static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 
+    // ADR 0182
     fn is_bundled() -> bool {
         NSBundle::mainBundle().bundleIdentifier().is_some()
     }

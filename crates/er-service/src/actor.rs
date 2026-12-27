@@ -178,6 +178,7 @@ fn tell_missed(tx: &Sender<ActorMsg>, missed: Option<String>) {
     }
 }
 
+// ADR 0163
 pub(crate) fn spawn_effect<R: Into<Effected>>(
     tx: &Sender<ActorMsg>,
     reply: ReplySender,

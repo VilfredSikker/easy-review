@@ -4,6 +4,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use er_service::front_end::ai::{AnnotationKind, PanelContent};
 use er_service::front_end::tab_identity::DiffMode;
 
+// ADR 0188
 pub fn action(key: KeyEvent, screen: &Screen) -> TuiAction {
     global(key, screen)
         .or_else(|| panel(key, screen))

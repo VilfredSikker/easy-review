@@ -63,6 +63,7 @@ export function reviewGate(prNumber: number | null, github: GithubStatusRecord |
 export const PENDING_REVIEW_SINGLE_REASON =
   "You have a pending review — add this to it or submit the review first";
 
+// ADR 0040
 export function singleCommentBlockedReason(gate: Gate, review: PendingReview | null): string | null {
   if (!gate.enabled) return gate.reason;
   if (review?.review_id != null) return PENDING_REVIEW_SINGLE_REASON;

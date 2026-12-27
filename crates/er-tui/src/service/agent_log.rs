@@ -22,6 +22,7 @@ pub struct JobsCache {
 }
 
 impl JobsCache {
+    // ADR 0073
     pub fn read(&mut self, tasks: &TaskHost, er_dir: &str, shows_log: bool) -> &Jobs {
         if shows_log {
             let stamp = stamp(tasks, er_dir);

@@ -86,6 +86,7 @@
     list[(at + step[e.key] + list.length) % list.length]?.focus();
   }
 
+  // ADR 0174
   function onWindowKey(e: KeyboardEvent) {
     if (!open || e.key !== "Escape") return;
     e.preventDefault();

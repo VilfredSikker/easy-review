@@ -1,3 +1,4 @@
+// ADR 0175
 export interface AnchorScanRow {
   filePath: string;
 }

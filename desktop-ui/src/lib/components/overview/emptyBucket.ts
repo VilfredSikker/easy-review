@@ -34,7 +34,7 @@ function joinList(parts: readonly string[], conjunction: "and" | "or"): string {
 
 type ViewBucket = Pick<PageView, "mode" | "ai" | "tour" | "other_bucket">;
 
-// ADR 0004, 0025
+// ADR 0004, 0025, 0177
 export function emptyBucketCopy(snap: ViewBucket | null): EmptyBucketCopy | null {
   const other = snap?.other_bucket;
   if (!snap || !other) return null;

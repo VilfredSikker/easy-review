@@ -1,3 +1,4 @@
+//! ADR 0181
 use er_service::app_records::sidebar::PrInfo;
 use er_service::front_end::pr_open_entry::PrOpenFreshness;
 

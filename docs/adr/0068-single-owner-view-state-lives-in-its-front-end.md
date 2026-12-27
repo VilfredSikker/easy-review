@@ -71,3 +71,19 @@ Split ratio, annotate mode, tooltips and panels stay in memory, as before.
 ## Choices that would surprise a reader
 
 - **The `panels` resource is only the backend's mirror of the page's toggles.** The page paints its panels from its own state; the backend copy must not drive them.
+
+## A restored session keeps every target its draft was written against (2026-12-27)
+
+Added with the quality pass (2026-12-27).
+
+`session.json` holds a TUI tab's view state and its comment draft, and is restored only onto the branch diff hash it was saved on; a session from another diff is ignored rather than selecting a moved file. It can be restored into a different view from the one it was saved in. A draft is only worth restoring if it posts where it would have posted before the restart, so the session keeps each target the draft was aimed at.
+
+- **A review draft stays a review draft.** It is saved as its own draft type, so a restore never posts a pending-review comment as a single comment.
+- **A finding reply keeps its finding.** Without it a restored reply to a finding would post as a public line comment.
+- **A reply keeps the comment it answers, and an edit the comment it edits.** Without them a reply would post as a new thread and an edit as a new comment.
+- **A range keeps its side and end line,** so a restored comment covers the lines it was written on.
+- **A GitHub post keeps its client id,** so a retry after the restart reuses the first post instead of making a second copy.
+- **The draft comes back at once; the position waits for its view.** A session saved in another view asks for that view and applies the position once the switch lands; a view the tab can no longer switch to gets the filters alone. A History position comes back by its saved place, since the content does not hold History's diff to check it against.
+- **Filters restore in one order:** a saved filter replaces `--filter`, then the filter history, and the unreviewed-only toggle comes last.
+
+Each new kind of draft target is a new optional field on the session, defaulted, so an older session still restores.

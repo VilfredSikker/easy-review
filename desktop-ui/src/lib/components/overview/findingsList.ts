@@ -1,3 +1,4 @@
+// ADR 0177
 import type { Ai, Confidence, FlatFinding } from "$lib/pageTypes";
 import { findingAgentLabels } from "$lib/aiReviewAgents";
 import { findingDrawable } from "$lib/diffAnnotations";

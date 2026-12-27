@@ -1,4 +1,5 @@
 <script lang="ts">
+  // ADR 0184
   import ModalShell from "$lib/components/ui/ModalShell.svelte";
   import { inboxToneStyle } from "$lib/inboxThreads";
   import { tabOpenKeyChoice, type TabOpenRequest } from "$lib/prOpen";

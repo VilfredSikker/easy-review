@@ -1,3 +1,4 @@
+// ADR 0175
 export function shouldCommitWrapColsImmediately(
   next: number | null,
   committed: number | null,

@@ -7,6 +7,7 @@ export function worktreesKey(root: string): ResourceKey {
   return { kind: "worktrees", root };
 }
 
+// ADR 0181
 export function worktreesFromResource(wire: Worktrees, root: string): WorktreeRecord[] {
   return wire.worktrees.map((w) => ({
     path: w.path,

@@ -11,6 +11,7 @@ pub fn load(content: &TabContent) -> Option<SessionState> {
     load_view_file(er_dir)
 }
 
+// ADR 0068
 pub fn save(content: &TabContent, state: &TabViewState) -> anyhow::Result<()> {
     let Some(er_dir) = er_dir(content) else {
         return Ok(());
@@ -90,6 +91,7 @@ pub fn restore(state: &mut TabViewState, session: SessionState, content: &TabCon
     restore_in_mode(state, session, content);
 }
 
+// ADR 0068
 pub fn restore_in_mode(state: &mut TabViewState, session: SessionState, content: &TabContent) {
     if content.tab.mode == DiffMode::History {
         state.selected_file = session.selected_file;

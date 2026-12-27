@@ -145,6 +145,7 @@ fn send(desktop: &DesktopState, key: &str, command: ArenaCommand) -> Result<Repl
     Ok(reply)
 }
 
+// ADR 0181
 fn live_view(desktop: &DesktopState, tab: &ArenaTab, run_id: &str) -> Arc<WorkspaceView> {
     desktop
         .service

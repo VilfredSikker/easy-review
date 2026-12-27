@@ -16,6 +16,7 @@ pub use load::{load_active, spawn_warmer, warm};
 const BROWSER_URL_KEY: &str = "browser_url";
 const BROWSER_LAYOUT_KEY: &str = "browser_layout";
 
+// ADR 0181
 pub fn apply_descriptor_browser(
     view: &mut DesktopViewState,
     key: er_service::front_end::TabKey,

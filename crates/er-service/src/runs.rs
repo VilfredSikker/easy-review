@@ -280,6 +280,7 @@ pub fn validate_accepted(run: &RunTab<'_>, scope: &str) -> Result<(), ErError> {
     validate_inputs(run, scope, true)
 }
 
+// ADR 0188
 fn validate_inputs(run: &RunTab<'_>, scope: &str, accepted_only: bool) -> Result<(), ErError> {
     use er_core::accepted_validation::{AskedRow, ASKED_FILE};
     let content = run.content;
@@ -667,6 +668,7 @@ pub(crate) fn review_raw(
     crate::flow_view::review_raw_diff(ports, content, scope).map_err(|e| refused(e.to_string()))
 }
 
+// ADR 0166
 pub(crate) fn reviewable_raw(
     ports: &Ports,
     content: &TabContent,

@@ -80,6 +80,7 @@ jobs:
           path: target/${{ matrix.target }}/release/er-mcp
           if-no-files-found: error
 
+  # ADR 0203
   build-desktop:
     name: Build signed desktop DMG (macOS arm64)
     needs: versions
@@ -220,6 +221,7 @@ jobs:
             updater/*.app.tar.gz
             latest.json
 
+  # ADR 0203
   npm:
     name: Publish easy-review-mcp to npm
     needs: release

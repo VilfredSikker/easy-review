@@ -24,10 +24,12 @@ export interface HeldPrs {
   prs: Prs;
 }
 
+// ADR 0180
 const TRUNK_BRANCHES = new Set(["main", "master", "develop", "dev"]);
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
+// ADR 0181
 export function statusTarget(
   tab: Pick<TabSummary, "kind" | "pr_number" | "remote"> | null,
   branch: string | null | undefined,

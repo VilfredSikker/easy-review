@@ -1,4 +1,5 @@
 <script lang="ts">
+  // ADR 0080
   import { untrack } from "svelte";
   import ModalShell from "$lib/components/ui/ModalShell.svelte";
   import { openDiffFilePicker } from "$lib/components/AiReviewFilesModal.svelte";

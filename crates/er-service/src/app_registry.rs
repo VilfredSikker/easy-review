@@ -386,6 +386,7 @@ impl AppRegistry {
         Ok(view)
     }
 
+    // ADR 0070
     fn save_tabs_record(&self) -> Result<(), WorkspaceError> {
         if !self.persists {
             return Ok(());
@@ -454,6 +455,7 @@ impl AppRegistry {
             return;
         }
         let (registry, release) = (Arc::clone(self), claim.clone());
+        // ADR 0163
         let spawned = thread::Builder::new().spawn(move || {
             match fetch_local(&registry.ports.background(), &key, &freshness) {
                 Ok((raw_diff, commits)) => {
@@ -487,6 +489,7 @@ impl AppRegistry {
         }
         let registry = Arc::clone(self);
         let (claim_owner, claim_repo) = (owner.clone(), repo.clone());
+        // ADR 0163
         let spawned = thread::Builder::new().spawn(move || {
             match fetch_remote(&registry.ports.background(), &owner, &repo, number) {
                 Ok(entry) => {
@@ -593,6 +596,7 @@ fn fetch_remote(
     })
 }
 
+// ADR 0163
 fn warm_comment_bundle(
     ports: &Ports,
     repo_root: Option<String>,

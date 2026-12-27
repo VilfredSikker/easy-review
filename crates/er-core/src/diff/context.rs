@@ -5,6 +5,7 @@ pub const DEFAULT_CONTEXT_LINES: usize = 10;
 
 pub const FULL_CONTEXT: usize = 99999;
 
+// ADR 0169
 pub const CONTEXT_STEPS: &[usize] = &[DEFAULT_CONTEXT_LINES, 20, 40, 80, FULL_CONTEXT];
 
 pub const SIZE_LADDER: &[(usize, usize)] = &[(60, FULL_CONTEXT), (180, 80), (500, 40), (1500, 20)];

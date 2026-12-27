@@ -1,4 +1,5 @@
 <script lang="ts">
+  // ADR 0185
   import SettingsSection from "./SettingsSection.svelte";
   import SettingsRow from "./SettingsRow.svelte";
   import SettingsButton from "./SettingsButton.svelte";

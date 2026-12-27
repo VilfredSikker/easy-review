@@ -1,3 +1,4 @@
+// ADR 0048
 import type { FileRiskView, FileView, MatchedRiskRule, RiskTier } from "$lib/pageTypes";
 import { riskRows } from "$lib/risksPanel";
 

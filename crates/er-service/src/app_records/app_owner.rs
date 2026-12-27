@@ -97,6 +97,7 @@ struct Published {
 
 type InboxPrefs = Box<dyn Fn() -> Option<InboxConfig> + Send + Sync>;
 
+// ADR 0070
 struct Stamped<T> {
     version: u64,
     value: T,
@@ -235,6 +236,7 @@ impl AppOwner {
         failed
     }
 
+    // ADR 0070
     pub fn refresh_remote_prs(
         &self,
         github: Arc<dyn er_github::GitHub>,

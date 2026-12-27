@@ -80,6 +80,7 @@ pub fn cached_head_oid(
         .unwrap_or_default()
 }
 
+// ADR 0127
 pub fn comment_sync_recently_synced(
     last_entry: Option<&(String, std::time::Instant)>,
     head_oid: &str,

@@ -204,6 +204,7 @@ function addDocumentThread(a: Args, tab: TabKey): Write | null {
   return { command: { kind: "add_document_thread", tab, path, threadKind, line, lineEnd, body: text(a.text) ?? "", previewKey } };
 }
 
+// ADR 0072
 export function annotationWrite(
   command: string,
   a: Args,

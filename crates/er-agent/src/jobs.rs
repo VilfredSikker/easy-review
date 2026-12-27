@@ -62,6 +62,7 @@ impl JobTicket {
         Self { id, result }
     }
 
+    // ADR 0021
     pub fn wait(self) -> JobResult {
         self.result.recv().unwrap_or_else(|_| {
             Err(JobError::Spawn(anyhow::anyhow!(
@@ -72,6 +73,7 @@ impl JobTicket {
     }
 }
 
+// ADR 0021
 pub trait JobSink: Send + Sync {
     fn submit(&self, job: JobSubmission) -> JobTicket;
 }

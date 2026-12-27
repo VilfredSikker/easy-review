@@ -53,6 +53,7 @@ pub fn context(desktop: &DesktopState, tab: &ArenaTab, scope: Option<&str>) -> F
     er_service::flow_context(&desktop.ports, &tab.content, config, scope)
 }
 
+// ADR 0181
 pub fn flow_key(desktop: &DesktopState, er_dir: &str, fallback: &TabEntry) -> String {
     desktop
         .service

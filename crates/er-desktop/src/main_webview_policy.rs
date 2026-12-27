@@ -15,6 +15,7 @@ fn log_policy_event(event: &str, url: &Url) {
     );
 }
 
+// ADR 0170
 pub fn is_allowed_main_webview_url(url: &Url) -> bool {
     match url.scheme() {
         "tauri" => true,

@@ -263,6 +263,7 @@ check-desktop:
 [group('ci')]
 [doc("Fast local pre-commit gate: format the tree, clippy, then the tests.")]
 verify: fmt clippy test
+# ADR 0082
 
 [group('quality')]
 [doc("Mutation-test er-core and er-store, or the crates named (`just mutants er-agent`). Only the default run stamps quality/mutants-last-run.txt.")]

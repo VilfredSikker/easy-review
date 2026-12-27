@@ -122,6 +122,7 @@
     return () => (live = false);
   });
 
+  // ADR 0171
   function onClick(e: MouseEvent) {
     const target = e.target as HTMLElement | null;
     const img = target?.closest?.("img");

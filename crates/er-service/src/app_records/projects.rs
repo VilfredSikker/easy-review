@@ -507,6 +507,7 @@ fn project_root_for(git: &dyn er_git::Git, path: &str) -> Option<String> {
     Some(root).filter(|r| !r.is_empty())
 }
 
+// ADR 0196
 pub(crate) fn auto_register(
     github: &dyn er_github::GitHub,
     git: &dyn er_git::Git,
@@ -744,6 +745,7 @@ pub fn resolve_project_id_for_inbox(
     resolve_inbox_project_in_file(&load(), stored_id, repo_root, remote)
 }
 
+// ADR 0196
 pub fn resolve_inbox_project_in_file(
     file: &ProjectsFile,
     stored_id: Option<&str>,

@@ -14,6 +14,7 @@ pub fn load_active(service: &ServiceHost) -> bool {
         && service.request_load(entry.key, &entry.descriptor)
 }
 
+// ADR 0181
 pub fn warm_targets(view: &TabsView) -> Vec<TabEntry> {
     let Some(active) = view.active_entry() else {
         return Vec::new();

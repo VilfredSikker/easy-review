@@ -447,6 +447,7 @@ impl PrBotReport {
     }
 }
 
+// ADR 0134
 fn one_line(text: &str) -> String {
     text.chars()
         .map(|c| {

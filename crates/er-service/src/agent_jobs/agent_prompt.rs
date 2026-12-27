@@ -103,6 +103,7 @@ fn private_text_in(text: &str, home: Option<&str>) -> Option<&'static str> {
     None
 }
 
+// ADR 0201
 fn push_summary_to_pr(
     github: &dyn er_github::GitHub,
     er_dir: &str,

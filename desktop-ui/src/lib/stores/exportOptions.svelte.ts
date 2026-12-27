@@ -29,6 +29,7 @@ function loadPrefs(): ExportPrefs {
   }
 }
 
+// ADR 0178
 function persistPrefs(prefs: ExportPrefs) {
   bestEffort(() => localStorage.setItem(EXPORT_PREFS_KEY, JSON.stringify(prefs)));
 }

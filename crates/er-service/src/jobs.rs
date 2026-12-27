@@ -28,6 +28,7 @@ impl ActorJobSink {
 }
 
 impl JobSink for ActorJobSink {
+    // ADR 0192
     fn submit(&self, submission: JobSubmission) -> JobTicket {
         guard::assert_off_actor();
         let job = JobId::next();
@@ -53,6 +54,7 @@ pub(crate) struct JobHost {
 }
 
 impl JobHost {
+    // ADR 0192
     pub(crate) fn new(deps: &WorkspaceDeps, tx: &Sender<ActorMsg>) -> Self {
         let sink = deps
             .jobs()
@@ -82,6 +84,7 @@ impl JobHost {
         Arc::clone(&self.sink)
     }
 
+    // ADR 0192
     pub(crate) fn live_arena_runs(&self) -> Vec<LiveArenaRun> {
         self.pending.store(false, Ordering::Release);
         let mut runs: Vec<LiveArenaRun> = self
@@ -112,6 +115,7 @@ impl JobHost {
         let _ = reply.send(Ok(Reply::JobStarted { job }));
     }
 
+    // ADR 0192
     pub(crate) fn cancel(&self, job: JobId) -> Option<impl FnOnce() + Send + 'static> {
         let handle = Arc::clone(self.running.get(&job)?);
         Some(move || handle.kill())
@@ -126,6 +130,7 @@ impl JobHost {
 pub(crate) static SPAWNED_ON: std::sync::Mutex<Vec<(JobId, Option<String>)>> =
     std::sync::Mutex::new(Vec::new());
 
+// ADR 0163
 fn spawn_job(
     tx: &Sender<ActorMsg>,
     job: JobId,

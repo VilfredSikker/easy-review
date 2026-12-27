@@ -60,6 +60,7 @@ export function mermaidThemeVariables(t: AppTheme): MermaidConfig["themeVariable
   };
 }
 
+// ADR 0171
 async function ensureInitialized(theme: AppTheme): Promise<Mermaid> {
   const mermaid = await getMermaid();
   if (initializedTheme === theme.name) return mermaid;

@@ -1,3 +1,4 @@
+// ADR 0181
 import { invoke } from "@tauri-apps/api/core";
 
 export const DEFAULT_DEV_URL = "http://localhost:5173";

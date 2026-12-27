@@ -42,6 +42,7 @@ pub enum Landed {
     },
 }
 
+// ADR 0073
 pub struct Reader {
     requests: Sender<Request>,
     landed: Receiver<Landed>,

@@ -99,6 +99,7 @@ function overAt(fg: string, t: number, bg: string): string {
 
 export const WORD_DIFF_HIGHLIGHT_ALPHA = 0.3;
 
+// ADR 0176
 const DIFF_LINE_ALPHA = 0.15;
 
 const GROUND_DEPTH_DARK = 0.5;

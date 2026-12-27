@@ -142,6 +142,7 @@ const decodeEntities = (s: string) =>
 const encodeAttr = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
+// ADR 0171
 export function linkFileRefs(html: string, paths: readonly string[]): string {
   return html.replace(
     /\[([^\]]+)\]\(([^)\s]+)\)|<code>([^<]+)<\/code>/g,

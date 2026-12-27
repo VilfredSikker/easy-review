@@ -87,6 +87,7 @@ thread_local! {
     static CATCHING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
+// ADR 0188
 pub fn catching_panics() -> bool {
     CATCHING.get()
 }
@@ -122,6 +123,7 @@ pub fn on_planning_worker<T: Send + 'static>(
 pub(crate) struct Worker(Sender<Job>);
 
 impl Worker {
+    // ADR 0163
     pub(crate) fn start() -> Self {
         let (tx, jobs) = mpsc::channel::<Job>();
         let _ = std::thread::Builder::new().spawn(move || {

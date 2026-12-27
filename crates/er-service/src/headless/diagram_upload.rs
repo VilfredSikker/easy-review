@@ -116,6 +116,7 @@ pub struct DiagramUpload<'a> {
     pub refresh_diff: bool,
 }
 
+// ADR 0022
 pub fn upload_diagram(
     ports: &Ports,
     owner: &str,

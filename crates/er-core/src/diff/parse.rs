@@ -25,6 +25,7 @@ pub(crate) fn path_from_diff_git_line(line: &str) -> String {
         .to_string()
 }
 
+// ADR 0129
 fn same_path_on_both_sides(after_a: &str) -> Option<&str> {
     const SEPARATOR: &str = " b/";
     let path_len = after_a.len().checked_sub(SEPARATOR.len())? / 2;
@@ -117,6 +118,7 @@ fn parse_similarity(line: &str) -> Option<u8> {
         .ok()
 }
 
+// ADR 0129
 pub fn parse_diff_headers(raw: &str) -> Vec<DiffFileHeader> {
     let mut headers: Vec<DiffFileHeader> = Vec::new();
     let mut current_header: Option<DiffFileHeader> = None;
@@ -244,6 +246,7 @@ pub fn parse_file_at_offset(raw: &str, header: &DiffFileHeader) -> DiffFile {
 
 const MAX_EAGER_LAZY_PARSE_FILES: usize = 500;
 
+// ADR 0129
 pub fn lazy_files_with_compaction(
     raw: &str,
     headers: &[DiffFileHeader],
@@ -553,6 +556,7 @@ pub fn compact_files_match(pattern: &str, path: &str) -> bool {
     glob_match(pattern, path)
 }
 
+// ADR 0166
 fn glob_match(pattern: &str, path: &str) -> bool {
     let filename = path.rsplit('/').next().unwrap_or(path);
     let target = if pattern.contains('/') {

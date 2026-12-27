@@ -115,6 +115,7 @@ pub fn ensure_opencode_auto(args: &mut Vec<String>) {
     args.insert(insert_at, "--auto".to_string());
 }
 
+// ADR 0200
 pub fn opencode_storage_permission_env(storage_dir: Option<&str>) -> Option<(String, String)> {
     let directory = storage_dir.map(str::trim).filter(|dir| !dir.is_empty())?;
     let normalized = directory
@@ -220,6 +221,7 @@ const CODEX_WRITE_GRANTS: &[&str] = &[
     "--dangerously-bypass-approvals-and-sandbox",
 ];
 
+// ADR 0200
 pub fn apply_readonly_spawn(family: CliFamily, args: &mut Vec<String>) {
     match family {
         CliFamily::Codex => {
@@ -313,6 +315,7 @@ fn variadic_flag_values<'a>(args: &'a [String], flag: &str) -> Vec<&'a str> {
     values
 }
 
+// ADR 0200
 pub fn enforce_read_only_launch(family: CliFamily, args: &mut Vec<String>) -> anyhow::Result<()> {
     match family {
         CliFamily::Claude => {
@@ -370,6 +373,7 @@ pub fn enforce_read_only_launch(family: CliFamily, args: &mut Vec<String>) -> an
     Ok(())
 }
 
+// ADR 0200
 pub fn inject_agent_storage_access(
     family: CliFamily,
     args: &mut Vec<String>,
@@ -463,6 +467,7 @@ pub fn inject_claude_startup_trim(family: CliFamily, args: &mut Vec<String>) {
     }
 }
 
+// ADR 0143
 pub fn inject_claude_isolation(family: CliFamily, args: &mut Vec<String>) {
     if family != CliFamily::Claude {
         return;

@@ -2,6 +2,7 @@ use er_protocol::ExportOptions;
 use er_service::front_end::ai::AiState;
 use er_service::front_end::review_export::ExportOpts;
 
+// ADR 0179
 pub fn render_content(content: &er_service::TabContent, options: &ExportOptions) -> String {
     let source = er_service::front_end::review_export::ExportSource {
         branch: &content.tab.current_branch,

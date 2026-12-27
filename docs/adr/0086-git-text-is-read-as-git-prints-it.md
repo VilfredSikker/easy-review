@@ -18,3 +18,15 @@ _Area: git-github._
 - A merge in progress is found through `git rev-parse --git-dir`, not `<root>/.git`: in a linked worktree `.git` is a file.
 - A worktree carries the `HEAD <oid>` from `git worktree list --porcelain`, so a cache of worktree metadata keys on a change signal instead of a timer: a commit, a rebase and a branch switch all move it.
 - In an scp-like remote (`[user@]host:path`), a slash before the colon or a one-letter drive prefix (`C:/…`, `C:\…`) means a filesystem path, not a host.
+
+## Untracked files are shown the way git would add them, within a read budget per refresh (2026-12-27)
+
+Added with the quality pass (2026-12-27).
+
+Git's own diff leaves untracked files out, so the unstaged view and the checkout-against-base view append a synthetic new-file patch for each file `git ls-files --others --exclude-standard` lists (`crates/er-git/src/status.rs`). That text is what the reviewer sees and what review agents are sent, so it says what `git add` would record and nothing else. It is built on every live refresh, so it also has to stay cheap.
+
+- **A link is shown as git records one:** mode `120000` and one added line holding the link's target, with no newline at the end. Its target is never read. Following the link would show the content of whatever it points at, which can be a file outside the repository, as if it were the new file.
+- **A binary file is shown as git prints a binary add.** A file with a NUL byte in its first `BINARY_SNIFF_BYTES`, or one that is not valid UTF-8, gets `Binary files /dev/null and b/<path> differ` under the new-file header. Leaving it out made an added image or binary invisible.
+- **One refresh reads within a budget.** Besides the per-file limit (`UNTRACKED_READ_LIMIT`, the "few megabytes" above), a refresh reads at most `UNTRACKED_READ_FILES` files and `UNTRACKED_READ_TOTAL` bytes in all. Past either, each remaining file is listed with its size and modification time and left unread, like a file over the per-file limit, so an un-ignored build or vendor tree costs a stat per file instead of gigabytes of reads. Its hash still moves when it changes, because the size and time are in the text.
+- **The budget is charged from the stat, and the read stops one byte past it.** A file that grew between the stat and the read is listed unread too, so no cap can be passed by a file that is still being written. Which files the budget reaches follows git's listing order.
+- **A diff that exits non-zero is an error whatever its stderr holds.** When stderr is empty the message falls back to the exit status. A git killed by a signal exits with nothing on stderr, and reading its empty or partial output as the answer showed "no changes" (ADR 0077).

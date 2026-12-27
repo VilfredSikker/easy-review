@@ -1,3 +1,4 @@
+// ADR 0184
 import type { ToastMessage } from "$lib/stores/app.svelte";
 
 export function splitToast(

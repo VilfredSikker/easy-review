@@ -22,6 +22,7 @@ impl TickWake {
 
 pub fn spawn(desktop: DesktopState, interval: Duration) -> TickWake {
     let (tx, wakes) = mpsc::channel();
+    // ADR 0163
     let _ = std::thread::Builder::new().spawn(move || loop {
         match wakes.recv_timeout(interval) {
             Ok(()) | Err(RecvTimeoutError::Timeout) => {}

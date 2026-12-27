@@ -1,3 +1,4 @@
+// ADR 0030
 export const COMMIT_COLOR_TOKENS = [
   "--color-commit-1",
   "--color-commit-2",

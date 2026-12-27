@@ -20,6 +20,7 @@ const FINISHED_WINDOW_MS: u64 = 8_000;
 const LOG_LINES: usize = 500;
 pub const BUCKET_LOG_LINES: usize = 5_000;
 const PROGRESS_CAPACITY: usize = 256;
+// ADR 0191
 pub const TOUR_TASK_KIND: &str = "tour";
 
 #[derive(Clone, Default)]
@@ -112,6 +113,7 @@ impl TaskHost {
         self.tasks.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    // ADR 0191
     pub fn watch(&self, watch: impl Fn(u64) -> bool + Send + Sync + 'static) {
         lock(&self.clock.watchers).push(Box::new(watch));
     }
@@ -207,6 +209,7 @@ fn cap(hooks: &TaskHooks) -> usize {
     (hooks.config)().ai_hub.effective_max_concurrent_reviews()
 }
 
+// ADR 0191
 pub(crate) fn enqueue(
     host: &TaskHost,
     hooks: &TaskHooks,
@@ -314,6 +317,7 @@ pub(crate) fn hold_agent_unadmitted(
     hold(host, hooks, target, name, conflicts, false, launch)
 }
 
+// ADR 0163, 0191
 fn hold(
     host: &TaskHost,
     hooks: &TaskHooks,
@@ -392,6 +396,7 @@ fn hold(
     Ok(id)
 }
 
+// ADR 0191
 fn admit(kind: &str, er_dir: &str) -> Result<(), String> {
     if kind == TOUR_TASK_KIND {
         return Ok(());
@@ -448,6 +453,7 @@ pub fn dispatch(host: &TaskHost, hooks: &TaskHooks) {
     }
 }
 
+// ADR 0163, 0191
 fn launch(
     host: &TaskHost,
     hooks: &TaskHooks,

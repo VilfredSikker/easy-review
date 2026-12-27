@@ -132,6 +132,7 @@ export function renderDocumentMarkdown(text: string): string {
   return sanitizeDocumentHtml(parser.parse(text, { async: false }));
 }
 
+// ADR 0170
 function sanitizeDocumentHtml(markup: string): string {
   const fragment = DOMPurify.sanitize(markup, {
     ALLOWED_TAGS: [

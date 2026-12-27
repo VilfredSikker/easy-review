@@ -440,6 +440,7 @@ fn remove_path(path: &Path) -> std::io::Result<()> {
 const TRIM_CUR: &str =
     r#"cur="${cur#"${cur%%[![:space:]]*}"}"; cur="${cur%"${cur##*[![:space:]]}"}";"#;
 
+// ADR 0003
 pub fn schedule_deferred_removal(paths: &[PathBuf]) -> std::io::Result<()> {
     if paths.is_empty() {
         return Ok(());

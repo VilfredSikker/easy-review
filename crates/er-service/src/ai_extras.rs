@@ -27,6 +27,7 @@ pub struct OtherTourFacts {
     pub pillar_count: usize,
 }
 
+// ADR 0194
 pub(crate) fn read_extras(
     tab: &ResolvedTab,
     git: &dyn er_git::Git,
@@ -41,6 +42,7 @@ pub(crate) fn read_extras(
     }
 }
 
+// ADR 0194
 fn other_bucket_dir(
     tab: &ResolvedTab,
     git: &dyn er_git::Git,
@@ -85,6 +87,7 @@ fn other_bucket_facts(view: &'static str, dir: &str) -> OtherBucketFacts {
     }
 }
 
+// ADR 0194
 fn generation_hash(dir: &str) -> String {
     let review = er_store::kinds::review::load_review(dir).map(|review| review.diff_hash);
     if let Some(hash) = review.filter(|hash| !hash.is_empty()) {

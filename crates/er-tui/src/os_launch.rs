@@ -13,6 +13,7 @@ pub fn extract_tar_gz(archive: &Path, into: &Path) -> std::io::Result<ExitStatus
         .status()
 }
 
+// ADR 0043
 pub fn version_of(bin: &Path) -> std::io::Result<Output> {
     let mut tries = 0;
     loop {

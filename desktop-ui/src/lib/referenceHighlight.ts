@@ -6,6 +6,7 @@ export interface RefSegment extends RenderSegment {
 
 const WORD_CHAR = /[A-Za-z0-9_$]/;
 
+// ADR 0173
 function isWordChar(ch: string | undefined): boolean {
   return ch !== undefined && WORD_CHAR.test(ch);
 }
@@ -63,6 +64,7 @@ export type IdentifierClickAction =
   | { kind: "toggle"; ident: string }
   | { kind: "open-popover"; ident: string };
 
+// ADR 0173
 export function identifierClickAction(
   ident: string | null,
   opts: { cmd: boolean; searchOpen: boolean },

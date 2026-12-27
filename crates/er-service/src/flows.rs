@@ -199,6 +199,7 @@ impl FlowRunner {
         })
     }
 
+    // ADR 0163
     pub(crate) fn request_advance(&self) {
         if self.advance_pending.swap(true, Ordering::AcqRel) {
             return;
@@ -444,6 +445,7 @@ impl ReviewFlowHost for ServiceFlowHost {
         })
     }
 
+    // ADR 0191
     fn acquire_review_flow_lease(&mut self, er_dir: &str) -> Result<ReviewFlowLease> {
         arena::check_bucket_admission(er_dir)?;
         let sequence = self.next_lease;
@@ -544,6 +546,7 @@ impl ReviewFlowHost for ServiceFlowHost {
         let task_id = id.clone();
         let run = er_agent::agent_run::AgentRunHandle::new();
         let handle = Arc::clone(&run);
+        // ADR 0163
         thread::Builder::new()
             .spawn(move || {
                 let result = job.run(&*sink, limits, handle, None);

@@ -22,6 +22,7 @@ dirs = "6"
 notify = "8"
 notify-debouncer-mini = "0.7"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
+# ADR 0072
 ts-rs = "=12.0.1"
 
 # ADR 0038
@@ -74,6 +75,7 @@ excessive_nesting = "warn"
 allow_attributes = "warn"
 allow_attributes_without_reason = "warn"
 
+# ADR 0038
 [workspace.metadata.lint-gate]
 budgeted = [
     "clippy::too_many_arguments",

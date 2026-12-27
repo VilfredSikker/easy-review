@@ -341,6 +341,7 @@ fn text_content(bytes: Vec<u8>) -> Option<String> {
     String::from_utf8(bytes).ok()
 }
 
+// ADR 0086
 fn untracked_files(repo_root: &str) -> Result<Vec<String>, GitError> {
     let output = Command::new("git")
         .args(["ls-files", "-z", "--others", "--exclude-standard"])
@@ -409,6 +410,7 @@ fn unread_new_file_diff(path: &str, meta: &std::fs::Metadata) -> String {
     )
 }
 
+// ADR 0086
 fn synthetic_new_file_diff(path: &str, content: &str) -> String {
     let lines: Vec<&str> = content.lines().collect();
     let count = lines.len();
@@ -1071,6 +1073,7 @@ fn contained_path(repo_root: &str, rel_path: &str) -> Result<std::path::PathBuf>
     Ok(parent.join(name))
 }
 
+// ADR 0097
 pub(crate) fn watched_regular_file(
     repo_root: &str,
     rel_path: &str,

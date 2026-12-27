@@ -61,3 +61,15 @@ nowhere else.
 - Path-shaped globs match separator by separator, so `src/*` names only the files directly under `src`; without it the glob would claim the whole subtree. Bare extension patterns never reach glob matching: the file-type level matches them against the basename.
 - A winning key whose value does not parse resolves to nothing at its level and falls through to the next level, never to the next-shortest matching key, so a typo cannot silently promote a broader rule into the answer.
 - `tier_of` returns the tier without allocating because it runs in filters per file per keystroke.
+
+## The risk queue lists every rated file and every verdict (2026-12-27)
+
+Added with the quality pass (2026-12-27).
+
+This ADR says where a file's level comes from. The desktop's File risks card also decides which files it lists, what reason it shows and how it orders them, and those rules extend this one. ADR 0036's reasoning is unchanged.
+
+- **Every file with a level is listed, and so is every verdict.** A review verdict whose file has since left the diff still gets a row, read as `modified` with no churn behind it: the verdict is what the card is about, and dropping it would hide a file the review flagged because the diff moved on.
+- **An unrated `ai` file is counted but not listed.** The header counts it, so the header and the list differ whenever such files exist. Listing them would fill the card of a repo with no rules and no review with rows that say nothing.
+- **A row's reason comes from whoever set its level:** the review's reason when the rule left the file to the AI, otherwise the rule's label or key. A rule that only says `ai` is never shown as the reason for a rating.
+- **Ordering by status puts structural changes first.** A file that appeared, went away or moved is where a reviewer's assumptions are most likely to be stale. Every order falls back to the path, so tied rows never reshuffle between renders.
+- **Every sort key works with no AI.** Modification time and file size are not offered: neither reaches the card, and a key that does nothing until the snapshot carries it is a broken control. Adding one first needs the snapshot to carry it.

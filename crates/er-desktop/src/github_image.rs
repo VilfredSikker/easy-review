@@ -16,6 +16,7 @@ enum Auth {
     Anonymous,
 }
 
+// ADR 0170
 fn route(url: &str) -> Option<Auth> {
     let rest = url.strip_prefix("https://")?;
     let (host, path) = rest.split_once('/').unwrap_or((rest, ""));

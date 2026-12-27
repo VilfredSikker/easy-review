@@ -19,6 +19,7 @@ pub fn hunks(
     answer(read, parse_stub, path, hash).map(|hunks| (0, Resource::Hunks(hunks)))
 }
 
+// ADR 0129
 pub(crate) fn answer(
     read: impl Fn() -> Result<HunkRead, ErError>,
     mut parse: impl FnMut() -> Result<bool, ErError>,

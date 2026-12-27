@@ -35,6 +35,7 @@ pub fn enabled_for_log_target(target: &str) -> bool {
     enabled(log_target_group(target))
 }
 
+// ADR 0183
 fn log_target_group(target: &str) -> &'static str {
     if target.starts_with("er.arena") {
         return GROUP_ARENA;
@@ -47,6 +48,7 @@ fn log_target_group(target: &str) -> &'static str {
 
 static HELD_BEFORE_THE_LOGGER: Mutex<Vec<(log::Level, String)>> = Mutex::new(Vec::new());
 
+// ADR 0183
 pub fn startup_record(level: log::Level, message: String) {
     if log::max_level() != log::LevelFilter::Off {
         log::log!(level, "{message}");

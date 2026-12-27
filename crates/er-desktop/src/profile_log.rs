@@ -35,6 +35,7 @@ fn since_last_ms(kind: &str) -> u64 {
     since
 }
 
+// ADR 0183
 pub fn profile_log(kind: &str, fields: &[(&str, String)]) {
     if !crate::dev_log::enabled(crate::dev_log::GROUP_PROFILE) || !profile_enabled() {
         return;

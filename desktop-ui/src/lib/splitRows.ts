@@ -5,6 +5,7 @@ export interface SplitRow {
   right: Line | null;
 }
 
+// ADR 0190
 export function splitRows(lines: Line[]): SplitRow[] {
   const rows: SplitRow[] = [];
   let i = 0;

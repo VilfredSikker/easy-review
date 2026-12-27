@@ -466,6 +466,7 @@
       : 0,
   );
 
+  // ADR 0175
   const baseGeometry = $derived.by<EffectiveGeometry>(() => {
     void overlaySerial;
     const model = crossFileModel;
