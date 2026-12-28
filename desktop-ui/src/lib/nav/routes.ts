@@ -38,9 +38,10 @@ export interface RepoRoute {
   hide?: string;
   only?: string;
   q?: string;
+  full?: string;
 }
 
-const MAP_QUERY = ["edge", "trace", "lens", "pr", "hide", "only", "q"] as const;
+const MAP_QUERY = ["edge", "trace", "lens", "pr", "hide", "only", "q", "full"] as const;
 type MapQuery = Pick<RepoRoute, (typeof MAP_QUERY)[number]>;
 
 export type AppRoute =
@@ -100,6 +101,10 @@ export function reviewPageAvailable(
 
 export function routeShowsBrowser(route: AppRoute | null): boolean {
   return route !== null && route.to !== "settings" && route.to !== "welcome" && route.to !== "home";
+}
+
+export function routeIsFullScreen(route: AppRoute | null): boolean {
+  return route?.to === "repo" && route.page === "architecture" && route.full === "1";
 }
 
 export function replacesEntry(from: AppRoute | null, to: TabRoute): boolean {

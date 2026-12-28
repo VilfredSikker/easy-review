@@ -50,6 +50,16 @@ derived camera centres on it until the reader pans or zooms, then their
 camera wins (ADR 0210). A lens or a hidden layer resets the camera to Fit,
 because both change what is drawn where.
 
+**Full screen is a URL param too, and the layouts read it.** `full=1`
+pushes, so Back undoes it. The root layout drops the left sidebar and the
+Repo Home layout drops its header and page links when the route says so; no
+page reaches into a layout or a store to hide them. In full screen the panel
+floats over the map's right edge and shows only with a selection. Fit leaves
+room for it only when it is open at the moment of the fit, because reserving
+it on every selection would move the whole map under the pointer that just
+clicked a tile; a selection under the panel is brought into the open part of
+the canvas instead.
+
 **Tiles and calls are buttons inside the SVG.** Each takes focus and Enter,
 so the map can be read without a pointer; a click that ends a drag selects
 nothing.
