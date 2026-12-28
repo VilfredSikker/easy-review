@@ -6,8 +6,8 @@ use er_service::app_records::sidebar::PrInfo;
 use er_service::app_records::SidebarOwner;
 use er_service::arch::exception::MarkError;
 use er_service::arch::resource::{
-    arch_inside, arch_map, file_hits, overlay_point, overlay_target, release_here, CompareError,
-    OverlayKey, PartDoc, PrTip, PrTipOwned, Wake,
+    arch_inside, arch_map, overlay_point, overlay_target, release_here, CompareError, OverlayKey,
+    PartDoc, PrTip, PrTipOwned, Wake,
 };
 use er_service::arch::ArchError;
 
@@ -103,7 +103,7 @@ pub fn map(desktop: &DesktopState, remote: &str, root: &str) -> (u64, Resource) 
 
 pub fn files(desktop: &DesktopState, remote: &str, root: &str, query: &str) -> (u64, Resource) {
     let version = files_version(desktop, remote, root);
-    let found = file_hits(remote, query);
+    let found = desktop.arch.file_hits(remote, version, query);
     (version, Resource::ArchFiles(found))
 }
 

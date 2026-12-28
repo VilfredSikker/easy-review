@@ -63,7 +63,15 @@ answers only an `Ack`, so a search through one would need a second read
 anyway. The resource reads the newest stored run, answers at most 20 files
 with the part each is in, file name matches first, and says when it cut the
 list. Its version is the map's stored version, so a new map refreshes an open
-search.
+search. The service keeps one file index per repo, its paths and parts only,
+and builds it again only when that version or the service's own run count
+moves: a stored run can reach 9 MB, and the box asks on each keystroke.
+
+**The desktop holds the last 8 parts it opened, not every one.** A held part's
+version is pushed on each relay pass, and the page never says it stopped
+reading a key, so nothing could release a part it left. A part dropped from
+the eight gets no push until the page reads it again, which holds it again;
+the version check covers it until then.
 
 ## Considered Options
 
