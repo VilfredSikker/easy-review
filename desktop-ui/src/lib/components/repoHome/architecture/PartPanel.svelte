@@ -8,7 +8,7 @@
   import { BUTTON, BUTTON_ON, FINDING_BORDER, HEADING, LINK, PATHS, ROW } from "./archStyle";
   import { canOpen } from "./archInside";
   import { folderOf } from "./archStrip";
-  import { FINDING_TONE, FRESHNESS_PILL, filesText, findingText, findingTitle, nameOf, partsText, pathList, referencesText, stampText, UPWARD } from "./archText";
+  import { DOC_PILL, docState, FINDING_TONE, filesText, findingText, findingTitle, nameOf, partsText, pathList, referencesText, stampText, UPWARD } from "./archText";
 
   interface Props {
     id: string;
@@ -34,12 +34,17 @@
   const files = $derived(change?.files.get(id) ?? null);
   const leaves = $derived(change?.unreferenced.filter((finding) => finding.parts.includes(id)) ?? []);
   const moved = $derived(change?.moves.find((move) => move.part === id) ?? null);
-  const port = $derived(part ? null : (map.ports.find((held) => held.system === id)?.part ?? null));
+  const owners = $derived(part ? [] : [...new Set(map.ports.filter((held) => held.system === id).map((held) => held.part))]);
 
   function pick(key: string) {
     const call = byKey.get(key);
     if (call) onchange(selectEdge({ from: call.from, to: call.to }));
   }
+
+  const joiner = (index: number) => {
+    if (index === 0) return "";
+    return index === owners.length - 1 ? " and " : ", ";
+  };
 
   const traceButton = (way: Trace) => (trace === way ? BUTTON_ON : BUTTON);
 </script>
@@ -78,9 +83,12 @@
     <button type="button" class="ml-auto p-0.5 text-[15px] leading-none text-muted hover:text-fg" aria-label="Close" onclick={() => onchange(CLEAR)}>✕</button>
   </div>
 
-  {#if port}
+  {#if owners.length > 0}
     <p class="m-0 text-[12.5px] text-fg-3" data-testid="arch-panel-port">
-      Declared port: <span class="font-semibold text-fg">{nameOf(port, map)}</span>. Calls from anywhere else skip it.
+      {owners.length === 1 ? "Declared port" : "Declared ports"}:
+      {#each owners as owner, index (owner)}{joiner(index)}<span class="font-semibold text-fg" data-testid="arch-panel-port-owner"
+          >{nameOf(owner, map)}</span
+        >{/each}. Calls from anywhere else skip {owners.length === 1 ? "it" : "them"}.
     </p>
   {/if}
 
@@ -146,11 +154,14 @@
     <div>
       <h3 class={HEADING}>Knowledge doc</h3>
       {#if part.docId}
-        <a class="{ROW} -mx-1.5 no-underline" href={docHref(part.docId)} data-testid="arch-panel-doc">
-          <span class="truncate">{part.docId}</span>
-          {#if part.docFreshness}<Pill sans tone={FRESHNESS_PILL[part.docFreshness].tone}>{FRESHNESS_PILL[part.docFreshness].text}</Pill>{/if}
+        {@const doc = DOC_PILL[docState(part.docId, part.docFreshness)]}
+        <a class="{ROW} -mx-1.5 flex-col gap-0.5 no-underline" href={docHref(part.docId)} data-testid="arch-panel-doc">
+          <span class="flex w-full min-w-0 items-baseline gap-2">
+            <span class="min-w-0 truncate" title={part.docId} data-testid="arch-panel-doc-id">{part.docId}</span>
+            <span class="shrink-0" data-testid="arch-panel-doc-state"><Pill sans tone={doc.tone}>{doc.text}</Pill></span>
+          </span>
           {#if part.docCommitsSince !== null}
-            <span class="ml-auto shrink-0 text-[11.5px] text-muted" data-testid="arch-panel-stamp">{stampText(part.docCommitsSince)}</span>
+            <span class="text-[11.5px] text-muted" data-testid="arch-panel-stamp">{stampText(part.docCommitsSince)}</span>
           {/if}
         </a>
       {:else}

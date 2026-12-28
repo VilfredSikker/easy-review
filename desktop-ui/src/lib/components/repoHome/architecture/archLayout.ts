@@ -2,6 +2,7 @@ import type { ArchEdge } from "$lib/protocol/generated/ArchEdge";
 import type { ArchFinding } from "$lib/protocol/generated/ArchFinding";
 import type { ArchPart } from "$lib/protocol/generated/ArchPart";
 import type { ArchSite } from "$lib/protocol/generated/ArchSite";
+import type { ArchSystem } from "$lib/protocol/generated/ArchSystem";
 import type { Freshness } from "$lib/protocol/generated/Freshness";
 import { lineKey, routeLines, uniteBounds, type Bounds, type Placed, type RoutedLine } from "./archRoute";
 
@@ -93,6 +94,7 @@ export interface LayoutInput {
   hide?: readonly string[];
   layersDeclared?: boolean;
   doors?: ReadonlySet<string>;
+  systems?: readonly ArchSystem[];
 }
 
 export interface Band {
@@ -102,7 +104,9 @@ export interface Band {
   ids: string[];
 }
 
-export function outsideLabel(id: string): string {
+export function outsideLabel(id: string, given: string | null = null): string {
+  const named = given?.trim() ?? "";
+  if (named !== "") return id.startsWith("x-proc-") && !/\s/.test(named) ? `${named} process` : capitalised(named);
   const name = id.startsWith("x-") ? id.slice(2) : id;
   if (name === "disk") return "Disk";
   if (name === "net") return "Network";
@@ -176,19 +180,30 @@ function neighbours(edges: readonly ArchEdge[]): Map<string, string[]> {
     link(edge.from, edge.to);
     link(edge.to, edge.from);
   }
+  for (const list of out.values()) list.sort(compareIds);
   return out;
 }
 
-function sweepBand(band: Band, near: ReadonlyMap<string, string[]>, pos: Map<string, number>) {
-  const own = new Set(band.ids);
+function compareIds(a: string, b: string): number {
+  if (a === b) return 0;
+  return a < b ? -1 : 1;
+}
+
+function centreOf(id: string, others: readonly string[], pos: ReadonlyMap<string, number>): number {
+  if (others.length === 0) return pos.get(id) ?? 0;
+  return others.reduce((total, other) => total + (pos.get(other) ?? 0), 0) / others.length;
+}
+
+function sweepBand(band: Band, near: ReadonlyMap<string, string[]>, pos: Map<string, number>, bandOf: ReadonlyMap<string, number>, from: number) {
   const centre = new Map<string, number>();
+  const at = bandOf.get(band.ids[0]) ?? 0;
   for (const id of band.ids) {
-    const others = (near.get(id) ?? []).filter((other) => pos.has(other) && !own.has(other));
-    const sum = others.reduce((total, other) => total + (pos.get(other) ?? 0), 0);
-    centre.set(id, others.length > 0 ? sum / others.length : (pos.get(id) ?? 0));
+    const others = (near.get(id) ?? []).filter((other) => pos.has(other) && bandOf.get(other) !== at);
+    const facing = others.filter((other) => bandOf.get(other) === from);
+    centre.set(id, centreOf(id, facing.length > 0 ? facing : others, pos));
   }
-  band.ids.sort((a, b) => (centre.get(a) ?? 0) - (centre.get(b) ?? 0));
-  band.ids.forEach((id, at) => pos.set(id, slotPosition(at, band.ids.length)));
+  band.ids.sort((a, b) => (centre.get(a) ?? 0) - (centre.get(b) ?? 0) || (pos.get(a) ?? 0) - (pos.get(b) ?? 0) || compareIds(a, b));
+  place(band, pos);
 }
 
 function slotPosition(at: number, count: number): number {
@@ -198,19 +213,109 @@ function slotPosition(at: number, count: number): number {
   return (at - rowStart + 0.5 + (WRAP - rowLength) / 2) / WRAP;
 }
 
-export function orderBands(bands: readonly Band[], edges: readonly ArchEdge[], sweeps = 4): Band[] {
-  const ordered = bands.map((band) => ({ ...band, ids: [...band.ids] }));
-  const pos = new Map<string, number>();
-  for (const band of ordered) band.ids.forEach((id, at) => pos.set(id, slotPosition(at, band.ids.length)));
-  const near = neighbours(edges);
-  for (let sweep = 0; sweep < sweeps; sweep++) {
-    for (const band of sweep % 2 === 0 ? ordered : [...ordered].reverse()) sweepBand(band, near, pos);
+interface Span {
+  upper: string;
+  lower: string;
+  weight: number;
+}
+
+function spans(edges: readonly ArchEdge[], bandOf: ReadonlyMap<string, number>): Span[][] {
+  const out: Span[][] = [];
+  const seen = new Set<string>();
+  for (const edge of edges) {
+    const a = bandOf.get(edge.from);
+    const b = bandOf.get(edge.to);
+    if (a === undefined || b === undefined || Math.abs(a - b) !== 1) continue;
+    const [upper, lower] = a < b ? [edge.from, edge.to] : [edge.to, edge.from];
+    const key = lineKey(upper, lower);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const gap = Math.min(a, b);
+    (out[gap] ??= []).push({ upper, lower, weight: Math.round(lineWeight(edge.references) * 10) });
   }
+  return out;
+}
+
+function gapCrossings(list: readonly Span[] | undefined, pos: ReadonlyMap<string, number>): number {
+  if (!list) return 0;
+  let count = 0;
+  for (let i = 0; i < list.length; i++) {
+    for (let j = i + 1; j < list.length; j++) {
+      const top = (pos.get(list[i].upper) ?? 0) - (pos.get(list[j].upper) ?? 0);
+      const bottom = (pos.get(list[i].lower) ?? 0) - (pos.get(list[j].lower) ?? 0);
+      if (top * bottom < 0) count += list[i].weight * list[j].weight;
+    }
+  }
+  return count;
+}
+
+function totalCrossings(gaps: readonly (Span[] | undefined)[], pos: ReadonlyMap<string, number>): number {
+  let count = 0;
+  for (const list of gaps) count += gapCrossings(list, pos);
+  return count;
+}
+
+function place(band: Band, pos: Map<string, number>) {
+  band.ids.forEach((id, at) => pos.set(id, slotPosition(at, band.ids.length)));
+}
+
+function transpose(ordered: Band[], gaps: readonly (Span[] | undefined)[], pos: Map<string, number>) {
+  for (let pass = 0; pass < ordered.length * 2; pass++) {
+    let improved = false;
+    ordered.forEach((band, index) => {
+      const local = () => gapCrossings(gaps[index - 1], pos) + gapCrossings(gaps[index], pos);
+      for (let at = 0; at + 1 < band.ids.length; at++) {
+        if (Math.floor(at / WRAP) !== Math.floor((at + 1) / WRAP)) continue;
+        const before = local();
+        [band.ids[at], band.ids[at + 1]] = [band.ids[at + 1], band.ids[at]];
+        place(band, pos);
+        if (local() < before) improved = true;
+        else {
+          [band.ids[at], band.ids[at + 1]] = [band.ids[at + 1], band.ids[at]];
+          place(band, pos);
+        }
+      }
+    });
+    if (!improved) return;
+  }
+}
+
+export function orderBands(bands: readonly Band[], edges: readonly ArchEdge[], sweeps = 4): Band[] {
+  const ordered = bands.map((band) => ({ ...band, ids: [...band.ids].sort(compareIds) }));
+  const pos = new Map<string, number>();
+  const bandOf = new Map<string, number>();
+  ordered.forEach((band, index) => {
+    place(band, pos);
+    for (const id of band.ids) bandOf.set(id, index);
+  });
+  const sorted = [...edges].sort((a, b) => compareIds(lineKey(a.from, a.to), lineKey(b.from, b.to)));
+  const near = neighbours(sorted);
+  const gaps = spans(sorted, bandOf);
+  let best = { crossings: totalCrossings(gaps, pos), ids: ordered.map((band) => [...band.ids]) };
+  for (let sweep = 0; sweep < sweeps; sweep++) {
+    const down = sweep % 2 === 0;
+    for (const band of down ? ordered : [...ordered].reverse()) {
+      if (band.ids.length === 0) continue;
+      const index = bandOf.get(band.ids[0]) ?? 0;
+      sweepBand(band, near, pos, bandOf, down ? index - 1 : index + 1);
+    }
+    const crossings = totalCrossings(gaps, pos);
+    if (crossings < best.crossings) best = { crossings, ids: ordered.map((band) => [...band.ids]) };
+  }
+  ordered.forEach((band, index) => {
+    band.ids = best.ids[index];
+    place(band, pos);
+  });
+  transpose(ordered, gaps, pos);
   return ordered;
 }
 
-function tileOf(id: string, part: ArchPart | undefined, outside: boolean, door: boolean): Omit<TileModel, keyof Placed> {
-  if (outside || !part) return { label: outsideLabel(id), files: null, outside: true, door: false, docId: null, freshness: null, flag: null };
+export function systemName(id: string, systems: readonly ArchSystem[] | undefined): string {
+  return outsideLabel(id, systems?.find((system) => system.id === id)?.name ?? null);
+}
+
+function tileOf(id: string, part: ArchPart | undefined, outside: boolean, door: boolean, systems: readonly ArchSystem[] | undefined): Omit<TileModel, keyof Placed> {
+  if (outside || !part) return { label: systemName(id, systems), files: null, outside: true, door: false, docId: null, freshness: null, flag: null };
   return { label: part.label || id, files: door ? null : part.files, outside: false, door, docId: part.docId, freshness: part.docFreshness, flag: null };
 }
 
@@ -219,6 +324,7 @@ function placeBands(
   parts: readonly ArchPart[],
   metrics: Metrics,
   doors: ReadonlySet<string>,
+  systems: readonly ArchSystem[] | undefined,
 ): { bands: BandModel[]; width: number; height: number } {
   if (bands.length === 0) return { bands: [], width: 0, height: 0 };
   const byId = new Map<string, ArchPart>();
@@ -235,7 +341,7 @@ function placeBands(
       const row = band.ids.slice(start, start + WRAP);
       const left = LABEL_W + PAD_X + (inner - (row.length * step - metrics.gapX)) / 2;
       row.forEach((id, at) => {
-        const look = tileOf(id, byId.get(id), band.outside, doors.has(id));
+        const look = tileOf(id, byId.get(id), band.outside, doors.has(id), systems);
         tiles.push({ id, x: left + at * step, y, w: metrics.tileW, h: metrics.tileH, band: index, ...look });
       });
       y += metrics.tileH + metrics.rowGap;
@@ -271,7 +377,7 @@ function mergedEdges(input: LayoutInput): Merged[] {
     const held = out.get(key);
     if (!held?.added) out.set(key, { edge: held?.edge ?? edge, added: false, gone: true });
   }
-  return [...out.values()];
+  return [...out.entries()].sort(([a], [b]) => compareIds(a, b)).map(([, held]) => held);
 }
 
 function referencesText(count: number): string {
@@ -290,7 +396,7 @@ export function layoutMap(input: LayoutInput): MapLayout {
   const base = big ? BIG_METRICS : METRICS;
   const metaRows = Math.max(1, input.metaRows ?? 1);
   const metrics = { ...base, tileH: base.tileH + (metaRows - 1) * META_LINE };
-  const placed = placeBands(orderBands(grouped, edges), input.parts, metrics, input.doors ?? new Set());
+  const placed = placeBands(orderBands(grouped, edges), input.parts, metrics, input.doors ?? new Set(), input.systems);
   const tiles = new Map(placed.bands.flatMap((band) => band.tiles).map((tile) => [tile.id, tile]));
   const ports = bypassPorts(input.findings);
   const bypass = new Set(ports.keys());

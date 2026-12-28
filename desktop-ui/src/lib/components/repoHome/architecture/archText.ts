@@ -8,7 +8,7 @@ import type { ArchOverlay } from "$lib/protocol/generated/ArchOverlay";
 import type { Freshness } from "$lib/protocol/generated/Freshness";
 import type { PillTone } from "$lib/pillTone";
 import type { MapChange, PartMark } from "./archChange";
-import { outsideLabel, type TileModel, type Upward } from "./archLayout";
+import { systemName, type TileModel, type Upward } from "./archLayout";
 import type { MapLens } from "./archState";
 
 export interface Badge {
@@ -82,7 +82,10 @@ function changeBadges(tile: TileModel, change: MapChange | null): Badge[] {
 export function tileBadges(tile: TileModel, overlays: Overlays): Badge[] {
   if (tile.outside || tile.door) return [];
   const badges = changeBadges(tile, overlays.change);
-  if (overlays.docs) badges.push(tile.freshness ? FRESHNESS[tile.freshness] : NO_DOC);
+  if (overlays.docs) {
+    const state = docState(tile.docId, tile.freshness);
+    badges.push(state === "none" ? NO_DOC : FRESHNESS[state]);
+  }
   return badges;
 }
 
@@ -129,7 +132,7 @@ export function runtimeHint(map: ArchMap): string | null {
   return map.runtime === "missing" ? "er Map runs on Node 18 or later, or Bun. Install one and put it on your PATH, then extract again." : null;
 }
 
-export function labelsOf(ids: readonly string[], map: Pick<ArchMap, "parts">): string[] {
+export function labelsOf(ids: readonly string[], map: Named): string[] {
   return ids.map((id) => nameOf(id, map));
 }
 
@@ -158,7 +161,7 @@ export function staleText(pr: number, map: string, base: string, behind: number)
   return `It was drawn at ${short(map)}, and PR #${pr} branched from ${short(base)}, ${commits} later. The PR's changes are read against its base, but parts the base added since ${short(map)} have no tile here, so some of its calls may point at nothing on this map.`;
 }
 
-export function callText(edge: Pick<ArchEdge, "from" | "to">, map: Pick<ArchMap, "parts">): string {
+export function callText(edge: Pick<ArchEdge, "from" | "to">, map: Named): string {
   return `${nameOf(edge.from, map)} → ${nameOf(edge.to, map)}`;
 }
 
@@ -190,9 +193,11 @@ export function partsText(count: number): string {
   return count === 1 ? "1 part" : `${count} parts`;
 }
 
-export function nameOf(id: string, map: Pick<ArchMap, "parts">): string {
+export type Named = Pick<ArchMap, "parts"> & Partial<Pick<ArchMap, "systems">>;
+
+export function nameOf(id: string, map: Named): string {
   const part = map.parts.find((held) => held.id === id);
-  return part ? part.label || id : outsideLabel(id);
+  return part ? part.label || id : systemName(id, map.systems);
 }
 
 export const FRESHNESS_PILL: Readonly<Record<Freshness, { text: string; tone: PillTone }>> = {
@@ -202,7 +207,7 @@ export const FRESHNESS_PILL: Readonly<Record<Freshness, { text: string; tone: Pi
   unknown: { text: "unknown", tone: "neutral" },
 };
 
-export function reviewTold(overlay: ArchOverlay, map: Pick<ArchMap, "parts">): string | null {
+export function reviewTold(overlay: ArchOverlay, map: Named): string | null {
   const touched = labelsOf(overlay.touched, map);
   if (touched.length === 0) return null;
   const importing = labelsOf(overlay.importing, map);
@@ -216,7 +221,7 @@ export interface LegendItem {
   text: string;
 }
 
-export function findingText(finding: ArchFinding, map: Pick<ArchMap, "parts">): string {
+export function findingText(finding: ArchFinding, map: Named): string {
   if (finding.kind !== "port_bypass" || !finding.edge || !finding.port) return finding.summary;
   return `${nameOf(finding.edge.from, map)} reaches ${nameOf(finding.edge.to, map)} without going through ${nameOf(finding.port, map)}, its declared port.`;
 }
@@ -272,9 +277,14 @@ export type DocState = Freshness | "none";
 
 export const DOC_STATES: readonly DocState[] = ["current", "aging", "out_of_date", "unknown", "none"];
 
+export function docState(docId: string | null, freshness: Freshness | null): DocState {
+  if (docId === null) return "none";
+  return freshness ?? "unknown";
+}
+
 export function docCounts(parts: readonly Pick<ArchPart, "docId" | "docFreshness">[]): Record<DocState, number> {
   const counts: Record<DocState, number> = { current: 0, aging: 0, out_of_date: 0, unknown: 0, none: 0 };
-  for (const part of parts) counts[part.docId === null ? "none" : (part.docFreshness ?? "unknown")] += 1;
+  for (const part of parts) counts[docState(part.docId, part.docFreshness)] += 1;
   return counts;
 }
 
@@ -288,12 +298,16 @@ export const FRESHNESS_BAR: Readonly<Record<Freshness, string>> = {
   current: "var(--color-success)",
   aging: "var(--color-warning)",
   out_of_date: "var(--color-error)",
-  unknown: "var(--color-border)",
+  unknown: "var(--color-fg-3)",
 };
 
 const SUCCESS = "var(--color-success)";
 const ERROR = "var(--color-error)";
 const IMPORTING = "color-mix(in srgb, var(--color-info) 45%, transparent)";
+
+function upwardItems(upward: Upward | null): LegendItem[] {
+  return upward ? [{ mark: "line", color: UPWARD[upward].color, text: UPWARD[upward].chip }] : [];
+}
 
 export function legendItems(lens: MapLens, upward: Upward | null = null): LegendItem[] {
   switch (lens) {
@@ -305,6 +319,7 @@ export function legendItems(lens: MapLens, upward: Upward | null = null): Legend
         { mark: "line", color: SUCCESS, text: "New call" },
         { mark: "line", color: ERROR, text: "New call that breaks a rule" },
         { mark: "dash", color: "var(--color-muted)", text: "Removed call" },
+        ...upwardItems(upward),
       ];
     case "release":
       return [
@@ -313,6 +328,7 @@ export function legendItems(lens: MapLens, upward: Upward | null = null): Legend
         { mark: "box", color: "var(--color-muted)", text: "Gone" },
         { mark: "line", color: SUCCESS, text: "New call" },
         { mark: "dash", color: ERROR, text: "Skips a declared port" },
+        ...upwardItems(upward),
       ];
     case "docs":
       return [
@@ -323,7 +339,7 @@ export function legendItems(lens: MapLens, upward: Upward | null = null): Legend
     default:
       return [
         { mark: "dash", color: ERROR, text: "Skips a declared port" },
-        ...(upward ? [{ mark: "line" as const, color: UPWARD[upward].color, text: UPWARD[upward].chip }] : []),
+        ...upwardItems(upward),
         { mark: "line", color: "var(--color-muted)", text: "Calls, thicker for more references" },
       ];
   }

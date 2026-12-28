@@ -136,6 +136,10 @@ export const ledgerMap: ArchMap = {
     { system: "x-svc-stripe", part: "payments" },
     { system: "x-svc-postgres", part: "ledger-store" },
   ],
+  systems: [
+    { id: "x-svc-postgres", name: "Postgres" },
+    { id: "x-svc-stripe", name: "Stripe" },
+  ],
 };
 
 export const ledgerOverlay: ArchOverlay = {

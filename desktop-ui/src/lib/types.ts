@@ -34,6 +34,7 @@ export type { ArchPort } from "./protocol/generated/ArchPort";
 export type { ArchPrChoice } from "./protocol/generated/ArchPrChoice";
 export type { ArchRuntime } from "./protocol/generated/ArchRuntime";
 export type { ArchSite } from "./protocol/generated/ArchSite";
+export type { ArchSystem } from "./protocol/generated/ArchSystem";
 export type { ArenaAgentGroup } from "./protocol/generated/ArenaAgentGroup";
 export type { ArenaEstimate } from "./protocol/generated/ArenaEstimate";
 export type { ArenaPlan } from "./protocol/generated/ArenaPlan";

@@ -96,6 +96,14 @@ fn the_map_holds_parts_by_layer_edges_findings_and_doc_state() {
         .iter()
         .any(|port| port.system == "x-disk" && port.part == "store"));
     assert!(map
+        .systems
+        .as_deref()
+        .unwrap_or_default()
+        .contains(&wire::ArchSystem {
+            id: "x-svc-stripe".into(),
+            name: "Stripe".into(),
+        }));
+    assert!(map
         .parts
         .iter()
         .filter(|p| p.id != "ledger")

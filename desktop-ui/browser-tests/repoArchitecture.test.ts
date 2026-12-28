@@ -220,6 +220,7 @@ describe("repo architecture page", () => {
     expect(await panel.getByTestId("arch-change-fix").textContent()).toContain("Mobile app no longer calls Stripe around payments.");
     expect(await panel.getByTestId("arch-change-check").textContent()).toContain("Nothing reaches src/payments/legacy-refunds after this PR.");
     expect(await page.getByTestId("arch-legend").textContent()).toContain("New call that breaks a rule");
+    expect(await page.getByTestId("arch-legend").textContent()).toContain("Goes up a layer");
     const tones = await panel.evaluate((root) => {
       const color = (id: string, side: "color" | "borderLeftColor") => {
         const found = root.querySelector(`[data-testid="${id}"]`);
@@ -320,6 +321,9 @@ describe("repo architecture page", () => {
     const middle = (held: { y: number; height: number }) => held.y + held.height / 2;
 
     expect(await page.getByTestId("arch-graph").getByTestId("arch-zoom-controls").count()).toBe(0);
+    const legend = page.getByTestId("arch-legend");
+    expect(await legend.textContent()).toContain("Goes up a layer");
+    expect(await legend.evaluate((el) => [...el.children].every((item) => item.getBoundingClientRect().right <= el.getBoundingClientRect().right + 0.5))).toBe(true);
     const zoom = await box("arch-zoom-controls");
     const full = await box("arch-full-enter");
     expect(Math.abs(middle(zoom) - middle(full))).toBeLessThan(2);
@@ -487,6 +491,33 @@ describe("repo architecture page", () => {
     expect(app.errors).toEqual([]);
   }, 60_000);
 
+  it("keeps a doc's id whole above its stamp, and names every part a system's port is declared on", async () => {
+    const ports = [...ledgerMap.ports, { system: "x-svc-stripe", part: "api" }];
+    const parts = ledgerMap.parts.map((held) => (held.id === "ledger-store" ? { ...held, docId: "ledger-store-and-its-migrations" } : held));
+    await open({ ...ledgerMap, parts, ports }, {}, "/repo/ledger/architecture/ledger-store");
+    const id = page.getByTestId("arch-panel-doc-id");
+    await id.waitFor();
+    const [idBox, stampBox] = await Promise.all([id.boundingBox(), page.getByTestId("arch-panel-stamp").boundingBox()]);
+    expect(stampBox!.y).toBeGreaterThanOrEqual(idBox!.y + idBox!.height - 1);
+    expect(await id.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    expect((await page.getByTestId("arch-panel-doc-state").textContent())?.trim()).toBe("out of date");
+
+    await tile("x-svc-stripe").click();
+    await page.waitForURL(server.url("/repo/ledger/architecture/x-svc-stripe"));
+    expect(await page.getByTestId("arch-panel-port-owner").allTextContents()).toEqual(["payments", "API service"]);
+    expect(await page.getByTestId("arch-panel-port").textContent()).toContain("Declared ports: payments and API service. Calls from anywhere else skip them.");
+    expect(app.errors).toEqual([]);
+  }, 60_000);
+
+  it("labels an outside system by the name the extractor gave it", async () => {
+    const systems = [{ id: "x-svc-postgres", name: "Postgres (ledger)" }, { id: "x-svc-stripe", name: "Stripe" }];
+    await open({ ...ledgerMap, systems }, {}, "/repo/ledger/architecture/x-svc-postgres");
+    await page.getByTestId("arch-part-panel").waitFor();
+    expect(await tile("x-svc-postgres").locator(".tile-label").textContent()).toBe("Postgres (ledger)");
+    expect(await page.getByTestId("arch-part-panel").locator("h2").textContent()).toBe("Postgres (ledger)");
+    expect(app.errors).toEqual([]);
+  }, 60_000);
+
   it("marks a tile that makes a rule-breaking call, and tells points up from breaks a rule", async () => {
     await open();
     expect(await tile("mobile").getByTestId("arch-tile-flag").getAttribute("data-flag")).toBe("breaks");
@@ -516,6 +547,7 @@ describe("repo architecture page", () => {
     await page.getByTestId("arch-docs-panel").waitFor();
     expect(await tile("ledger-store").getByTestId("arch-tile-fresh").getAttribute("data-freshness")).toBe("out_of_date");
     expect(await tile("web").getByTestId("arch-tile-fresh").getAttribute("data-freshness")).toBe("none");
+    expect(await tile("payments").getByTestId("arch-tile-fresh").getAttribute("data-freshness")).toBe("aging");
     const bar = await tile("web").getByTestId("arch-tile-fresh").evaluate((el) => getComputedStyle(el).stroke);
     expect(bar).not.toBe(await tile("web").locator("rect").first().evaluate((el) => getComputedStyle(el).stroke));
     expect(await tile("x-svc-stripe").getByTestId("arch-tile-fresh").count()).toBe(0);
@@ -530,6 +562,27 @@ describe("repo architecture page", () => {
     await page.waitForFunction(() =>
       (Reflect.get(window, "__fakeBackend") as { requests: { command: string | null }[] }).requests.some((r) => r.command === "refresh_knowledge"),
     );
+    expect(app.errors).toEqual([]);
+  }, 60_000);
+
+  it("gives a doc whose freshness is unknown its own bar and count, not the no-doc look", async () => {
+    const parts = ledgerMap.parts.map((held) => (held.id === "payments" ? { ...held, docFreshness: null } : held));
+    await open({ ...ledgerMap, parts }, {}, "/repo/ledger/architecture?lens=docs");
+    await page.getByTestId("arch-docs-panel").waitFor();
+    const bar = (id: string) => tile(id).getByTestId("arch-tile-fresh");
+    expect(await bar("payments").getAttribute("data-freshness")).toBe("unknown");
+    expect(await metaRows("payments")).toEqual(["doc unknown"]);
+    const stroke = (id: string) => bar(id).evaluate((el) => getComputedStyle(el).stroke);
+    expect(await stroke("payments")).not.toBe(await stroke("web"));
+    expect(await page.locator('[data-testid="arch-docs-count"][data-state="unknown"]').textContent()).toContain("1");
+    expect(app.errors).toEqual([]);
+  }, 60_000);
+
+  it("seeds the file search from the link's query when the box gets focus", async () => {
+    await open(ledgerMap, { arch: { map: ledgerMap, overlays: { 421: ledgerOverlay }, files: ledgerFiles } }, "/repo/ledger/architecture?q=refund");
+    await page.getByTestId("arch-search").focus();
+    await page.locator('[data-testid="arch-search-hit"][data-group="files"]').first().waitFor();
+    expect(await page.getByTestId("arch-search-group").allTextContents()).toEqual(["Files"]);
     expect(app.errors).toEqual([]);
   }, 60_000);
 

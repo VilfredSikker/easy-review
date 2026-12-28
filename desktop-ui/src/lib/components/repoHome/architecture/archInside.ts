@@ -1,8 +1,7 @@
 import type { ArchEdge } from "$lib/protocol/generated/ArchEdge";
 import type { ArchInside } from "$lib/protocol/generated/ArchInside";
-import type { ArchMap } from "$lib/protocol/generated/ArchMap";
 import type { ArchPart } from "$lib/protocol/generated/ArchPart";
-import { nameOf } from "./archText";
+import { nameOf, type Named } from "./archText";
 
 export interface InsideView {
   part: string;
@@ -23,7 +22,7 @@ export function canOpen(part: Pick<ArchPart, "files"> | null | undefined): boole
   return (part?.files ?? 0) > 1;
 }
 
-export function insideState(inside: ArchInside | null, map: Pick<ArchMap, "parts">): InsideState {
+export function insideState(inside: ArchInside | null, map: Named): InsideState {
   if (!inside) return { kind: "loading" };
   if (inside.error) return { kind: "failed", text: inside.error };
   const doors = new Set(inside.doors);
@@ -52,7 +51,7 @@ export function insideSummary(view: Pick<InsideView, "folders" | "files">): stri
   return `${parts.filter((held) => held !== null).join(" and ")}, by how they import each other`;
 }
 
-export function insideName(id: string, view: InsideView | null, map: Pick<ArchMap, "parts">): string {
+export function insideName(id: string, view: InsideView | null, map: Named): string {
   const part = view?.parts.find((held) => held.id === id);
   return part ? part.label || id : nameOf(id, map);
 }

@@ -20,6 +20,16 @@ pub struct ArchMap {
     pub compare: Option<ArchCompare>,
     pub layers_declared: bool,
     pub ports: Vec<ArchPort>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub systems: Option<Vec<ArchSystem>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ArchSystem {
+    pub id: String,
+    pub name: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

@@ -374,6 +374,27 @@ pub fn declared_ports(facts: &ArchFacts) -> Vec<DeclaredPort> {
     ports
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OutsideSystem {
+    pub id: String,
+    pub name: String,
+}
+
+#[must_use]
+pub fn outside_systems(facts: &ArchFacts) -> Vec<OutsideSystem> {
+    let mut systems: Vec<OutsideSystem> = facts
+        .external_names
+        .iter()
+        .map(|(id, name)| OutsideSystem {
+            id: id.clone(),
+            name: name.clone(),
+        })
+        .collect();
+    systems.sort_by(|a, b| a.id.cmp(&b.id));
+    systems.dedup_by(|a, b| a.id == b.id);
+    systems
+}
+
 #[must_use]
 pub fn layers_declared(facts: &ArchFacts) -> bool {
     !facts.declared_layers.is_empty()

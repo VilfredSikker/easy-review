@@ -182,6 +182,40 @@ describe("layoutMap", () => {
     expect(self.lines).toEqual([]);
   });
 
+  it("crosses the Front ends to Edge calls on the 40-part map only where two parts share both targets", () => {
+    const large = layoutMap({ ...ledgerLargeMap, layersDeclared: true });
+    const between = large.lines.filter((held) => tile(held.from, large).band === 0 && tile(held.to, large).band === 1);
+    const x = (id: string) => tile(id, large).x;
+    let crossed = 0;
+    for (const [at, a] of between.entries()) {
+      for (const b of between.slice(at + 1)) if ((x(a.from) - x(b.from)) * (x(a.to) - x(b.to)) < 0) crossed++;
+    }
+    expect(between.length).toBe(7);
+    expect(crossed).toBeLessThanOrEqual(1);
+  });
+
+  it("lays out the same map identically whatever order its parts and calls arrive in", () => {
+    const shuffled = <T,>(list: readonly T[], seed: number): T[] => {
+      const out = [...list];
+      let state = seed;
+      for (let at = out.length - 1; at > 0; at--) {
+        state = (state * 1103515245 + 12345) % 2147483648;
+        const other = state % (at + 1);
+        [out[at], out[other]] = [out[other], out[at]];
+      }
+      return out;
+    };
+    const shape = (held: ReturnType<typeof layoutMap>) => ({
+      tiles: tiles(held).map(({ id, x, y }) => [id, x, y]).sort(),
+      lines: held.lines.map(({ key, path }) => [key, path]).sort(),
+      bounds: held.bounds,
+    });
+    const first = shape(layoutMap(ledgerLargeMap));
+    for (const seed of [1, 7, 42]) {
+      expect(shape(layoutMap({ ...ledgerLargeMap, parts: shuffled(ledgerLargeMap.parts, seed), edges: shuffled(ledgerLargeMap.edges, seed + 1) }))).toEqual(first);
+    }
+  });
+
   it("lays out 40 parts and 120 calls quickly", () => {
     const layers = ["Front ends", "Edge", "Service", "Domain", "Storage"];
     const parts = Array.from({ length: 40 }, (_, at) => part(`p${at}`, layers[at % layers.length]));
@@ -233,7 +267,7 @@ describe("bypassKeys", () => {
 
 describe("outsideLabel", () => {
   it("names the outside systems the extractor knows", () => {
-    expect(["x-disk", "x-net", "x-ipc", "x-proc-git", "x-svc-stripe", "postgres"].map(outsideLabel)).toEqual([
+    expect(["x-disk", "x-net", "x-ipc", "x-proc-git", "x-svc-stripe", "postgres"].map((id) => outsideLabel(id))).toEqual([
       "Disk",
       "Network",
       "IPC",
@@ -241,6 +275,21 @@ describe("outsideLabel", () => {
       "Stripe",
       "postgres",
     ]);
+  });
+
+  it("prefers the name the extractor gave an outside system over its id", () => {
+    expect(outsideLabel("x-svc-gcp", "Google Cloud")).toBe("Google Cloud");
+    expect(outsideLabel("x-svc-google-cloud", null)).toBe("Google-cloud");
+    expect(outsideLabel("x-disk", "files on disk")).toBe("Files on disk");
+    expect(outsideLabel("x-proc-git", "git")).toBe("git process");
+    expect(outsideLabel("x-proc-other", "other processes")).toBe("Other processes");
+    expect(outsideLabel("x-net", " ")).toBe("Network");
+  });
+
+  it("labels an outside tile from the map's systems", () => {
+    const named = layoutMap({ ...ledgerMap, systems: [{ id: "x-svc-postgres", name: "Postgres (primary)" }] });
+    expect(tile("x-svc-postgres", named).label).toBe("Postgres (primary)");
+    expect(tile("x-svc-stripe", named).label).toBe("Stripe");
   });
 });
 
@@ -301,6 +350,7 @@ describe("tile badges", () => {
   it("shows doc freshness, or that a part has no doc", () => {
     expect(tileBadges(tile("ledger-store"), { ...none, docs: true }).map((badge) => badge.text)).toEqual(["doc out of date"]);
     expect(tileBadges(tile("web"), { ...none, docs: true }).map((badge) => badge.text)).toEqual(["no doc"]);
+    expect(tileBadges({ ...tile("payments"), freshness: null }, { ...none, docs: true }).map((badge) => badge.text)).toEqual(["doc freshness unknown"]);
     expect(tileBadges(tile("x-svc-stripe"), { ...none, docs: true })).toEqual([]);
   });
 

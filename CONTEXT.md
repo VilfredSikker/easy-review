@@ -441,6 +441,12 @@ A call to git, the disk or an outside service from a part other than the one
 the repo's model names as the port for it, unless an exception allows it.
 _Avoid_: layering violation, leak, shortcut
 
+**Outside system**:
+Something a part calls that the repo does not hold: a service, a process, the
+disk, the network or another process over IPC. The er Map draws outside systems
+in their own band and labels each by the name the extractor gave it.
+_Avoid_: external, dependency, third party
+
 **Upward call**:
 A call on the er Map from a part to a part in a higher layer that no exception,
 answered command or request allows. With inferred layers it only points up;

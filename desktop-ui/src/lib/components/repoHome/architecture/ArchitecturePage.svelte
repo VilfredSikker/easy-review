@@ -62,7 +62,7 @@
   const overlays = $derived({ change, docs: view.docs });
   const layout = $derived.by(() => {
     if (!map) return null;
-    if (opened) return layoutMap({ parts: opened.parts, edges: opened.edges, findings: [], doors: opened.doors });
+    if (opened) return layoutMap({ parts: opened.parts, edges: opened.edges, findings: [], doors: opened.doors, systems: map.systems });
     return layoutMap({
       parts: change ? [...map.parts, ...change.extraParts] : map.parts,
       edges: map.edges,
@@ -73,6 +73,7 @@
       metaRows: metaRowCount(overlays),
       hide: at.hide,
       layersDeclared: map.layersDeclared,
+      systems: map.systems,
     });
   });
   const unfetched = $derived(at.lens === "pr" && at.pr !== null ? (map?.prs.find((choice) => choice.number === at.pr && !choice.available) ?? null) : null);
@@ -189,6 +190,13 @@
     pending = setTimeout(() => (asked = next), SEARCH_DEBOUNCE_MS);
   }
 
+  function focused() {
+    searching = true;
+    if (draft === null) asked = fileQuery(at.q);
+  }
+
+  const settles: Attachment = () => () => clearTimeout(pending);
+
   function picked(id: string) {
     clearTimeout(pending);
     asked = null;
@@ -258,7 +266,7 @@
 
 <svelte:window onkeydown={keyed} />
 
-<div class="flex min-h-0 flex-1 flex-col" role="tabpanel" aria-label="Architecture" data-testid="repo-home-panel-architecture" {@attach escapes}>
+<div class="flex min-h-0 flex-1 flex-col" role="tabpanel" aria-label="Architecture" data-testid="repo-home-panel-architecture" {@attach escapes} {@attach settles}>
   {#if !view.ready}
     <p class="m-0 p-6 text-[13px] text-muted">er Map needs a GitHub remote and a local clone of this project.</p>
   {:else if !map}
@@ -311,7 +319,7 @@
           aria-label="Find a part or path"
           value={query}
           oninput={typed}
-          onfocus={() => (searching = true)}
+          onfocus={focused}
           onblur={() => {
             searching = false;
             draft = null;
@@ -462,7 +470,7 @@
               bind:this={canvas}
               {layout}
               {overlays}
-              resetKey={`${lens}|${at.hide.join(",")}|${at.full}|${at.open ?? ""}`}
+              fitOn={{ lens, open: at.open, hide: at.hide, full: at.full }}
               reserveRight={at.full && panelShown ? PANEL_RESERVE : 0}
               reserveTop={opened ? CRUMB_RESERVE : 0}
               {focus}
@@ -518,7 +526,7 @@
             />
           {/if}
         </div>
-        <div class="flex flex-none items-center gap-4 border-t border-line bg-bg px-3.5 py-1.5 text-[11.5px] text-fg-3" data-testid="arch-legend">
+        <div class="flex flex-none flex-wrap items-center gap-x-4 gap-y-1 border-t border-line bg-bg px-3.5 py-1.5 text-[11.5px] text-fg-3" data-testid="arch-legend">
           {#each legend as item (item.text)}
             <span class="flex items-center gap-1.5 whitespace-nowrap">
               {#if item.mark === "box"}

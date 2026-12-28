@@ -18,7 +18,7 @@ fn ledger() -> ArchFacts {
             { "id": "api", "name": "API service", "layer": "Service", "paths": ["services/api/**", "services/api-sdk/*.ts"] },
             { "id": "core", "name": "ledger-core", "layer": "Core", "paths": ["packages/core/**"] }
         ],
-        "externals": [{ "id": "x-disk" }, { "id": "x-svc-stripe" }],
+        "externals": [{ "id": "x-disk" }, { "id": "x-svc-stripe", "name": "Stripe" }],
         "files": [
             ["apps/web/main.ts", "web", 40, 0, "", "js"],
             ["services/api/post.ts", "api", 40, 0, "", "js"],
@@ -116,6 +116,17 @@ fn declared_ports_name_the_outside_system_and_the_part() {
                 part: "api".into(),
             },
         ]
+    );
+}
+
+#[test]
+fn outside_systems_carry_the_extractors_name_and_skip_a_nameless_one() {
+    assert_eq!(
+        outside_systems(&ledger()),
+        [OutsideSystem {
+            id: "x-svc-stripe".into(),
+            name: "Stripe".into(),
+        }]
     );
 }
 

@@ -1,9 +1,8 @@
 import type { ArchEdge } from "$lib/protocol/generated/ArchEdge";
-import type { ArchMap } from "$lib/protocol/generated/ArchMap";
 import { fixOf, type MapChange, type RuleChange } from "./archChange";
 import { lineKey } from "./archRoute";
 import { edgeKey, select, selectEdge, type ArchState, type Patch } from "./archState";
-import { callText, joinNames, labelsOf, nameOf, partsText } from "./archText";
+import { callText, joinNames, labelsOf, nameOf, partsText, type Named } from "./archText";
 
 export type Tone = "bad" | "add" | "rm" | "chg" | "mv" | "warn";
 
@@ -23,7 +22,7 @@ export interface StripItem {
   edge: string | null;
 }
 
-type MapSide = Pick<ArchMap, "parts">;
+type MapSide = Named;
 
 export function callsText(count: number): string {
   return count === 1 ? "1 call" : `${count} calls`;
