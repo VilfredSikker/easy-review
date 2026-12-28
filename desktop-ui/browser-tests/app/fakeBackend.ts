@@ -7,7 +7,7 @@ export interface FakeScenario {
   noTour?: boolean;
   projects?: { id: string; remote: string | null }[];
   setups?: Record<string, unknown>;
-  arch?: { map: object; overlays: Record<number, object> };
+  arch?: { map: object; overlays: Record<number, object>; files?: { path: string; part: string }[]; inside?: Record<string, object> };
   journal?: "entries" | "damaged";
   knowledge?: Knowledge;
   resources?: Record<string, unknown>;
@@ -48,7 +48,7 @@ export const LEDGER: FakeScenario = { files: 200, lines: 50, tabs: 2 };
 
 export function installFakeBackend(scenario: FakeScenario): void {
   type Handler = (event: { event: string; id: number; payload: unknown }) => void;
-  type Key = { kind: string; tab?: number; hash?: string; root?: string; pr?: number; window_days?: number; remote?: string };
+  type Key = { kind: string; tab?: number; hash?: string; root?: string; pr?: number; window_days?: number; remote?: string; query?: string; part?: string };
   type Command = {
     kind: string;
     mode?: string;
@@ -58,6 +58,8 @@ export function installFakeBackend(scenario: FakeScenario): void {
     runId?: string;
     action?: { kind: string; id?: string };
     edit?: { kind: string; id?: string };
+    from?: string;
+    to?: string;
     tab?: number;
     prNumber?: number;
     replace?: boolean;
@@ -262,6 +264,22 @@ export function installFakeBackend(scenario: FakeScenario): void {
     return scenario.sidebarPr ? [sidebar, ...listed] : listed;
   }
 
+  function readArch(key: Key): unknown {
+    const arch = scenario.arch;
+    if (!arch) return undefined;
+    if (key.kind === "arch_map") return { kind: "arch_map", ...arch.map };
+    if (key.kind === "arch_part") {
+      const inside = arch.inside?.[key.part ?? ""];
+      return inside ? { kind: "arch_part", ...inside } : undefined;
+    }
+    if (key.kind === "arch_files") {
+      const query = (key.query ?? "").toLowerCase();
+      return { kind: "arch_files", query: key.query, files: (arch.files ?? []).filter((file) => file.path.toLowerCase().includes(query)), more: false };
+    }
+    const overlay = arch.overlays[key.pr ?? 0];
+    return overlay ? { kind: "arch_overlay", ...overlay } : undefined;
+  }
+
   function readRepo(key: Key): unknown {
     switch (key.kind) {
       case "projects":
@@ -283,11 +301,10 @@ export function installFakeBackend(scenario: FakeScenario): void {
         return held === undefined ? undefined : { kind: "repo_setup", ...(held as object) };
       }
       case "arch_map":
-        return scenario.arch ? { kind: "arch_map", ...scenario.arch.map } : undefined;
-      case "arch_overlay": {
-        const overlay = scenario.arch?.overlays[key.pr ?? 0];
-        return overlay ? { kind: "arch_overlay", ...overlay } : undefined;
-      }
+      case "arch_files":
+      case "arch_part":
+      case "arch_overlay":
+        return readArch(key);
       case "analytics": {
         const days = key.window_days ?? 30;
         return {
@@ -405,7 +422,22 @@ export function installFakeBackend(scenario: FakeScenario): void {
     return sendRepo(command);
   }
 
+  type ArchCall = { from: string; to: string; allowed?: boolean };
+  type ArchHeld = { edges: ArchCall[]; findings: { edge?: { from: string; to: string } | null }[] };
+
+  function markArch(command: Command) {
+    const map = scenario.arch?.map as ArchHeld | undefined;
+    if (!map) return { changed: [], created: "0" };
+    const same = (edge: { from: string; to: string } | null | undefined) => edge?.from === command.from && edge?.to === command.to;
+    map.edges = map.edges.map((edge) => (same(edge) ? { ...edge, allowed: true } : edge));
+    map.findings = map.findings.filter((finding) => !same(finding.edge));
+    const changed = [bump({ kind: "arch_map", remote: "northwind/ledger", root: command.root })];
+    setTimeout(() => push(changed), 0);
+    return { changed, created: "0" };
+  }
+
   function sendRepo(command: Command | undefined) {
+    if (command?.kind === "mark_arch_exception") return markArch(command);
     if (command?.kind === "knowledge_edit" && command.edit?.kind === "mark_checked") return markChecked(command.edit.id);
     if (command?.kind === "memory_proposal") return decideMemory(command);
     if (command?.kind === "undo_setup_run" || command?.kind === "reset_journal") {

@@ -38,6 +38,12 @@ export function registerAnnotationStripDismiss(fn: (() => void) | null): void {
   dismissAnnotationStrip = fn;
 }
 
+let repoEscape: (() => boolean) | null = null;
+
+export function registerRepoEscape(fn: (() => boolean) | null): void {
+  repoEscape = fn;
+}
+
 function blurActiveField(): boolean {
   const el = document.activeElement as HTMLElement | null;
   if (!el) return false;
@@ -316,6 +322,12 @@ const GLOBAL_SHORTCUTS: Shortcut[] = [
   },
 ];
 
+function repoHomeKey(e: KeyboardEvent, nav: Navigator) {
+  if (e.key !== "Escape" || app.showEmptyState) return;
+  e.preventDefault();
+  if (!repoEscape?.()) void leaveRepoHome(nav);
+}
+
 function handleBareKey(e: KeyboardEvent, nav: Navigator, diff: () => DiffListState) {
   if (arena.overlayOpen) return;
   const page = REVIEW_PAGE_KEYS[e.key];
@@ -325,10 +337,7 @@ function handleBareKey(e: KeyboardEvent, nav: Navigator, diff: () => DiffListSta
     return;
   }
   if (shownRepoProject(nav.current) !== null) {
-    if (e.key === "Escape" && !app.showEmptyState) {
-      e.preventDefault();
-      void leaveRepoHome(nav);
-    }
+    repoHomeKey(e, nav);
     return;
   }
   const route = nav.current;

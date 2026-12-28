@@ -218,6 +218,169 @@ fn an_import_moves_the_version_and_a_bad_file_is_invalid() {
 }
 
 #[test]
+fn a_file_search_reads_the_stored_map_and_moves_with_it() {
+    let ledger = ledger();
+    in_storage(&ledger, |state| {
+        let key = ResourceKey::ArchFiles {
+            remote: REMOTE.into(),
+            root: ledger.root.clone(),
+            query: "clock".into(),
+        };
+        let search = |state: &DesktopState| {
+            let fetched = resources::fetch(state, key.clone()).unwrap();
+            let Resource::ArchFiles(found) = fetched.value else {
+                panic!("not a file search: {:?}", fetched.value);
+            };
+            (fetched.version.0, found)
+        };
+        let (before, empty) = search(state);
+        assert!(empty.files.is_empty());
+
+        fetch_map(state, &ledger.root);
+        resources::send(
+            state,
+            Command::ImportArch {
+                root: ledger.root.clone(),
+                json: DECLARED.into(),
+            },
+        )
+        .unwrap();
+
+        let (after, found) = search(state);
+        assert!(after > before);
+        assert_eq!(resources::version(state, key.clone()).unwrap().0, after);
+        let hits: Vec<(&str, &str)> = found
+            .files
+            .iter()
+            .map(|hit| (hit.path.as_str(), hit.part.as_str()))
+            .collect();
+        assert_eq!(hits, [("src/core/clock.ts", "core")]);
+    });
+}
+
+#[test]
+fn inside_a_part_reads_the_stored_map_and_moves_with_it() {
+    let ledger = ledger();
+    in_storage(&ledger, |state| {
+        let key = ResourceKey::ArchPart {
+            remote: REMOTE.into(),
+            root: ledger.root.clone(),
+            part: "web".into(),
+        };
+        let inside = |state: &DesktopState| {
+            let fetched = resources::fetch(state, key.clone()).unwrap();
+            let Resource::ArchPart(found) = fetched.value else {
+                panic!("not a part's inside: {:?}", fetched.value);
+            };
+            (fetched.version.0, found)
+        };
+        let (before, empty) = inside(state);
+        assert!(empty.parts.is_empty());
+
+        fetch_map(state, &ledger.root);
+        resources::send(
+            state,
+            Command::ImportArch {
+                root: ledger.root.clone(),
+                json: DECLARED.into(),
+            },
+        )
+        .unwrap();
+
+        let (after, found) = inside(state);
+        assert!(after > before);
+        assert_eq!(resources::version(state, key.clone()).unwrap().0, after);
+        assert_eq!(found.folder, "src/web");
+        assert!(found.parts.iter().any(|part| part.id == "web/routes"));
+    });
+}
+
+#[test]
+fn an_opened_part_is_pushed_when_the_stored_map_moves_or_a_call_is_marked() {
+    let ledger = ledger();
+    in_storage(&ledger, |state| {
+        let key = ResourceKey::ArchPart {
+            remote: REMOTE.into(),
+            root: ledger.root.clone(),
+            part: "web".into(),
+        };
+        assert_eq!(watched_at(state, &key), None);
+        fetch_map(state, &ledger.root);
+        let opened = resources::fetch(state, key.clone()).unwrap().version.0;
+        assert_eq!(watched_at(state, &key), Some(opened));
+
+        resources::send(
+            state,
+            Command::ImportArch {
+                root: ledger.root.clone(),
+                json: DECLARED.into(),
+            },
+        )
+        .unwrap();
+        let imported = watched_at(state, &key).unwrap();
+        assert!(imported > opened);
+        assert_eq!(resources::version(state, key.clone()).unwrap().0, imported);
+
+        resources::send(
+            state,
+            Command::MarkArchException {
+                root: ledger.root.clone(),
+                from: "web".into(),
+                to: "x-svc-stripe".into(),
+            },
+        )
+        .unwrap();
+        let marked = watched_at(state, &key).unwrap();
+        assert!(marked > imported);
+        assert_eq!(
+            resources::fetch(state, key.clone()).unwrap().version.0,
+            marked
+        );
+    });
+}
+
+#[test]
+fn marking_a_call_on_purpose_writes_architecture_json_and_moves_the_map() {
+    let ledger = ledger();
+    in_storage(&ledger, |state| {
+        fetch_map(state, &ledger.root);
+        let mark = |from: &str| {
+            resources::send(
+                state,
+                Command::MarkArchException {
+                    root: ledger.root.clone(),
+                    from: from.into(),
+                    to: "x-svc-stripe".into(),
+                },
+            )
+        };
+        assert_eq!(mark("web").unwrap_err().kind, ErErrorKind::NotFound);
+        resources::send(
+            state,
+            Command::ImportArch {
+                root: ledger.root.clone(),
+                json: DECLARED.into(),
+            },
+        )
+        .unwrap();
+        let (before, _) = fetch_map(state, &ledger.root);
+
+        mark("web").unwrap();
+
+        let (after, map) = fetch_map(state, &ledger.root);
+        assert!(after > before);
+        let model =
+            std::fs::read_to_string(Path::new(&ledger.root).join("architecture.json")).unwrap();
+        assert!(model.contains("\"service:stripe\""));
+        assert!(map
+            .edges
+            .iter()
+            .any(|edge| edge.from == "web" && edge.to == "x-svc-stripe" && edge.allowed));
+        assert_eq!(mark("nowhere").unwrap_err().kind, ErErrorKind::NotFound);
+    });
+}
+
+#[test]
 fn an_extract_for_a_folder_with_no_repository_is_not_found() {
     let ledger = ledger();
     in_storage(&ledger, |state| {

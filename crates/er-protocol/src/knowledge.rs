@@ -32,6 +32,8 @@ pub struct KnowledgeRow {
     pub new_files: Vec<String>,
     pub most_changed: Vec<KnowledgeChangedFile>,
     pub last_flag: Option<KnowledgeFlag>,
+    #[ts(type = "number | null")]
+    pub commits_since: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

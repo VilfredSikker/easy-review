@@ -1,38 +1,47 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use er_agent::script_run::RuntimeKind;
 use er_core::agent_text::shown;
-use er_core::arch::{self, ArchFacts, Findings, LayeringStatus, PartLink, UnreferencedFolder};
+use er_core::arch::{
+    self, ArchFacts, Direction, Findings, LayeringStatus, PartLink, UnreferencedFolder,
+};
 use er_core::knowledge::is_commit;
 use er_git::Git;
 use er_protocol as wire;
 use er_store::kinds::arch_map::load_arch_map;
 use er_store::ArtifactStore;
 
+use super::exception::{facts_with_marks, mark_on_purpose, MarkError, Marked};
 use super::{import_arch, ArchError, ArchRunner, ChangeAt, Extracted};
 
+mod change;
 mod compare;
 
+pub use change::{MapAt, MAX_BASES, MAX_CHANGED_PATHS, MAX_UNOWNED, MERGE_BASE};
 pub use compare::{
     compare_of, newest_release, release_here, CompareError, ReleaseAt, NO_MAIN_MAP, RELEASES,
 };
 
 pub const FETCH_IT: &str = "Open the PR to fetch it";
 pub const NOT_LISTED: &str = "This pull request is not in the list";
-pub const NO_RUNTIME: &str = "er Map needs node 18 or later, or bun, on PATH";
+pub const NO_RUNTIME: &str = "er Map needs Node 18 or later, or Bun, on PATH";
+pub const MAX_FILE_HITS: usize = 20;
 const MODELS: [&str; 2] = ["architecture.json", ".architecture.json"];
 const MAX_MODEL_BYTES: usize = 1_000_000;
 const EMPTY_MODEL: &[u8] = b"{}";
 
 pub type Wake = Arc<dyn Fn() + Send + Sync>;
 pub type OverlayKey = (String, String, u64);
+pub type PartKey = (String, String, String);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PartDoc {
     pub part: String,
     pub doc_id: String,
     pub freshness: wire::Freshness,
+    pub commits_since: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -87,9 +96,18 @@ pub fn map_in(store: &ArtifactStore, remote: &str, root: &str, docs: &[PartDoc])
     map.commit = Some(run.commit);
     match ArchFacts::parse(&run.map) {
         Ok(facts) => {
+            let facts = facts_with_marks(facts, Path::new(root));
             map.parts = parts(&facts, docs);
             map.edges = arch::links(&facts).into_iter().map(edge).collect();
-            map.findings = findings(&arch::findings(&facts));
+            map.layers_declared = arch::layers_declared(&facts);
+            map.findings = findings(&arch::findings(&facts), map.layers_declared);
+            map.ports = arch::declared_ports(&facts)
+                .into_iter()
+                .map(|port| wire::ArchPort {
+                    system: port.system,
+                    part: port.part,
+                })
+                .collect();
         }
         Err(error) => map.error = Some(format!("The stored map can't be read: {error}")),
     }
@@ -104,9 +122,12 @@ fn parts(facts: &ArchFacts, docs: &[PartDoc]) -> Vec<wire::ArchPart> {
             wire::ArchPart {
                 label: part.name,
                 layer: part.layer,
+                rank: u64::try_from(part.rank).unwrap_or(u64::MAX),
                 files: part.files,
+                paths: part.paths,
                 doc_id: doc.map(|doc| doc.doc_id.clone()),
                 doc_freshness: doc.map(|doc| doc.freshness),
+                doc_commits_since: doc.and_then(|doc| doc.commits_since),
                 id: part.id,
             }
         })
@@ -118,7 +139,133 @@ fn edge(link: PartLink) -> wire::ArchEdge {
         from: link.from,
         to: link.to,
         references: link.references,
+        direction: link.direction.map(|direction| match direction {
+            Direction::Down => wire::ArchDirection::Down,
+            Direction::Skip => wire::ArchDirection::Skip,
+            Direction::Side => wire::ArchDirection::Side,
+            Direction::Up => wire::ArchDirection::Up,
+        }),
+        allowed: link.allowed,
+        sites: link
+            .sites
+            .into_iter()
+            .map(|site| wire::ArchSite {
+                path: site.path,
+                line: site.line,
+            })
+            .collect(),
     }
+}
+
+fn stored_facts(
+    store: &ArtifactStore,
+    remote: &str,
+) -> Option<(String, Result<ArchFacts, String>)> {
+    let slug = er_github::RepoSlug::parse(remote.trim())?;
+    let run = load_arch_map(&slug.owner, &slug.repo, store)?
+        .latest()
+        .cloned()?;
+    let facts = ArchFacts::parse(&run.map).map_err(|error| error.to_string());
+    Some((run.commit, facts))
+}
+
+pub fn arch_inside(remote: &str, root: &str, part: &str) -> wire::ArchInside {
+    inside_in(&er_store::layout::store(), remote, root, part)
+}
+
+pub fn inside_in(store: &ArtifactStore, remote: &str, root: &str, part: &str) -> wire::ArchInside {
+    let mut found = wire::ArchInside {
+        repo: remote.to_string(),
+        root: root.to_string(),
+        part: part.to_string(),
+        ..wire::ArchInside::default()
+    };
+    let Some((commit, facts)) = stored_facts(store, remote) else {
+        return found;
+    };
+    found.commit = Some(commit);
+    let facts = match facts {
+        Ok(facts) => facts_with_marks(facts, Path::new(root)),
+        Err(error) => {
+            found.error = Some(format!("The stored map can't be read: {error}"));
+            return found;
+        }
+    };
+    let Some(inside) = arch::inside(&facts, part) else {
+        found.error = Some(format!("{} has no files on the stored map", shown(part)));
+        return found;
+    };
+    let names: BTreeMap<String, String> = arch::parts(&facts)
+        .into_iter()
+        .map(|view| (view.id, view.name))
+        .collect();
+    let layer = |rank: usize| arch::INSIDE_LAYERS[rank].to_string();
+    let wide = |rank: usize| u64::try_from(rank).unwrap_or(u64::MAX);
+    found.folder = inside.folder;
+    found.parts = inside
+        .parts
+        .into_iter()
+        .map(|child| wire::ArchPart {
+            label: child.name,
+            layer: layer(child.rank),
+            rank: wide(child.rank),
+            files: child.files,
+            paths: vec![child.path],
+            doc_id: None,
+            doc_freshness: None,
+            doc_commits_since: None,
+            id: child.id,
+        })
+        .chain(
+            inside
+                .doors
+                .iter()
+                .filter(|door| names.contains_key(&door.id))
+                .map(|door| wire::ArchPart {
+                    label: names.get(&door.id).cloned().unwrap_or_default(),
+                    layer: layer(door.rank),
+                    rank: wide(door.rank),
+                    files: 0,
+                    paths: Vec::new(),
+                    doc_id: None,
+                    doc_freshness: None,
+                    doc_commits_since: None,
+                    id: door.id.clone(),
+                }),
+        )
+        .collect();
+    found.doors = inside.doors.into_iter().map(|door| door.id).collect();
+    found.edges = inside.links.into_iter().map(edge).collect();
+    found
+}
+
+pub fn file_hits(remote: &str, query: &str) -> wire::ArchFiles {
+    file_hits_in(&er_store::layout::store(), remote, query)
+}
+
+pub fn file_hits_in(store: &ArtifactStore, remote: &str, query: &str) -> wire::ArchFiles {
+    let mut found = wire::ArchFiles {
+        query: query.to_string(),
+        ..wire::ArchFiles::default()
+    };
+    let Some(facts) = er_github::RepoSlug::parse(remote.trim())
+        .and_then(|slug| load_arch_map(&slug.owner, &slug.repo, store))
+        .and_then(|cache| cache.latest().cloned())
+        .and_then(|run| ArchFacts::parse(&run.map).ok())
+    else {
+        return found;
+    };
+    let hits = arch::find_files(&facts, query, MAX_FILE_HITS);
+    found.more = hits.more;
+    found.files = hits
+        .files
+        .into_iter()
+        .map(|hit| wire::ArchFileHit {
+            path: hit.path,
+            part: hit.part,
+        })
+        .collect();
+    found
 }
 
 fn percent(share: f64) -> String {
@@ -132,10 +279,13 @@ fn finding(kind: wire::ArchFindingKind, summary: String) -> wire::ArchFinding {
         parts: Vec::new(),
         paths: Vec::new(),
         check_first: false,
+        edge: None,
+        port: None,
+        declared: false,
     }
 }
 
-fn findings(found: &Findings) -> Vec<wire::ArchFinding> {
+fn findings(found: &Findings, layers_declared: bool) -> Vec<wire::ArchFinding> {
     let mut out = Vec::new();
     if let Some(layering) = &found.layering {
         let verdict = match layering.status {
@@ -143,15 +293,18 @@ fn findings(found: &Findings) -> Vec<wire::ArchFinding> {
             LayeringStatus::Partly => "The layers partly hold",
             LayeringStatus::Against => "The layers do not hold",
         };
-        out.push(finding(
-            wire::ArchFindingKind::Layering,
-            format!(
-                "{verdict}: of {} references, {} go up and {} sideways",
-                layering.references,
-                percent(layering.up_share),
-                percent(layering.side_share)
-            ),
-        ));
+        out.push(wire::ArchFinding {
+            declared: layers_declared,
+            ..finding(
+                wire::ArchFindingKind::Layering,
+                format!(
+                    "{verdict}: of {} references, {} go up and {} sideways",
+                    layering.references,
+                    percent(layering.up_share),
+                    percent(layering.side_share)
+                ),
+            )
+        });
     }
     for central in &found.central_parts {
         let mut summary = format!(
@@ -175,6 +328,12 @@ fn findings(found: &Findings) -> Vec<wire::ArchFinding> {
         out.push(wire::ArchFinding {
             parts: vec![bypass.from.clone(), bypass.port.clone()],
             paths: bypass.files.clone(),
+            edge: Some(wire::ArchCall {
+                from: bypass.from.clone(),
+                to: bypass.to.clone(),
+            }),
+            port: Some(bypass.port.clone()),
+            declared: true,
             ..finding(
                 wire::ArchFindingKind::PortBypass,
                 format!(
@@ -276,6 +435,18 @@ pub fn overlay_target(git: &dyn Git, root: &str, tip: Option<PrTip<'_>>) -> Over
 }
 
 pub fn overlay_of(text: &str, at: &OverlayAt) -> Result<wire::ArchOverlay, String> {
+    read_overlay(text, at).map(|(_, overlay)| overlay)
+}
+
+fn no_change(facts: &ArchFacts) -> Option<String> {
+    facts
+        .warnings
+        .iter()
+        .find(|warning| warning.starts_with("--base"))
+        .cloned()
+}
+
+fn read_overlay(text: &str, at: &OverlayAt) -> Result<(ArchFacts, wire::ArchOverlay), String> {
     let facts =
         ArchFacts::parse(text).map_err(|error| format!("The overlay was not read: {error}"))?;
     if facts.commit != at.head {
@@ -285,15 +456,14 @@ pub fn overlay_of(text: &str, at: &OverlayAt) -> Result<wire::ArchOverlay, Strin
             shown(&at.head)
         ));
     }
-    let change = arch::pr_change(&facts).ok_or_else(|| {
-        let mut why = "No change was computed for this PR".to_string();
-        if let Some(warning) = facts.warnings.first() {
-            why.push_str(": ");
-            why.push_str(warning);
-        }
-        why
-    })?;
-    Ok(wire::ArchOverlay {
+    let change = match arch::pr_change(&facts) {
+        Some(change) => change,
+        None => match no_change(&facts) {
+            Some(warning) => return Err(format!("No change was computed for this PR: {warning}")),
+            None => arch::PrChange::default(),
+        },
+    };
+    let overlay = wire::ArchOverlay {
         available: true,
         head: Some(at.head.clone()),
         merge_base: Some(at.merge_base.clone()),
@@ -301,8 +471,10 @@ pub fn overlay_of(text: &str, at: &OverlayAt) -> Result<wire::ArchOverlay, Strin
         importing: change.importing,
         new_edges: change.new_links.into_iter().map(edge).collect(),
         new_bypasses: change.new_bypasses.into_iter().map(edge).collect(),
+        changed: change::changed_parts(change.changed),
         ..wire::ArchOverlay::default()
-    })
+    };
+    Ok((facts, overlay))
 }
 
 #[derive(Default)]
@@ -347,6 +519,7 @@ struct Held {
     overlays: BTreeMap<OverlayKey, OverlayEntry>,
     heads: BTreeMap<String, HeadsSeen>,
     compares: BTreeMap<String, compare::CompareState>,
+    parts: BTreeSet<PartKey>,
 }
 
 impl Held {
@@ -407,19 +580,39 @@ pub struct MapHeld {
 
 pub struct ArchResources {
     runner: ArchRunner,
+    store: Option<ArtifactStore>,
     held: Mutex<Held>,
+    bases: Mutex<Vec<change::HeldBase>>,
+    marking: Mutex<()>,
 }
 
 impl ArchResources {
     pub fn new(runner: ArchRunner) -> Self {
         Self {
             runner,
+            store: None,
             held: Mutex::default(),
+            bases: Mutex::default(),
+            marking: Mutex::default(),
+        }
+    }
+
+    pub fn in_store(runner: ArchRunner, store: ArtifactStore) -> Self {
+        Self {
+            runner,
+            store: Some(store),
+            held: Mutex::default(),
+            bases: Mutex::default(),
+            marking: Mutex::default(),
         }
     }
 
     pub fn for_app() -> Self {
         Self::new(ArchRunner::new())
+    }
+
+    fn store(&self) -> ArtifactStore {
+        self.store.clone().unwrap_or_else(er_store::layout::store)
     }
 
     fn held(&self) -> MutexGuard<'_, Held> {
@@ -430,6 +623,16 @@ impl ArchResources {
         self.held()
             .roots
             .insert(root.to_string(), remote.to_string());
+    }
+
+    pub fn hold_part(&self, remote: &str, root: &str, part: &str) {
+        self.held()
+            .parts
+            .insert((remote.to_string(), root.to_string(), part.to_string()));
+    }
+
+    pub fn held_parts(&self) -> Vec<PartKey> {
+        self.held().parts.iter().cloned().collect()
     }
 
     pub fn remote_of(&self, root: &str) -> Option<String> {
@@ -540,6 +743,35 @@ impl ArchResources {
         Ok(stored.missed)
     }
 
+    pub fn mark_on_purpose_in(
+        &self,
+        store: &ArtifactStore,
+        remote: &str,
+        root: &str,
+        from: &str,
+        to: &str,
+    ) -> Result<Marked, MarkError> {
+        let _one_at_a_time = self.marking.lock().unwrap_or_else(PoisonError::into_inner);
+        let facts = match stored_facts(store, remote) {
+            Some((_, Ok(facts))) => facts,
+            Some((_, Err(error))) => return Err(MarkError::Unreadable(error)),
+            None => return Err(MarkError::NoMap),
+        };
+        let marked = mark_on_purpose(Path::new(root), &facts, from, to)?;
+        self.held().bump_map(remote);
+        Ok(marked)
+    }
+
+    pub fn mark_on_purpose(
+        &self,
+        remote: &str,
+        root: &str,
+        from: &str,
+        to: &str,
+    ) -> Result<Marked, MarkError> {
+        self.mark_on_purpose_in(&er_store::layout::store(), remote, root, from, to)
+    }
+
     pub fn heads_here(&self, git: &dyn Git, root: &str, heads: &[&str]) -> Vec<bool> {
         let refs = refs_signal(git, root);
         let (here, missing) = {
@@ -595,6 +827,7 @@ impl ArchResources {
 
     pub fn overlay(
         self: &Arc<Self>,
+        git: Arc<dyn Git>,
         key: &OverlayKey,
         target: OverlayTarget,
         wake: Wake,
@@ -640,7 +873,7 @@ impl ArchResources {
                     None => {
                         entry.running = Some(point);
                         drop(held);
-                        self.spawn_overlay(key.clone(), at, base, wake);
+                        self.spawn_overlay(git, key.clone(), at, base, wake);
                     }
                 }
                 (version, value)
@@ -706,8 +939,87 @@ impl ArchResources {
         self.overlay_versions()
     }
 
+    fn base_facts(
+        &self,
+        remote: &str,
+        root: &str,
+        merge_base: &str,
+    ) -> Result<Arc<ArchFacts>, String> {
+        let held = self
+            .bases
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .find(|(at_root, commit, _)| at_root == root && commit == merge_base)
+            .map(|(.., facts)| Arc::clone(facts));
+        if let Some(facts) = held {
+            return Ok(facts);
+        }
+        let facts = match change::stored_at(&self.store(), remote, merge_base) {
+            Some(facts) => facts,
+            None => match self.runner.extract_unstored(root, merge_base) {
+                Ok(Some(text)) => change::read_base(&text, merge_base)?,
+                Ok(None) => return Err(NO_RUNTIME.to_string()),
+                Err(error) => return Err(error.to_string()),
+            },
+        };
+        let facts = Arc::new(facts);
+        let mut bases = self.bases.lock().unwrap_or_else(PoisonError::into_inner);
+        bases.retain(|(at_root, commit, _)| !(at_root == root && commit == merge_base));
+        bases.insert(
+            0,
+            (root.to_string(), merge_base.to_string(), Arc::clone(&facts)),
+        );
+        bases.truncate(MAX_BASES);
+        Ok(facts)
+    }
+
+    fn build_overlay(
+        &self,
+        git: &dyn Git,
+        key: &OverlayKey,
+        at: &OverlayAt,
+    ) -> Result<wire::ArchOverlay, String> {
+        let main = change::main_commit(&self.store(), &key.0);
+        let change = ChangeAt {
+            head: &at.head,
+            merge_base: &at.merge_base,
+            model: &at.model,
+        };
+        let (head, base) = std::thread::scope(|scope| {
+            let base = scope.spawn(|| self.base_facts(&key.0, &key.1, &at.merge_base));
+            let head = self.runner.extract_change(&key.1, change);
+            let base = base
+                .join()
+                .unwrap_or_else(|_| Err("The base map could not be read".to_string()));
+            (head, base)
+        });
+        let text = match head {
+            Ok(Some(text)) => text,
+            Ok(None) => return Err(NO_RUNTIME.to_string()),
+            Err(error) => return Err(error.to_string()),
+        };
+        let (facts, overlay) = read_overlay(&text, at)?;
+        let paths = change::changed_paths(git, &key.1, at);
+        let map = MapAt {
+            behind: main
+                .as_deref()
+                .and_then(|commit| change::map_behind(git, &key.1, commit, &at.merge_base)),
+            commit: main,
+        };
+        Ok(change::with_change(
+            overlay,
+            &facts,
+            base.as_deref().map_err(Clone::clone),
+            at,
+            paths.as_deref(),
+            map,
+        ))
+    }
+
     fn spawn_overlay(
         self: &Arc<Self>,
+        git: Arc<dyn Git>,
         key: OverlayKey,
         at: OverlayAt,
         base: wire::ArchOverlay,
@@ -715,16 +1027,7 @@ impl ArchResources {
     ) {
         let this = Arc::clone(self);
         std::thread::spawn(move || {
-            let change = ChangeAt {
-                head: &at.head,
-                merge_base: &at.merge_base,
-                model: &at.model,
-            };
-            let built = match this.runner.extract_change(&key.1, change) {
-                Ok(Some(text)) => overlay_of(&text, &at),
-                Ok(None) => Err(NO_RUNTIME.to_string()),
-                Err(error) => Err(error.to_string()),
-            };
+            let built = this.build_overlay(&*git, &key, &at);
             let failed = built.is_err();
             let value = match built {
                 Ok(value) => wire::ArchOverlay {
@@ -758,7 +1061,7 @@ impl ArchResources {
             };
             wake();
             if let Some(next) = queued {
-                this.spawn_overlay(key, next.at, next.base, next.wake);
+                this.spawn_overlay(git, key, next.at, next.base, next.wake);
             }
         });
     }

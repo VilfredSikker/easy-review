@@ -34,6 +34,7 @@ export function doc(over: Partial<KnowledgeRow> & Pick<KnowledgeRow, "id" | "tit
     newFiles: [],
     mostChanged: [],
     lastFlag: null,
+    commitsSince: null,
     ...over,
   };
 }

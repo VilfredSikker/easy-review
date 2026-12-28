@@ -31,7 +31,19 @@ export interface RepoRoute {
   run?: string;
   filter?: string;
   show?: string;
+  edge?: string;
+  trace?: string;
+  open?: string;
+  lens?: string;
+  pr?: string;
+  hide?: string;
+  only?: string;
+  q?: string;
+  full?: string;
 }
+
+const MAP_QUERY = ["edge", "trace", "open", "lens", "pr", "hide", "only", "q", "full"] as const;
+type MapQuery = Pick<RepoRoute, (typeof MAP_QUERY)[number]>;
 
 export type AppRoute =
   | TabRoute
@@ -92,6 +104,10 @@ export function routeShowsBrowser(route: AppRoute | null): boolean {
   return route !== null && route.to !== "settings" && route.to !== "welcome" && route.to !== "home";
 }
 
+export function routeIsFullScreen(route: AppRoute | null): boolean {
+  return route?.to === "repo" && route.page === "architecture" && route.full === "1";
+}
+
 export function replacesEntry(from: AppRoute | null, to: TabRoute): boolean {
   return from !== null && isTabRoute(from) && from.tab === to.tab && from.to === to.to;
 }
@@ -140,10 +156,17 @@ export function href(route: AppRoute, resolve: Resolve): string {
     const { trigger, area, run } = route.page === "activity" ? route : ({} as Partial<RepoRoute>);
     const filter = route.page === "knowledge" ? route.filter : undefined;
     const show = route.page === "memory" ? route.show : undefined;
-    return withQuery(resolve(id, encoded({ project: route.project, part, doc })), { range: route.range, trigger, area, run, filter, show });
+    const map: MapQuery = route.page === "architecture" ? mapQuery(route) : {};
+    return withQuery(resolve(id, encoded({ project: route.project, part, doc })), { range: route.range, trigger, area, run, filter, show, ...map });
   }
   if (route.to === "settings") return resolve(id, encoded({ section: route.section }));
   return resolve(id, {});
+}
+
+function mapQuery(route: MapQuery): MapQuery {
+  const out: MapQuery = {};
+  for (const name of MAP_QUERY) if (route[name] !== undefined) out[name] = route[name];
+  return out;
 }
 
 function optional<K extends string>(name: K, value: string | null | undefined): Partial<Record<K, string>> {
@@ -170,6 +193,10 @@ function activityQuery({ searchParams }: Query): Pick<RepoRoute, "trigger" | "ar
   };
 }
 
+function mapRouteQuery({ searchParams }: Query): MapQuery {
+  return Object.assign({}, ...MAP_QUERY.map((name) => optional(name, searchParams.get(name)))) as MapQuery;
+}
+
 function parseRepoRoute(page: RepoPage | undefined, { params, url }: LocationParts): AppRoute | null {
   if (!params.project) return null;
   return {
@@ -180,6 +207,7 @@ function parseRepoRoute(page: RepoPage | undefined, { params, url }: LocationPar
     ...optional("doc", params.doc),
     ...optional("range", url.searchParams.get("range")),
     ...(page === "activity" ? activityQuery(url) : {}),
+    ...(page === "architecture" ? mapRouteQuery(url) : {}),
     ...optional("filter", url.searchParams.get("filter")),
     ...optional("show", url.searchParams.get("show")),
   };

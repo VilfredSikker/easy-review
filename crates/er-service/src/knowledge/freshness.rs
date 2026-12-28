@@ -5,7 +5,7 @@ use er_core::knowledge::freshness::{
     doc_routes, freshness, instruction_freshness, FileChange, Freshness, HeadLines, Since,
     UnknownReason, WholeRepoDoc, MAX_COUNTED_FILES,
 };
-use er_core::knowledge::KnowledgeDoc;
+use er_core::knowledge::{is_commit, KnowledgeDoc};
 use er_core::repo_profile::TREE_LISTING_MAX_BYTES;
 use er_git::{Git, GitError};
 use er_store::ArtifactStore;
@@ -41,6 +41,7 @@ struct RootCache {
     docs: HashMap<DocKey, Freshness>,
     diffs: HashMap<DiffKey, Arc<Diff>>,
     trees: HashMap<String, Arc<Vec<String>>>,
+    counts: HashMap<DiffKey, Option<u64>>,
 }
 
 #[derive(Debug, Default)]
@@ -79,6 +80,38 @@ impl FreshnessCache {
                 threshold,
             ));
         };
+        self.root(root, generation)
+            .doc_freshness(git, root, head, commit, doc, threshold)
+    }
+
+    pub fn commits_since(
+        &mut self,
+        git: &dyn Git,
+        root: &str,
+        head: &str,
+        generation: u64,
+        commit: &str,
+    ) -> Option<u64> {
+        if !is_commit(commit) || !is_commit(head) {
+            return None;
+        }
+        let key = DiffKey {
+            commit: commit.to_string(),
+            head: head.to_string(),
+        };
+        let cache = self.root(root, generation);
+        if let Some(held) = cache.counts.get(&key) {
+            return *held;
+        }
+        let counted = git
+            .rev_list_count(root, &format!("{commit}..{head}"))
+            .ok()
+            .and_then(|count| count.trim().parse().ok());
+        cache.counts.insert(key, counted);
+        counted
+    }
+
+    fn root(&mut self, root: &str, generation: u64) -> &mut RootCache {
         let cache = self.roots.entry(root.to_string()).or_default();
         if cache.generation != generation {
             *cache = RootCache {
@@ -86,7 +119,7 @@ impl FreshnessCache {
                 ..RootCache::default()
             };
         }
-        cache.doc_freshness(git, root, head, commit, doc, threshold)
+        cache
     }
 }
 

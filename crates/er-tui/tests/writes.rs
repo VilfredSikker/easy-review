@@ -75,7 +75,7 @@ const GITHUB: [&str; 20] = [
     "execute_comment_post",
 ];
 
-const WRITERS: [&str; 153] = [
+const WRITERS: [&str; 154] = [
     "save_tabs",
     "save_persisted_pr_open_cache",
     "prune_pr_open_cache",
@@ -223,6 +223,7 @@ const WRITERS: [&str; 153] = [
     "follow_head_move(",
     "extract_arch",
     "import_arch",
+    "mark_on_purpose",
     "store_arch_run",
     "ArchQueue",
     "start_refresh",

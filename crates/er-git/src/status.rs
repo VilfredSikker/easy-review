@@ -1090,6 +1090,33 @@ pub(crate) fn watched_regular_file(
 
 const WATCHED_READ_LIMIT: u64 = 4 * 1024 * 1024;
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RepoText {
+    Missing,
+    TooBig,
+    Text(String),
+}
+
+pub fn read_repo_text(repo_root: &str, rel_path: &str, max_bytes: u64) -> Result<RepoText> {
+    let path = join_within(repo_root, rel_path)?;
+    let meta = match std::fs::symlink_metadata(&path) {
+        Ok(meta) if meta.file_type().is_symlink() => {
+            anyhow::bail!("{rel_path} is a link, not a file in the repository")
+        }
+        Ok(meta) if meta.is_file() => meta,
+        Ok(_) => return Ok(RepoText::Missing),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(RepoText::Missing),
+        Err(error) => return Err(error).with_context(|| format!("Failed to read {rel_path}")),
+    };
+    if meta.len() > max_bytes {
+        return Ok(RepoText::TooBig);
+    }
+    let path = contained_path(repo_root, rel_path)?;
+    std::fs::read_to_string(&path)
+        .map(RepoText::Text)
+        .with_context(|| format!("Failed to read {rel_path}"))
+}
+
 pub fn read_watched_file_content(repo_root: &str, rel_path: &str) -> Result<Option<String>> {
     use std::io::Read;
     let (full_path, meta) = watched_regular_file(repo_root, rel_path)?;
@@ -1971,6 +1998,31 @@ mod tests {
         assert_eq!(
             read(&outer.path().to_string_lossy(), "elsewhere/a.rs"),
             "one\n"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn read_repo_text_refuses_a_link_out_of_the_repo() {
+        let (outer, _) = checkout(&[("elsewhere/model.json", "{}"), ("repo/keep.rs", "x\n")]);
+        let root = outer.path().join("repo");
+        std::os::unix::fs::symlink(outer.path().join("elsewhere"), root.join("linked"))
+            .expect("symlink");
+        std::os::unix::fs::symlink(
+            outer.path().join("elsewhere/model.json"),
+            root.join("model.json"),
+        )
+        .expect("symlink");
+        let root = root.to_string_lossy().into_owned();
+        assert!(read_repo_text(&root, "model.json", 1024).is_err());
+        assert!(read_repo_text(&root, "linked/model.json", 1024).is_err());
+        assert_eq!(
+            read_repo_text(&root, "keep.rs", 1024).expect("read"),
+            RepoText::Text("x\n".to_string())
+        );
+        assert_eq!(
+            read_repo_text(&root, "absent.json", 1024).expect("read"),
+            RepoText::Missing
         );
     }
 

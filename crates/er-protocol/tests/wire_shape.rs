@@ -972,6 +972,22 @@ fn the_repo_home_keys_are_keyed_by_remote_and_root() -> serde_json::Result<()> {
         r#"{"kind":"arch_overlay","remote":"northwind/ledger","root":"/r","pr":12}"#,
     )?;
     assert_wire(
+        &ResourceKey::ArchFiles {
+            remote: "northwind/ledger".into(),
+            root: "/r".into(),
+            query: "refund".into(),
+        },
+        r#"{"kind":"arch_files","remote":"northwind/ledger","root":"/r","query":"refund"}"#,
+    )?;
+    assert_wire(
+        &ResourceKey::ArchPart {
+            remote: "northwind/ledger".into(),
+            root: "/r".into(),
+            part: "ledger-core".into(),
+        },
+        r#"{"kind":"arch_part","remote":"northwind/ledger","root":"/r","part":"ledger-core"}"#,
+    )?;
+    assert_wire(
         &ResourceKey::RepoFindings {
             remote: "northwind/ledger".into(),
         },
@@ -985,7 +1001,9 @@ fn the_repo_home_keys_are_keyed_by_remote_and_root() -> serde_json::Result<()> {
 
 #[test]
 fn the_empty_repo_home_resources_are_tagged_by_their_key() -> serde_json::Result<()> {
-    use er_protocol::{Activity, ArchMap, ArchOverlay, Knowledge, RepoFindings, RepoHead};
+    use er_protocol::{
+        Activity, ArchFiles, ArchInside, ArchMap, ArchOverlay, Knowledge, RepoFindings, RepoHead,
+    };
     assert_wire(
         &Resource::Knowledge(Box::<Knowledge>::default()),
         r#"{"kind":"knowledge","repo":"","docs":[],"pending":[],"staleThresholdPct":0,"head":null,"damaged":false}"#,
@@ -996,11 +1014,19 @@ fn the_empty_repo_home_resources_are_tagged_by_their_key() -> serde_json::Result
     )?;
     assert_wire(
         &Resource::ArchMap(Box::<ArchMap>::default()),
-        r#"{"kind":"arch_map","repo":"","root":"","commit":null,"runtime":"unknown","extracting":false,"error":null,"parts":[],"edges":[],"findings":[],"prs":[],"release":null,"compare":null}"#,
+        r#"{"kind":"arch_map","repo":"","root":"","commit":null,"runtime":"unknown","extracting":false,"error":null,"parts":[],"edges":[],"findings":[],"prs":[],"release":null,"compare":null,"layersDeclared":false,"ports":[]}"#,
     )?;
     assert_wire(
         &Resource::ArchOverlay(Box::<ArchOverlay>::default()),
-        r#"{"kind":"arch_overlay","repo":"","root":"","pr":0,"available":false,"unavailableReason":null,"extracting":false,"error":null,"head":null,"mergeBase":null,"touched":[],"importing":[],"newEdges":[],"newBypasses":[]}"#,
+        r#"{"kind":"arch_overlay","repo":"","root":"","pr":0,"available":false,"unavailableReason":null,"extracting":false,"error":null,"head":null,"mergeBase":null,"touched":[],"importing":[],"newEdges":[],"newBypasses":[],"change":null,"changed":[],"unowned":[],"unownedMore":0,"mapCommit":null,"mapBehind":null}"#,
+    )?;
+    assert_wire(
+        &Resource::ArchFiles(ArchFiles::default()),
+        r#"{"kind":"arch_files","query":"","files":[],"more":false}"#,
+    )?;
+    assert_wire(
+        &Resource::ArchPart(Box::<ArchInside>::default()),
+        r#"{"kind":"arch_part","repo":"","root":"","part":"","commit":null,"error":null,"folder":"","parts":[],"doors":[],"edges":[]}"#,
     )?;
     assert_wire(
         &Resource::RepoFindings(RepoFindings::default()),
@@ -1046,8 +1072,9 @@ fn a_knowledge_row_carries_its_freshness_and_last_flag_camel_cased() -> serde_js
                 run: None,
                 created_at: "2026-12-20T10:00:00Z".into(),
             }),
+            commits_since: Some(6),
         },
-        r#"{"id":"storage-layer","title":"Storage layer","body":"ledger-store owns every write.","routes":["crates/ledger-store/**"],"part":"ledger-store","commit":"9c1e0d2","checkedAt":null,"source":"setup","edited":false,"followsPart":true,"freshness":"out_of_date","changedPct":41,"approximate":false,"unknownReason":null,"newFiles":["migrations/0004.sql"],"mostChanged":[{"path":"entries.rs","lines":80}],"lastFlag":{"pendingId":"p-1","reason":"The Tables section names ledger_entries_v1","pr":419,"run":null,"createdAt":"2026-12-20T10:00:00Z"}}"#,
+        r#"{"id":"storage-layer","title":"Storage layer","body":"ledger-store owns every write.","routes":["crates/ledger-store/**"],"part":"ledger-store","commit":"9c1e0d2","checkedAt":null,"source":"setup","edited":false,"followsPart":true,"freshness":"out_of_date","changedPct":41,"approximate":false,"unknownReason":null,"newFiles":["migrations/0004.sql"],"mostChanged":[{"path":"entries.rs","lines":80}],"lastFlag":{"pendingId":"p-1","reason":"The Tables section names ledger_entries_v1","pr":419,"run":null,"createdAt":"2026-12-20T10:00:00Z"},"commitsSince":6}"#,
     )?;
     assert_wire(
         &KnowledgeEdit::SetThreshold { pct: 45 },
@@ -1088,6 +1115,14 @@ fn the_repo_home_commands_are_tagged_and_camel_cased() -> serde_json::Result<()>
             other_ref: "origin/release/v1.0.0".into(),
         },
         r#"{"kind":"compare_arch","root":"/r","otherRef":"origin/release/v1.0.0"}"#,
+    )?;
+    assert_wire(
+        &Command::MarkArchException {
+            root: "/r".into(),
+            from: "mobile".into(),
+            to: "x-svc-stripe".into(),
+        },
+        r#"{"kind":"mark_arch_exception","root":"/r","from":"mobile","to":"x-svc-stripe"}"#,
     )?;
     assert_wire(
         &Command::RefreshKnowledge {

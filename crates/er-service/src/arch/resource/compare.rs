@@ -3,14 +3,14 @@ use std::fmt;
 use std::sync::Arc;
 
 use er_core::agent_text::shown;
-use er_core::arch::{self, ArchFacts, Comparison};
+use er_core::arch::{self, ArchFacts};
 use er_core::knowledge::is_commit;
 use er_git::Git;
 use er_protocol as wire;
-use er_store::kinds::arch_map::load_arch_map;
 use er_store::ArtifactStore;
 
-use super::{branch_name, edge, ArchResources, Wake, NO_RUNTIME};
+use super::change::{main_map, wire_compare};
+use super::{branch_name, ArchResources, Wake, NO_RUNTIME};
 
 pub const RELEASES: &str = "refs/remotes/origin/release/v*";
 pub const NO_MAIN_MAP: &str = "Extract the map before comparing it with the release";
@@ -97,36 +97,6 @@ pub fn release_here(git: &dyn Git, root: &str) -> Option<ReleaseAt> {
         .for_each_ref(root, "%(objectname) %(refname:short)", None, RELEASES)
         .ok()?;
     newest_release(&listing)
-}
-
-fn main_map(store: &ArtifactStore, remote: &str) -> Option<(String, ArchFacts)> {
-    let slug = er_github::RepoSlug::parse(remote.trim())?;
-    let run = load_arch_map(&slug.owner, &slug.repo, store)?
-        .latest()
-        .cloned()?;
-    let facts = ArchFacts::parse(&run.map).ok()?;
-    Some((run.commit, facts))
-}
-
-fn wire_compare(found: Comparison, base: wire::ArchCompare) -> wire::ArchCompare {
-    wire::ArchCompare {
-        parts_added: found.parts_added,
-        parts_removed: found.parts_removed,
-        layer_moves: found
-            .layer_moves
-            .into_iter()
-            .map(|moved| wire::ArchLayerMove {
-                part: moved.part,
-                from: moved.from,
-                to: moved.to,
-            })
-            .collect(),
-        new_edges: found.new_links.into_iter().map(edge).collect(),
-        gone_edges: found.gone_links.into_iter().map(edge).collect(),
-        new_bypasses: found.new_bypasses.into_iter().map(edge).collect(),
-        gone_bypasses: found.gone_bypasses.into_iter().map(edge).collect(),
-        ..base
-    }
 }
 
 pub fn compare_of(

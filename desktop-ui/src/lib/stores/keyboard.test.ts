@@ -223,7 +223,7 @@ Object.assign(globalThis, {
   },
 });
 
-const { initKeyboard, fileStep } = await import("./keyboard");
+const { initKeyboard, fileStep, registerRepoEscape } = await import("./keyboard");
 initKeyboard({ nav, activeDiff: () => list });
 
 interface KeyInit {
@@ -346,6 +346,19 @@ describe("Repo Home", () => {
     expect(press({ key: "1" })).toEqual({ calls: ["nav.go:overview"], prevented: true });
     expect(press({ key: "3" })).toEqual({ calls: ["nav.go:diff"], prevented: true });
     expect(press({ key: "j" })).toEqual({ calls: [], prevented: false });
+  });
+
+  it("lets the page close what it has open before Escape leaves", () => {
+    state.route = { to: "repo", project: "ledger", page: "architecture" };
+    let open = true;
+    registerRepoEscape(() => {
+      const closed = open;
+      open = false;
+      return closed;
+    });
+    expect(press({ key: "Escape" })).toEqual({ calls: ["overlay.dismissTopModal"], prevented: true });
+    expect(press({ key: "Escape" })).toEqual({ calls: ["overlay.dismissTopModal", "nav.leave"], prevented: true });
+    registerRepoEscape(null);
   });
 });
 
