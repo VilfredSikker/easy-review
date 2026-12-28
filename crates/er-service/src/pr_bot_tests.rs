@@ -32,12 +32,14 @@ fn finding(title: &str, line: usize, mark: FindingMark, body: &str) -> PrBotFind
         title: title.into(),
         body: body.into(),
         mark,
+        lens: "security".to_string(),
+        category: "bug".to_string(),
     }
 }
 
 fn marked(title: &str, body: &str) -> String {
     format!(
-        "**Important** {title}\n\n{body}\n\n<!-- er-finding:v1:{} -->",
+        "**Important** {title}\n\n{body}\n\n<!-- er-finding:v2:{}:security:bug -->",
         no_repeat_key("src/a.rs", title)
     )
 }
@@ -60,6 +62,8 @@ fn review_comment(id: u64, author: &str, body: &str) -> GitHubComment {
         updated_at: String::new(),
         diff_hunk: None,
         outdated: false,
+        reactions: None,
+        author_association: None,
     }
 }
 

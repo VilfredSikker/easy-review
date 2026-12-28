@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { RepoSetup } from "$lib/protocol/generated/RepoSetup";
   import RiskTierPill from "$lib/components/settings/RiskTierPill.svelte";
-  import { agentCalls, canStart, changedFiles, focusTarget, readsLine, setupPane, setupRowDescription, setupTitle } from "$lib/repoSetup";
+  import { agentCalls, canStart, changedFiles, focusTarget, githubReads, readsLine, setupPane, setupRowDescription, setupTitle } from "$lib/repoSetup";
 
   interface Props {
     setup: RepoSetup | null;
@@ -18,6 +18,7 @@
   const plan = $derived(setup?.plan ?? null);
   const summary = $derived(setup?.summary ?? null);
   const changed = $derived(plan ? changedFiles(plan) : []);
+  const reads = $derived(plan ? githubReads(plan) : null);
   const profileRows = $derived(
     summary
       ? [
@@ -46,6 +47,7 @@
     </p>
     <div class="flex items-center gap-2">
       <span class="px-1.5 py-0.5 rounded bg-warning/15 text-warning font-mono text-[11px]">{agentCalls(plan)}</span>
+      {#if reads}<span class="font-mono text-[11px] text-fg-3" data-testid="setup-github-reads">{reads}</span>{/if}
       <span class="text-muted">Nothing runs until you start it.</span>
     </div>
     {#if changed.length > 0}

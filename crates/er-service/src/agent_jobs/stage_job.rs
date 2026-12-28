@@ -592,6 +592,7 @@ impl StageJob {
                 &repo_root,
                 remote_repo.as_deref(),
                 &store,
+                &super::memory_condense::feedback_authors(),
             )
             .with_context(|| format!("{command_name}: failed to commit its memory proposals"))?;
             log_missed(job_log.as_ref(), commit.missed);
@@ -742,6 +743,9 @@ pub(crate) fn strict_read_only_label(task_kind: &str) -> Option<&'static str> {
     match task_kind {
         er_agent::prompts::IMPORTANCE_TASK_KIND => Some("Importance"),
         er_agent::memory_condense_prompt::MEMORY_CONDENSE_TASK_KIND => Some("Memory condense"),
+        er_agent::feedback_condense_prompt::FEEDBACK_CONDENSE_TASK_KIND => {
+            Some("GitHub feedback replies")
+        }
         er_agent::prompts::SETUP_DIGEST_TASK_KIND => Some("Setup digest"),
         er_agent::knowledge_refresh_prompt::KNOWLEDGE_REFRESH_TASK_KIND => {
             Some("Knowledge refresh")
@@ -2023,6 +2027,11 @@ mod tests {
                 false,
                 Some("Memory condense"),
             ),
+            (
+                er_agent::feedback_condense_prompt::FEEDBACK_CONDENSE_TASK_KIND,
+                false,
+                Some("GitHub feedback replies"),
+            ),
             ("review", false, None),
             ("expert:security", false, None),
         ] {
@@ -2051,6 +2060,60 @@ mod tests {
             validate_strict_read_only_launch(label, CliFamily::Codex, &writable, None, None)
                 .is_err()
         );
+    }
+
+    #[test]
+    fn the_github_feedback_pass_spawns_under_the_read_only_ceiling_and_refuses_a_wider_config() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (_bucket, target) = bucket(tmp.path());
+        let ports = er_github::ports::Ports::for_test();
+        er_store::root::with_test_storage_root(tmp.path(), || {
+            let prepare = |config: &ErConfig| {
+                StageJob::prepare(
+                    StageJobRequest {
+                        kind: er_agent::feedback_condense_prompt::FEEDBACK_CONDENSE_TASK_KIND,
+                        command_name: "github-replies",
+                        target: &target,
+                        execution_root: None,
+                        prompt: "replies".into(),
+                        prepared_diff: false,
+                        host_write_diagram: None,
+                        scoped_stamp: None,
+                        scoped_inputs: None,
+                        staging: None,
+                        config,
+                        selection: &AiSelection::default(),
+                    },
+                    &ports.git,
+                    &ports.github,
+                )
+            };
+            let job = prepare(&claude_config()).unwrap();
+            let ceiling = READ_ONLY_TOOL_CEILING.join(",");
+            assert!(
+                job.config_args
+                    .windows(2)
+                    .any(|pair| pair[0] == "--tools" && pair[1] == ceiling),
+                "{:?}",
+                job.config_args
+            );
+            assert!(
+                job.config_args
+                    .windows(2)
+                    .any(|pair| pair[0] == "--disallowedTools" && pair[1] == MCP_DENY_RULE),
+                "{:?}",
+                job.config_args
+            );
+
+            let mut wider = claude_config();
+            wider.agent.args = strings(&["--allowedTools", "Bash", "--print", "{prompt}"]);
+            let refused = format!("{:#}", prepare(&wider).err().unwrap());
+            assert!(refused.starts_with("GitHub feedback replies "), "{refused}");
+
+            let mut custom = claude_config();
+            custom.agent.command = "/custom/provider".into();
+            assert!(prepare(&custom).is_err());
+        });
     }
 
     #[test]

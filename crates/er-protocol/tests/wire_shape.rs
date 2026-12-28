@@ -780,6 +780,10 @@ fn the_repo_setup_resource_and_commands_are_keyed_by_the_root() -> serde_json::R
             Command::AcceptRepoSetup { root: "/r".into() },
             "accept_repo_setup",
         ),
+        (
+            Command::ReadGithubFeedback { root: "/r".into() },
+            "read_github_feedback",
+        ),
     ] {
         assert_wire(&command, &format!(r#"{{"kind":"{kind}","root":"/r"}}"#))?;
     }
@@ -792,6 +796,7 @@ fn the_repo_setup_resource_and_commands_are_keyed_by_the_root() -> serde_json::R
             default_branch: "main".into(),
             commit: "0123456789ab".into(),
             agent_calls: 2,
+            github_calls: 111,
             instruction_files: vec!["CLAUDE.md".into()],
             ..er_protocol::RepoSetupPlan::default()
         }),
@@ -799,7 +804,7 @@ fn the_repo_setup_resource_and_commands_are_keyed_by_the_root() -> serde_json::R
     };
     assert_wire(
         &Resource::RepoSetup(Box::new(setup.clone())),
-        r#"{"kind":"repo_setup","root":"/r","status":"never_set_up","reason":null,"detail":null,"offer":true,"plan":{"repo":"acme/er","defaultBranch":"main","commit":"0123456789ab","agentCalls":2,"instructionFiles":["CLAUDE.md"],"leftOut":[],"added":[],"changed":[],"removed":[],"unchanged":false},"taskId":null,"summary":null,"lastRun":null,"instructions":[],"settings":null}"#,
+        r#"{"kind":"repo_setup","root":"/r","status":"never_set_up","reason":null,"detail":null,"offer":true,"plan":{"repo":"acme/er","defaultBranch":"main","commit":"0123456789ab","agentCalls":2,"githubCalls":111,"instructionFiles":["CLAUDE.md"],"leftOut":[],"added":[],"changed":[],"removed":[],"unchanged":false},"taskId":null,"summary":null,"lastRun":null,"instructions":[],"settings":null}"#,
     )?;
     let configured = er_protocol::RepoSetup {
         settings: Some(er_protocol::RepoSetupSettings {
@@ -807,6 +812,7 @@ fn the_repo_setup_resource_and_commands_are_keyed_by_the_root() -> serde_json::R
             suggest_on_instruction_files: true,
             suggest_on_out_of_date_docs: false,
             suggest_on_flagged_docs: true,
+            github_feedback_agent_pass: false,
         }),
         ..setup
     };
@@ -818,6 +824,7 @@ fn the_repo_setup_resource_and_commands_are_keyed_by_the_root() -> serde_json::R
             "suggestOnInstructionFiles": true,
             "suggestOnOutOfDateDocs": false,
             "suggestOnFlaggedDocs": true,
+            "githubFeedbackAgentPass": false,
         })
     );
     Ok(())
@@ -857,6 +864,9 @@ fn the_memory_resource_is_keyed_by_its_remote() -> serde_json::Result<()> {
                 proposed_by: Some(MemoryProposedBy {
                     flow: "deep".into(),
                     pr: Some(421),
+                    votes_up: None,
+                    votes_down: None,
+                    prs: Vec::new(),
                 }),
                 from_contributor: Some(true),
                 used_30d: Some(9),
@@ -871,7 +881,7 @@ fn the_memory_resource_is_keyed_by_its_remote() -> serde_json::Result<()> {
             },
             waiting_from_pr: 0,
         }),
-        r#"{"kind":"memory","repo":"acme/er","entries":[{"id":"m-1","text":"Prefer early returns","source":"learned","enabled":false,"edited":true,"sent":false,"updatedAt":"2026-12-19T10:00:00Z","evidence":3,"status":"rejected","evidenceDetail":[{"pr":412,"repeatKey":"src/ledger.rs::lock","disposition":"does_not_matter","recordedAt":"2026-12-18T10:00:00Z"}],"proposedBy":{"flow":"deep","pr":421},"fromContributor":true,"used30d":9,"lastUsed":"2026-12-19T09:00:00Z","scope":"src/ledger/**","kind":"skip"}],"notSent":1,"counts":{"waiting":0,"kept":0,"disabled":0,"rejected":1},"waitingFromPr":0}"#,
+        r#"{"kind":"memory","repo":"acme/er","entries":[{"id":"m-1","text":"Prefer early returns","source":"learned","enabled":false,"edited":true,"sent":false,"updatedAt":"2026-12-19T10:00:00Z","evidence":3,"status":"rejected","evidenceDetail":[{"pr":412,"repeatKey":"src/ledger.rs::lock","disposition":"does_not_matter","recordedAt":"2026-12-18T10:00:00Z"}],"proposedBy":{"flow":"deep","pr":421,"prs":[]},"fromContributor":true,"used30d":9,"lastUsed":"2026-12-19T09:00:00Z","scope":"src/ledger/**","kind":"skip"}],"notSent":1,"counts":{"waiting":0,"kept":0,"disabled":0,"rejected":1},"waitingFromPr":0}"#,
     )?;
     let cfg = Config::new();
     assert!(Memory::decl(&cfg).contains("notSent: number"));
@@ -1095,6 +1105,6 @@ fn the_repo_home_commands_are_tagged_and_camel_cased() -> serde_json::Result<()>
                 ..RepoSetupSettingsPatch::default()
             },
         },
-        r#"{"kind":"set_repo_setup_settings","remote":"northwind/ledger","settings":{"staleThresholdPct":40,"suggestOnInstructionFiles":null,"suggestOnOutOfDateDocs":null,"suggestOnFlaggedDocs":null}}"#,
+        r#"{"kind":"set_repo_setup_settings","remote":"northwind/ledger","settings":{"staleThresholdPct":40,"suggestOnInstructionFiles":null,"suggestOnOutOfDateDocs":null,"suggestOnFlaggedDocs":null,"githubFeedbackAgentPass":null}}"#,
     )
 }

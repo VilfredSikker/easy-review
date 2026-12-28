@@ -274,6 +274,11 @@ impl ServiceHost {
             .start(root, commit, &self.tasks, &self.task_hooks())
     }
 
+    pub fn read_github_feedback(&self, root: &str) -> Result<String, er_protocol::ErError> {
+        self.setups
+            .read_again(root, &self.tasks, &self.task_hooks())
+    }
+
     pub fn task_hooks(&self) -> TaskHooks {
         let settings = self.settings();
         let events = Arc::clone(&self.hook_events);

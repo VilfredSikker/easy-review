@@ -1184,7 +1184,7 @@ pub fn collect_finding_promote_replies(ai: &AiState, finding_id: &str) -> Vec<(S
                     entries.push(PromoteReply {
                         timestamp: c.timestamp.clone(),
                         author,
-                        body: c.comment.clone(),
+                        body: c.shown_text().to_string(),
                         dedupe_key: format!("github:{}", c.id),
                     });
                 }
@@ -2616,6 +2616,10 @@ mod tests {
         in_reply_to: Option<&str>,
     ) -> GithubComment {
         GithubComment {
+            votes_up: None,
+            votes_down: None,
+            viewer_vote: None,
+            author_association: None,
             id: id.to_string(),
             timestamp: String::new(),
             file: file.to_string(),
@@ -3297,6 +3301,10 @@ mod tests {
             diff_hash: "h".into(),
             github: None,
             comments: vec![GithubComment {
+                votes_up: None,
+                votes_down: None,
+                viewer_vote: None,
+                author_association: None,
                 id: "c-root".into(),
                 timestamp: String::new(),
                 file: "a.rs".into(),

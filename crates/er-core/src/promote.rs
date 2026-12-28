@@ -1,6 +1,7 @@
 use crate::ai_state::append_promote_replies;
 use crate::annotations::{new_annotation_id, PrivateAnnotation};
-use crate::pr_bot_post::neutralize_mentions;
+use crate::identity::no_repeat_key;
+use crate::pr_bot_post::{neutralize_mentions, with_finding_marker};
 use crate::review::{Finding, FixAnchor};
 
 #[doc = r#"```compile_fail
@@ -53,6 +54,13 @@ impl PromotedComment {
 
     pub fn expected_head(&self) -> Option<&str> {
         self.expected_head.as_deref()
+    }
+
+    #[must_use]
+    pub fn marked(mut self, finding: &Finding) -> Self {
+        let key = no_repeat_key(&self.path, &finding.title);
+        self.body = with_finding_marker(&self.body, &key, &finding.lens, &finding.category);
+        self
     }
 }
 
@@ -726,6 +734,24 @@ mod tests {
         assert_eq!(promoted.hunk_index(), Some(1));
         assert_eq!(promoted.side(), "RIGHT");
         assert!(promoted.body().contains("Null deref"));
+    }
+
+    #[test]
+    fn a_marked_finding_comment_carries_its_marker_on_the_last_line() {
+        let mut finding = finding();
+        finding.lens = "Security".to_string();
+        finding.category = "bug".to_string();
+        let key = no_repeat_key("a.rs", &finding.title);
+        let marker = format!("<!-- er-finding:v2:{key}:security:bug -->");
+        for body in [None, Some("Typed by hand".to_string())] {
+            let plain = promote_finding("a.rs", &finding, &[], body, SuggestView::NotPr).unwrap();
+            let unmarked = plain.body().to_string();
+            assert!(!unmarked.contains("er-finding"));
+            assert_eq!(
+                plain.marked(&finding).body(),
+                format!("{unmarked}\n\n{marker}")
+            );
+        }
     }
 
     #[test]

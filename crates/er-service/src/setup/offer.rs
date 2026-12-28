@@ -383,6 +383,33 @@ impl RepoSetups {
         Ok(id)
     }
 
+    pub fn read_again(
+        &self,
+        root: &str,
+        host: &TaskHost,
+        hooks: &TaskHooks,
+    ) -> Result<String, ErError> {
+        self.read_again_with(root, host, hooks, crate::front_end::github::graphql_left)
+    }
+
+    pub(crate) fn read_again_with(
+        &self,
+        root: &str,
+        host: &TaskHost,
+        hooks: &TaskHooks,
+        github_left: fn() -> Option<(u64, u64)>,
+    ) -> Result<String, ErError> {
+        let (request, _) = self.request(root)?;
+        let id = super::start_feedback_with(host, hooks, request, github_left)?;
+        let mut held = self.lock();
+        if let Some(state) = held.repos.get_mut(root) {
+            state.run = Some(SetupRunState::Running(id.clone()));
+        }
+        self.moved(held);
+        self.tasks_moved(&host.rows());
+        Ok(id)
+    }
+
     pub fn offers(&self, root: &str) -> bool {
         let held = self.lock();
         held.repos
@@ -533,6 +560,7 @@ fn settings_wire(facts: &SetupFacts) -> wire::RepoSetupSettings {
         suggest_on_instruction_files: facts.suggest.suggest_on_instruction_files,
         suggest_on_out_of_date_docs: facts.suggest.suggest_on_out_of_date_docs,
         suggest_on_flagged_docs: facts.suggest.suggest_on_flagged_docs,
+        github_feedback_agent_pass: facts.suggest.github_feedback_agent_pass,
     }
 }
 
@@ -565,11 +593,10 @@ fn run_summary(entry: &ActivityEntry) -> Option<wire::SetupRunSummary> {
                     StepResult::Failed => wire::SetupStepResult::Failed,
                     StepResult::Unknown(_) => return None,
                 };
-                let runtime_missing =
-                    step.step == super::STEP_MAP && result == wire::SetupStepResult::Skipped;
+                let (note, action) = step_offer(step, result);
                 Some(wire::SetupRunStep {
-                    note: runtime_missing.then(|| super::MAP_RUNTIME_NOTE.to_string()),
-                    action: runtime_missing.then(|| crate::arch::IMPORT_ACTION.to_string()),
+                    note,
+                    action,
                     step: step.step.clone(),
                     agent: step.agent.clone(),
                     wrote: step.wrote.clone(),
@@ -579,6 +606,31 @@ fn run_summary(entry: &ActivityEntry) -> Option<wire::SetupRunSummary> {
             })
             .collect(),
     })
+}
+
+fn step_offer(
+    step: &er_core::activity::ActivityStep,
+    result: wire::SetupStepResult,
+) -> (Option<String>, Option<String>) {
+    use super::github_feedback::{note_text, READ_AGAIN_ACTION};
+    match step.step.as_str() {
+        super::STEP_MAP if result == wire::SetupStepResult::Skipped => (
+            Some(super::MAP_RUNTIME_NOTE.to_string()),
+            Some(crate::arch::IMPORT_ACTION.to_string()),
+        ),
+        super::STEP_GITHUB_FEEDBACK => (
+            step.note.as_deref().and_then(note_text).map(str::to_string),
+            Some(READ_AGAIN_ACTION.to_string()),
+        ),
+        super::STEP_GITHUB_REPLIES => (
+            step.note
+                .as_deref()
+                .and_then(crate::agent_jobs::feedback_condense::note_text)
+                .map(str::to_string),
+            None,
+        ),
+        _ => (None, None),
+    }
 }
 
 fn instructions(facts: &SetupFacts) -> Vec<wire::RepoSetupInstruction> {
@@ -760,7 +812,12 @@ fn plan_wire(facts: &SetupFacts) -> wire::RepoSetupPlan {
         repo: plan.request.name(),
         default_branch: plan.request.default_branch.clone(),
         commit: short(&plan.commit).to_string(),
-        agent_calls: u32::try_from(plan.agent_calls()).unwrap_or(u32::MAX),
+        agent_calls: u32::try_from(plan.agent_calls(&facts.suggest, super::FeedbackChoice::Config))
+            .unwrap_or(u32::MAX),
+        github_calls: u32::try_from(
+            plan.github_calls(&facts.suggest, super::FeedbackChoice::Config),
+        )
+        .unwrap_or(u32::MAX),
         instruction_files: plan.instruction_files.clone(),
         left_out: plan.left_out.clone(),
         added: stale.added,

@@ -207,7 +207,7 @@ fn replies_by_root(ai: &AiState) -> HashMap<&str, Vec<wire::LogEvent>> {
                 &row.id,
                 comment_author(row),
                 &row.timestamp,
-                &row.comment,
+                row.shown_text(),
             ));
         }
     }
@@ -255,7 +255,7 @@ fn thread_row<'a>(root: &CommentRef<'a>) -> ThreadRow<'a> {
             side: &row.side,
             author: comment_author(row),
             at: &row.timestamp,
-            body: &row.comment,
+            body: row.shown_text(),
             resolved: row.resolved,
             resolved_at: "",
             resolved_by_commit: None,

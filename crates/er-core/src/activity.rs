@@ -112,6 +112,8 @@ pub struct ActivityStep {
     pub wrote: Vec<String>,
     pub took_ms: u64,
     pub result: StepResult,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
 }
@@ -124,6 +126,7 @@ impl ActivityStep {
             wrote: Vec::new(),
             took_ms: 0,
             result,
+            note: None,
             extra: Map::new(),
         }
     }
@@ -523,6 +526,7 @@ fn clean_step(step: ActivityStep) -> anyhow::Result<ActivityStep> {
     Ok(ActivityStep {
         step: label(&step.step)?,
         agent: step.agent.as_deref().map(label).transpose()?,
+        note: step.note.as_deref().map(label).transpose()?,
         wrote: step
             .wrote
             .iter()

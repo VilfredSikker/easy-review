@@ -41,7 +41,7 @@ impl CommentRef<'_> {
     pub fn text(&self) -> &str {
         match self {
             CommentRef::Question(q) | CommentRef::Note(q) => &q.text,
-            CommentRef::GithubComment(c) => &c.comment,
+            CommentRef::GithubComment(c) => c.shown_text(),
         }
     }
 
@@ -217,6 +217,10 @@ mod tests {
 
     fn sample_github_comment() -> GithubComment {
         GithubComment {
+            votes_up: None,
+            votes_down: None,
+            viewer_vote: None,
+            author_association: None,
             id: "gh-1".into(),
             timestamp: "2026-01-01T00:00:00Z".into(),
             file: "src/foo.rs".into(),

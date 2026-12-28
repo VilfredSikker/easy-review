@@ -544,13 +544,22 @@ pub fn thread_ask(tab: AskTab<'_>, thread_id: &str) -> Result<(AskContext, Answe
     let c = comments
         .and_then(|gc| gc.comments.iter().find(|c| c.id == thread_id))
         .ok_or_else(|| kind.not_found())?;
-    let mut thread_body = format!("{}:{}\n{}", c.file, c.line_start.unwrap_or(0), c.comment);
+    let mut thread_body = format!(
+        "{}:{}\n{}",
+        c.file,
+        c.line_start.unwrap_or(0),
+        c.shown_text()
+    );
     for r in comments
         .into_iter()
         .flat_map(|gc| gc.comments.iter())
         .filter(|r| r.in_reply_to.as_deref() == Some(thread_id))
     {
-        thread_body.push_str(&format!("\n\n**{}** replied:\n{}", r.author, r.comment));
+        thread_body.push_str(&format!(
+            "\n\n**{}** replied:\n{}",
+            r.author,
+            r.shown_text()
+        ));
     }
     let (finding_title, finding_description) = finding_fields_for_ref(ai, c.finding_ref.as_deref());
     let hunk_idx = c.hunk_index.unwrap_or(0);

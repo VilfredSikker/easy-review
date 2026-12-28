@@ -316,7 +316,7 @@ pub(crate) fn update_github_comment(
     body: &str,
 ) -> Written<String> {
     let text = body.trim();
-    if text.is_empty() {
+    if er_core::pr_bot_post::without_marker(text).trim().is_empty() {
         return Err(WorkspaceError::Failed("Message cannot be empty".into()));
     }
     let comments = comments_payload(ctx)
@@ -336,16 +336,17 @@ pub(crate) fn update_github_comment(
             "Can only edit your own messages".into(),
         ));
     }
+    let text = er_core::pr_bot_post::keeping_marker(&row.comment, text);
     if let (Some(github_id), Some(pr)) = (row.github_id, comments.github.as_ref()) {
         let github = &deps.ports().github;
         github
-            .update_review_comment(&pr.owner, &pr.repo, github_id, text, &ctx.repo_root)
+            .update_review_comment(&pr.owner, &pr.repo, github_id, &text, &ctx.repo_root)
             .map_err(|error| {
                 WorkspaceError::Failed(format!("Failed to update comment: {error}"))
             })?;
         github.invalidate_comments();
     }
-    crate::annotations::update_thread_message(ctx, id, text)
+    crate::annotations::update_thread_message(ctx, id, &text)
 }
 
 pub fn edit_message(context: TabContext, id: String, body: String) -> Command {
@@ -468,7 +469,8 @@ pub(crate) fn promote_finding_to_comment(
     let replies = er_core::ai_state::collect_finding_promote_replies(&state, finding_id);
     let promoted =
         er_core::promote::promote_finding(file, finding, &replies, body, suggest_view(shown))
-            .map_err(|error| WorkspaceError::Failed(error.to_string()))?;
+            .map_err(|error| WorkspaceError::Failed(error.to_string()))?
+            .marked(finding);
     let expected_head = promoted.expected_head().map(str::to_string);
     let files = parse_diff(&fetch_raw(deps, ctx)?);
     let posted = post_pinned(

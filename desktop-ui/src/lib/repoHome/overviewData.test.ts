@@ -3,7 +3,7 @@ import type { Resource } from "$lib/protocol/generated/Resource";
 import type { ResourceKey } from "$lib/protocol/generated/ResourceKey";
 import type { RepoSetup } from "$lib/protocol/generated/RepoSetup";
 import { OverviewData, type OverviewSource } from "./overviewData";
-import { EVERYTHING_WAITING, LEDGER_PROJECT, ROOT } from "./overviewFixtures";
+import { EVERYTHING_WAITING, LEDGER_PROJECT, ROOT, WAITING_FROM_VOTES } from "./overviewFixtures";
 import { RunHistory } from "./runHistory";
 
 function backend(values: Record<string, Resource>, read: ResourceKey[] = []) {
@@ -65,6 +65,13 @@ describe("OverviewData", () => {
       ["Default review on PR #409", true],
     ]);
     expect(view?.memory?.footer).toBe("38 entries kept · used in 22 of 30 recorded reviews in the last 30 days");
+  });
+
+  it("counts the entries waiting from GitHub votes", () => {
+    expect(everything()?.memory?.fromVotes).toBeNull();
+    const view = new OverviewData(backend(WAITING_FROM_VOTES), source(), () => NOW).view;
+    expect(view?.memory?.fromVotes).toBe("2 waiting from GitHub votes");
+    expect(view?.memory?.waiting[0].provenance).toBe("From GitHub votes at setup · voted down 3 of 3 times on PRs #409, #412");
   });
 
   it("summarises the last 30 days and what agents changed", () => {
