@@ -1,5 +1,6 @@
 import type { Ack } from "$lib/protocol/generated/Ack";
 import type { ArchCompare } from "$lib/protocol/generated/ArchCompare";
+import type { ArchFiles } from "$lib/protocol/generated/ArchFiles";
 import type { ArchMap } from "$lib/protocol/generated/ArchMap";
 import type { ArchOverlay } from "$lib/protocol/generated/ArchOverlay";
 import type { Command } from "$lib/protocol/generated/Command";
@@ -7,7 +8,7 @@ import type { Resource } from "$lib/protocol/generated/Resource";
 import type { ResourceKey } from "$lib/protocol/generated/ResourceKey";
 import type { Versioned } from "$lib/protocol/generated/Versioned";
 import { errorText } from "$lib/stores/settingsAdapter";
-import type { ArchLens } from "./archState";
+import type { MapLens } from "./archState";
 
 export interface ArchBackend {
   readonly resources: {
@@ -22,7 +23,7 @@ export interface ArchWhere {
 }
 
 export interface ArchShown {
-  lens: ArchLens;
+  lens: MapLens;
   pr: number | null;
 }
 
@@ -76,6 +77,13 @@ export class ArchView {
     return held?.kind === "arch_overlay" ? held : null;
   }
 
+  files(query: string | null): ArchFiles | null {
+    const { remote, root } = this.where();
+    if (query === null || !this.ready || remote === null) return null;
+    const held = this.backend.resources.read({ kind: "arch_files", remote, root, query })?.value;
+    return held?.kind === "arch_files" ? held : null;
+  }
+
   get compare(): ArchCompare | null {
     return this.compareOn ? (this.map?.compare ?? null) : null;
   }
@@ -109,6 +117,12 @@ export class ArchView {
 
   async extract(): Promise<void> {
     await this.run({ kind: "extract_arch", root: this.where().root });
+  }
+
+  async refreshDocs(docIds: string[]): Promise<void> {
+    const { remote, root } = this.where();
+    if (remote === null || docIds.length === 0) return;
+    await this.run({ kind: "refresh_knowledge", remote, root, docIds });
   }
 
   async importJson(json: string): Promise<void> {

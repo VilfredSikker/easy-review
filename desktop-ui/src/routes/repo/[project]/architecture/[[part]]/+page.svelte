@@ -31,4 +31,5 @@
   onchange={change}
   project={home.project}
   docHref={(doc) => nav.href({ to: "repo", project, page: "knowledge", doc })}
+  draftHref={nav.href({ to: "repo", project, page: "knowledge" })}
 />

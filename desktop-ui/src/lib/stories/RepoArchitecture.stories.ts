@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/svelte";
 import ArchitectureHarness from "./ArchitectureHarness.svelte";
-import { ledgerCompare, ledgerLargeMap, ledgerMap, ledgerOverlay } from "$lib/components/repoHome/architecture/archFixture";
+import { ledgerCompare, ledgerFiles, ledgerLargeMap, ledgerMap, ledgerOverlay } from "$lib/components/repoHome/architecture/archFixture";
 import type { ArchBackend } from "$lib/components/repoHome/architecture/archView.svelte";
 import type { ArchMap } from "$lib/protocol/generated/ArchMap";
 import type { Resource } from "$lib/protocol/generated/Resource";
@@ -20,7 +20,13 @@ function backend(map: ArchMap): ArchBackend {
     resources: {
       read(key: ResourceKey) {
         const value: Resource | undefined =
-          key.kind === "arch_map" ? { kind: "arch_map", ...map } : key.kind === "arch_overlay" ? { kind: "arch_overlay", ...ledgerOverlay } : undefined;
+          key.kind === "arch_map"
+            ? { kind: "arch_map", ...map }
+            : key.kind === "arch_overlay"
+              ? { kind: "arch_overlay", ...ledgerOverlay }
+              : key.kind === "arch_files"
+                ? { kind: "arch_files", query: key.query, files: ledgerFiles.filter((file) => file.path.includes(key.query.toLowerCase())), more: false }
+                : undefined;
         return value ? { key, version: 1, value } : undefined;
       },
       send: () => Promise.resolve({ changed: [], created: "0" }),
@@ -45,6 +51,14 @@ export const FullScreenNothingSelected: Story = { args: { backend: backend(ledge
 export const LargeMap: Story = { args: { backend: backend(ledgerLargeMap), start: { q: "recon" } } };
 
 export const PrLens: Story = { args: { backend: backend(ledgerMap), start: { lens: "pr", pr: 421, part: "payments" } } };
+
+export const CallSites: Story = { args: { backend: backend(ledgerMap), start: { edge: { from: "mobile", to: "x-svc-stripe" } } } };
+
+export const OutsideSystem: Story = { args: { backend: backend(ledgerMap), start: { part: "x-svc-stripe" } } };
+
+export const PointsUp: Story = { args: { backend: backend({ ...ledgerLargeMap, layersDeclared: false }), start: { edge: { from: "ledger-store", to: "reporting" } } } };
+
+export const SearchByPath: Story = { args: { backend: backend(ledgerMap), start: { q: "refund" } } };
 
 export const DocFreshness: Story = { args: { backend: backend(ledgerMap), start: { lens: "docs" } } };
 

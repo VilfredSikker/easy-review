@@ -1,7 +1,7 @@
 import type { ArchFindingKind } from "$lib/protocol/generated/ArchFindingKind";
 import type { RepoRoute } from "$lib/nav/routes";
 
-export type ArchLens = "map" | "pr" | "release" | "docs";
+export type MapLens = "map" | "pr" | "release" | "docs";
 export type Trace = "down" | "up";
 
 export interface EdgeRef {
@@ -13,7 +13,7 @@ export interface ArchState {
   part: string | null;
   edge: EdgeRef | null;
   trace: Trace | null;
-  lens: ArchLens;
+  lens: MapLens;
   pr: number | null;
   hide: string[];
   only: ArchFindingKind[];
@@ -23,7 +23,7 @@ export interface ArchState {
 
 export const EMPTY_STATE: ArchState = { part: null, edge: null, trace: null, lens: "map", pr: null, hide: [], only: [], q: "", full: false };
 
-const LENSES: readonly ArchLens[] = ["pr", "release", "docs"];
+const LENSES: readonly MapLens[] = ["pr", "release", "docs"];
 const KINDS: readonly ArchFindingKind[] = ["layering", "central_part", "port_bypass", "unreferenced_folder"];
 const REPLACED: readonly (keyof ArchState)[] = ["hide", "only", "q"];
 

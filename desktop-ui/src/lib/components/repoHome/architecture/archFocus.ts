@@ -47,19 +47,18 @@ function traced(links: readonly Link[], id: string, trace: Trace): Focus {
   return { parts, edges };
 }
 
-function named(findings: readonly ArchFinding[], only: ArchState["only"], bypassed: ReadonlyMap<string, Link>): Focus {
+function named(findings: readonly ArchFinding[], only: ArchState["only"], bypassed: ReadonlyMap<string, Link>, upward: ReadonlyMap<string, Link>): Focus {
   const parts = new Set<string>();
   const edges = new Set<string>();
   for (const finding of findings) {
     if (!only.includes(finding.kind)) continue;
     for (const part of finding.parts) parts.add(part);
   }
-  if (only.includes("port_bypass")) {
-    for (const [key, link] of bypassed) {
-      edges.add(key);
-      parts.add(link.from);
-      parts.add(link.to);
-    }
+  const flagged = [...(only.includes("port_bypass") ? bypassed : []), ...(only.includes("layering") ? upward : [])];
+  for (const [key, link] of flagged) {
+    edges.add(key);
+    parts.add(link.from);
+    parts.add(link.to);
   }
   return { parts, edges };
 }
@@ -69,10 +68,11 @@ export function focusOf(
   links: readonly Link[],
   findings: readonly ArchFinding[],
   bypassed: ReadonlyMap<string, Link>,
+  upward: ReadonlyMap<string, Link> = new Map(),
 ): Focus | null {
   if (state.edge) return { parts: new Set([state.edge.from, state.edge.to]), edges: new Set([lineKey(state.edge.from, state.edge.to)]) };
   if (state.part !== null) return state.trace ? traced(links, state.part, state.trace) : neighbourhood(links, state.part);
-  if (state.only.length > 0) return named(findings, state.only, bypassed);
+  if (state.only.length > 0) return named(findings, state.only, bypassed, upward);
   return null;
 }
 

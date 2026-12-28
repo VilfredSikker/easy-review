@@ -4,3 +4,4 @@ export const LINK = "self-start text-[12px] text-fg-3 underline decoration-borde
 export const ROW = "flex w-full items-baseline gap-2 rounded px-1.5 py-[3px] text-left text-[12.5px] text-fg-2 hover:bg-hover";
 export const HEADING = "m-0 mb-1 text-[12.5px] font-semibold text-fg-2";
 export const FINDING_BORDER = { error: "border-error", warning: "border-warning", info: "border-fg-3" } as const;
+export const PATHS = "font-mono text-[11.5px] leading-[1.6] text-fg-2";

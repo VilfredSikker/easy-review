@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import type { ArchEdge } from "$lib/protocol/generated/ArchEdge";
 import type { ArchPart } from "$lib/protocol/generated/ArchPart";
 import { archEdge, archFinding, ledgerCompare, ledgerLargeMap, ledgerMap, ledgerOverlay } from "./archFixture";
-import { BIG_METRICS, bypassKeys, layoutMap, lineWeight, META_LINE, METRICS, orderBands, OUTSIDE_ROW, outsideLabel, WRAP } from "./archLayout";
+import { BIG_METRICS, bypassKeys, layoutMap, lineWeight, META_LINE, METRICS, orderBands, OUTSIDE_ROW, outsideLabel, upwardOf, WRAP } from "./archLayout";
 import { clipText, compareNote, joinNames, legendItems, mapStatus, metaRowCount, nameOf, overlayNote, partsText, referencesText, reviewTold, tileBadges, tileMeta } from "./archText";
 
 const layout = layoutMap(ledgerMap);
@@ -30,7 +30,7 @@ describe("layoutMap", () => {
     ]);
     expect(layout.bands.map((band) => band.count)).toEqual([3, 1, 2, 1, 2]);
     expect(layout.bands.at(-1)?.outside).toBe(true);
-    expect(tile("x-svc-stripe").label).toBe("stripe");
+    expect(tile("x-svc-stripe").label).toBe("Stripe");
     expect(tile("x-svc-stripe").files).toBeNull();
   });
 
@@ -237,7 +237,7 @@ describe("outsideLabel", () => {
       "Network",
       "IPC",
       "git process",
-      "stripe",
+      "Stripe",
       "postgres",
     ]);
   });
@@ -322,7 +322,7 @@ describe("notes", () => {
 describe("panel wording", () => {
   it("names parts and outside systems, and counts calls", () => {
     expect(nameOf("api", ledgerMap)).toBe("API service");
-    expect(nameOf("x-svc-stripe", ledgerMap)).toBe("stripe");
+    expect(nameOf("x-svc-stripe", ledgerMap)).toBe("Stripe");
     expect([partsText(1), partsText(3), referencesText(1), referencesText(40)]).toEqual(["1 part", "3 parts", "1 reference", "40 references"]);
   });
 
@@ -338,5 +338,36 @@ describe("panel wording", () => {
     expect(legendItems("map").map((item) => item.text)).toContain("Skips a declared port");
     expect(legendItems("pr")[0].text).toBe("Changed by the PR");
     expect(legendItems("docs").map((item) => item.text)).toEqual(["Doc current", "Doc aging", "Doc out of date"]);
+  });
+});
+
+describe("upward calls", () => {
+  const up = archEdge("ledger-store", "api", 1, { direction: "up", sites: [{ path: "src/ledger-store/hooks.ts", line: 8 }] });
+  const withUp = (layersDeclared: boolean, over: Partial<ArchEdge> = {}) =>
+    layoutMap({ ...ledgerMap, layersDeclared, edges: [...ledgerMap.edges, { ...up, ...over }] });
+
+  it("breaks a rule only when the layers are declared", () => {
+    expect(upwardOf(up, true)).toBe("breaks");
+    expect(upwardOf(up, false)).toBe("points");
+    expect(upwardOf({ ...up, allowed: true }, true)).toBeNull();
+    expect(upwardOf({ ...up, direction: "side" }, true)).toBeNull();
+  });
+
+  it("carries the call's direction, sites and wording onto the call and its line", () => {
+    const held = withUp(true);
+    expect(held.calls.find((call) => call.from === "ledger-store" && call.to === "api")).toMatchObject({ upward: "breaks", sites: up.sites });
+    expect(line("ledger-store", "api", held)).toMatchObject({ upward: "breaks" });
+    expect(line("ledger-store", "api", held).label).toBe("ledger-store to API service, goes up a layer, 1 reference");
+    expect(line("ledger-store", "api", withUp(false)).label).toContain("points up a layer");
+    expect(line("web", "api", held).upward).toBeNull();
+  });
+
+  it("flags the tile that makes a rule-breaking call, red over amber", () => {
+    expect(tile("mobile").flag).toBe("breaks");
+    expect(tile("web").flag).toBeNull();
+    expect(tile("x-svc-stripe").flag).toBeNull();
+    expect(tile("ledger-store", withUp(true)).flag).toBe("breaks");
+    expect(tile("ledger-store", withUp(false)).flag).toBe("points");
+    expect(tile("ledger-store", withUp(false, { allowed: true })).flag).toBeNull();
   });
 });

@@ -1,5 +1,6 @@
 import type { ArchCompare } from "$lib/protocol/generated/ArchCompare";
 import type { ArchEdge } from "$lib/protocol/generated/ArchEdge";
+import type { ArchFileHit } from "$lib/protocol/generated/ArchFileHit";
 import type { ArchFinding } from "$lib/protocol/generated/ArchFinding";
 import type { ArchMap } from "$lib/protocol/generated/ArchMap";
 import type { ArchOverlay } from "$lib/protocol/generated/ArchOverlay";
@@ -167,6 +168,17 @@ const largeEdges = `web>public-api:40 web>graphql:22 admin>admin-api:31 mobile>p
   ledger-store>x-svc-postgres:12 event-bus>x-svc-redis:5 cache>x-svc-redis:6 blob-store>x-svc-s3:4 search-index>x-svc-opensearch:5
   ledger-store>reporting:1`;
 
+const UPWARD_LARGE: Readonly<Record<string, Partial<ArchEdge>>> = {
+  "ledger-store>reporting": { direction: "up", sites: [{ path: "src/ledger-store/report-hooks.ts", line: 8 }] },
+};
+
+export const ledgerFiles: ArchFileHit[] = [
+  { path: "src/payments/refund.ts", part: "payments" },
+  { path: "src/payments/refund-queue.ts", part: "payments" },
+  { path: "src/api/routes/refunds.ts", part: "api" },
+  { path: "src/mobile/refund.ts", part: "mobile" },
+];
+
 export const ledgerLargeMap: ArchMap = {
   ...ledgerMap,
   parts: largeParts.flatMap((layer, at) => layer.map(([id, files]) => part(id, id, LARGE_LAYERS[at], files, { rank: at }))),
@@ -176,7 +188,7 @@ export const ledgerLargeMap: ArchMap = {
     .map((token) => {
       const [pair, references] = token.split(":");
       const [from, to] = pair.split(">");
-      return archEdge(from, to, Number(references));
+      return archEdge(from, to, Number(references), UPWARD_LARGE[pair] ?? {});
     }),
   findings: [],
   prs: [],

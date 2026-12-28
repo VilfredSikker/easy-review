@@ -8,15 +8,16 @@
   import { themeByName } from "$lib/themes";
   import ArchFindings from "./ArchFindings.svelte";
   import CallPanel from "./CallPanel.svelte";
+  import DocsPanel from "./DocsPanel.svelte";
   import MapCanvas, { type MapTarget } from "./MapCanvas.svelte";
   import PartPanel from "./PartPanel.svelte";
   import { focusOf, type Link } from "./archFocus";
   import { layoutMap } from "./archLayout";
   import { lineKey } from "./archRoute";
-  import { matches, marked, searchParts } from "./archSearch";
-  import { CLEAR, escapePatch, select, selectEdge, toggled, type ArchLens, type ArchState, type Patch } from "./archState";
+  import { fileQuery, matches, marked, SEARCH_DEBOUNCE_MS, searchOptions, type OptionGroup } from "./archSearch";
+  import { CLEAR, escapePatch, select, selectEdge, toggled, type MapLens, type ArchState, type Patch } from "./archState";
   import { BUTTON } from "./archStyle";
-  import { compareNote, FINDING_CHIP, FINDING_TONE, legendItems, metaRowCount, overlayNote, runtimeHint } from "./archText";
+  import { compareNote, FINDING_CHIP, FINDING_TONE, filesText, legendItems, metaRowCount, nameOf, overlayNote, runtimeHint, UPWARD } from "./archText";
   import type { ArchView } from "./archView.svelte";
 
   interface Props {
@@ -24,9 +25,10 @@
     state: ArchState;
     onchange: (patch: Patch) => void;
     docHref?: (id: string) => string;
+    draftHref?: string;
     project?: { name: string; remote?: string | null } | null;
   }
-  const { view, state: at, onchange, docHref = () => "#", project = null }: Props = $props();
+  const { view, state: at, onchange, docHref = () => "#", draftHref = "#", project = null }: Props = $props();
 
   const KINDS: readonly ArchFindingKind[] = ["port_bypass", "layering", "unreferenced_folder", "central_part"];
   const PANEL_RESERVE = 352;
@@ -47,13 +49,21 @@
           addedBypasses: drawn?.newBypasses,
           metaRows: metaRowCount(overlays),
           hide: at.hide,
+          layersDeclared: map.layersDeclared,
         })
       : null,
   );
   const shownCompare = $derived(compare && !compare.extracting && !compare.error ? compare : null);
   const bypassed = $derived(new Map<string, Link>((layout?.calls ?? []).filter((call) => call.bypass).map((call) => [call.key, call])));
+  const upward = $derived(new Map<string, Link>((layout?.calls ?? []).filter((call) => call.upward !== null).map((call) => [call.key, call])));
+  const upwardKind = $derived(layout?.calls.find((call) => call.upward !== null)?.upward ?? null);
   const tiles = $derived(layout ? layout.bands.flatMap((band) => band.tiles) : []);
-  const hits = $derived(new Set(at.q.trim() === "" ? [] : tiles.filter((tile) => matches(tile, at.q)).map((tile) => tile.id)));
+  const pathsOf = $derived(new Map((map?.parts ?? []).map((part) => [part.id, part.paths])));
+  const searchable = $derived([
+    ...tiles.map((tile) => ({ id: tile.id, label: tile.label, paths: pathsOf.get(tile.id) ?? [] })),
+    ...(map?.parts ?? []).filter((part) => !tiles.some((tile) => tile.id === part.id)),
+  ]);
+  const hits = $derived(new Set(at.q.trim() === "" ? [] : searchable.filter((item) => tiles.some((tile) => tile.id === item.id) && matches(item, at.q)).map((item) => item.id)));
   const selectedCall = $derived.by(() => {
     const edge = at.edge;
     if (!edge || !layout) return null;
@@ -66,18 +76,20 @@
     return known ? id : null;
   });
   const focus = $derived(
-    map && layout ? focusOf({ ...at, part: selectedPart, edge: selectedCall ? at.edge : null }, layout.calls, map.findings, bypassed) : null,
+    map && layout ? focusOf({ ...at, part: selectedPart, edge: selectedCall ? at.edge : null }, layout.calls, map.findings, bypassed, upward) : null,
   );
   const chips = $derived(
     map
-      ? KINDS.map((kind) => ({ kind, count: map.findings.filter((finding) => finding.kind === kind && finding.parts.length > 0).length })).filter(
-          (chip) => chip.count > 0,
-        )
+      ? KINDS.map((kind) => {
+          const count = kind === "layering" ? upward.size : map.findings.filter((finding) => finding.kind === kind && finding.parts.length > 0).length;
+          const up = kind === "layering" && upwardKind ? UPWARD[upwardKind] : null;
+          return { kind, count, text: up ? up.chip : FINDING_CHIP[kind], dot: up ? up.color : DOT[FINDING_TONE[kind]] };
+        }).filter((chip) => chip.count > 0)
       : [],
   );
   const lenses = $derived.by(() => {
     if (!map) return [];
-    const out: { lens: ArchLens; label: string }[] = [{ lens: "map", label: "Map" }];
+    const out: { lens: MapLens; label: string }[] = [{ lens: "map", label: "Map" }];
     if (map.prs.length > 0) out.push({ lens: "pr", label: "Compare to a PR" });
     if (map.release) out.push({ lens: "release", label: `Since ${map.release}` });
     out.push({ lens: "docs", label: "Doc freshness" });
@@ -98,15 +110,23 @@
   let draft = $state<string | null>(null);
   let searching = $state(false);
   let active = $state(0);
+  let asked = $state<string | null>(null);
+  let pending: ReturnType<typeof setTimeout> | undefined;
   const query = $derived(draft ?? at.q);
-  const searchable = $derived([...tiles, ...(map?.parts ?? []).filter((part) => !tiles.some((tile) => tile.id === part.id))]);
-  const found = $derived(searchParts(searchable, query));
+  const fileHits = $derived(view.files(asked));
+  const found = $derived(searchOptions(searchable, fileHits?.files ?? [], query));
+  const groups = $derived(
+    (["parts", "paths", "files"] as const)
+      .map((group) => ({ group, options: found.map((option, index) => ({ option, index })).filter(({ option }) => option.group === group) }))
+      .filter((held) => held.options.length > 0),
+  );
   const listed = $derived(searching && query.trim() !== "");
+  const GROUP_TITLE: Readonly<Record<OptionGroup, string>> = { parts: "Parts", paths: "Paths a part covers", files: "Files" };
 
   const theme = $derived(themeByName(sessionResource.theme));
   const panelShown = $derived(!at.full || selectedCall !== null || selectedPart !== null);
 
-  function choose(next: ArchLens) {
+  function choose(next: MapLens) {
     if (next === lens) return;
     onchange({ ...CLEAR, lens: next, pr: next === "pr" ? (at.pr ?? view.firstPr()) : null });
     if (next === "release") void view.askCompare();
@@ -127,9 +147,14 @@
     draft = event.currentTarget.value;
     active = 0;
     onchange({ q: draft });
+    clearTimeout(pending);
+    const next = fileQuery(draft);
+    pending = setTimeout(() => (asked = next), SEARCH_DEBOUNCE_MS);
   }
 
   function picked(id: string) {
+    clearTimeout(pending);
+    asked = null;
     draft = null;
     searching = false;
     search?.blur();
@@ -146,6 +171,8 @@
       picked(found[active].id);
     } else if (event.key === "Escape") {
       event.preventDefault();
+      clearTimeout(pending);
+      asked = null;
       draft = null;
       searching = false;
       search?.blur();
@@ -180,10 +207,14 @@
   const lensClass = (on: boolean) =>
     `rounded-[5px] px-2.5 py-[3px] text-[12.5px] font-medium whitespace-nowrap ${on ? "bg-surface text-fg shadow-[0_0_0_1px_var(--color-border)]" : "text-fg-3 hover:text-fg-2"}`;
   const chipClass = "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-px text-[12px]";
-  const hitPlace = (id: string) => {
-    const part = map?.parts.find((held) => held.id === id);
+  const hitPlace = (group: OptionGroup, id: string) => {
+    if (!map) return "";
+    if (group === "paths") return nameOf(id, map);
+    if (group === "files") return `in ${nameOf(id, map)}`;
+    const part = map.parts.find((held) => held.id === id);
     if (!part) return "Outside system";
-    return at.hide.includes(part.layer) ? `${part.layer}, hidden` : part.layer;
+    const layer = part.layer || "Unlayered";
+    return at.hide.includes(part.layer) ? `${layer}, hidden` : `${layer}, ${filesText(part.files)}`;
   };
 </script>
 
@@ -206,7 +237,7 @@
           {repoHomeTitle(project)}
         </span>
       {/if}
-      <div class="flex gap-0.5 rounded-[7px] bg-card p-0.5" role="group" aria-label="Lens" data-testid="arch-lenses">
+      <div class="flex gap-0.5 rounded-[7px] bg-card p-0.5" role="group" aria-label="Map lens" data-testid="arch-lenses">
         {#each lenses as item (item.lens)}
           <button type="button" class={lensClass(lens === item.lens)} aria-pressed={lens === item.lens} onclick={() => choose(item.lens)}
             >{item.label}</button
@@ -237,9 +268,9 @@
         <input
           bind:this={search}
           class="w-52 rounded-md border border-border bg-bg py-1 pr-7 pl-6 text-[12.5px] text-fg outline-none focus:border-accent-border"
-          placeholder="Find a part"
+          placeholder="Find a part or path"
           autocomplete="off"
-          aria-label="Find a part"
+          aria-label="Find a part or path"
           value={query}
           oninput={typed}
           onfocus={() => (searching = true)}
@@ -252,27 +283,32 @@
         />
         <kbd class="pointer-events-none absolute top-[5px] right-[7px] rounded border border-border bg-surface px-1 font-mono text-[10.5px] text-muted">/</kbd>
         {#if listed}
-          <div class="absolute top-[30px] left-0 z-30 w-[340px] rounded-lg border border-border bg-card p-1 text-[12.5px] shadow-xl" role="listbox" data-testid="arch-search-list">
+          <div class="absolute top-[30px] left-0 z-30 w-[470px] rounded-lg border border-border bg-card p-1 text-[12.5px] shadow-xl" role="listbox" data-testid="arch-search-list">
             {#if found.length === 0}
-              <div class="px-2 pt-1.5 pb-0.5 text-[11.5px] text-muted">No part matches.</div>
+              <div class="px-2 pt-1.5 pb-0.5 text-[11.5px] text-muted">No part or path matches.</div>
             {:else}
-              <div class="px-2 pt-1.5 pb-0.5 text-[11.5px] text-muted">Parts</div>
-              {#each found as hit, index (hit.id)}
-                {@const mark = marked(hit.field === "label" ? hit.label : hit.id, query)}
-                <button
-                  type="button"
-                  role="option"
-                  aria-selected={index === active}
-                  class="flex w-full items-baseline gap-2 rounded-[5px] px-2 py-1 text-left {index === active ? 'bg-hover' : ''}"
-                  onmousedown={(event) => {
-                    event.preventDefault();
-                    picked(hit.id);
-                  }}
-                  data-testid="arch-search-hit"
-                >
-                  <span class="truncate">{mark.before}<span class="text-accent">{mark.match}</span>{mark.after}</span>
-                  <span class="ml-auto shrink-0 text-[11.5px] text-muted">{hitPlace(hit.id)}</span>
-                </button>
+              {#each groups as held (held.group)}
+                <div class="px-2 pt-1.5 pb-0.5 text-[11.5px] text-muted" data-testid="arch-search-group">{GROUP_TITLE[held.group]}</div>
+                {#each held.options as { option, index } (option.key)}
+                  {@const mark = marked(option.text, query)}
+                  <button
+                    type="button"
+                    role="option"
+                    aria-selected={index === active}
+                    class="flex w-full items-baseline gap-2 rounded-[5px] px-2 py-1 text-left {index === active ? 'bg-hover' : ''}"
+                    onmousedown={(event) => {
+                      event.preventDefault();
+                      picked(option.id);
+                    }}
+                    data-testid="arch-search-hit"
+                    data-group={option.group}
+                  >
+                    <span class="min-w-0 truncate {option.group === 'parts' ? '' : 'font-mono text-[11.5px] text-fg-2'}"
+                      >{mark.before}<span class="text-accent">{mark.match}</span>{mark.after}</span
+                    >
+                    <span class="ml-auto shrink-0 text-[11.5px] text-muted">{hitPlace(option.group, option.id)}</span>
+                  </button>
+                {/each}
               {/each}
             {/if}
           </div>
@@ -312,8 +348,8 @@
               onclick={() => onchange({ ...CLEAR, only: toggled(at.only, chip.kind) })}
               data-testid="arch-finding-chip"
             >
-              <span class="h-[7px] w-[7px] rounded-full" style:background={DOT[FINDING_TONE[chip.kind]]}></span>
-              {FINDING_CHIP[chip.kind]}
+              <span class="h-[7px] w-[7px] rounded-full" style:background={chip.dot}></span>
+              {chip.text}
               <span class="font-mono text-[11px] text-muted">{chip.count}</span>
             </button>
           {/each}
@@ -365,7 +401,7 @@
           {/if}
         </div>
         <div class="flex flex-none items-center gap-4 border-t border-line bg-bg px-3.5 py-1.5 text-[11.5px] text-fg-3" data-testid="arch-legend">
-          {#each legendItems(lens) as item (item.text)}
+          {#each legendItems(lens, upwardKind) as item (item.text)}
             <span class="flex items-center gap-1.5 whitespace-nowrap">
               {#if item.mark === "box"}
                 <span class="inline-block h-[9px] w-3 rounded-[3px] border-[1.5px]" style:border-color={item.color}></span>
@@ -393,7 +429,9 @@
         {#if selectedCall}
           <CallPanel call={selectedCall} {map} overlay={drawn} {onchange} />
         {:else if selectedPart !== null && layout}
-          <PartPanel id={selectedPart} {map} calls={layout.calls} overlay={drawn} trace={at.trace} {docHref} {onchange} />
+          <PartPanel id={selectedPart} {map} calls={layout.calls} overlay={drawn} trace={at.trace} {docHref} {draftHref} {onchange} />
+        {:else if lens === "docs"}
+          <DocsPanel {map} onrefresh={(ids) => view.refreshDocs(ids)} />
         {:else}
           <ArchFindings
             {map}

@@ -5,7 +5,7 @@ import type { ArchCompare } from "$lib/protocol/generated/ArchCompare";
 import type { ArchMap } from "$lib/protocol/generated/ArchMap";
 import type { Command } from "$lib/protocol/generated/Command";
 import type { ResourceKey } from "$lib/protocol/generated/ResourceKey";
-import type { ArchLens } from "./archState";
+import type { MapLens } from "./archState";
 import { compareNote } from "./archText";
 import { LEDGER_ROOT, ledgerCompare, ledgerMap } from "./archFixture";
 
@@ -22,10 +22,13 @@ plugin({
 
 const { ArchView } = await import("./archView.svelte");
 
-function backend(map: ArchMap, fail: boolean, shown: { lens: ArchLens; pr: number | null } = { lens: "release", pr: null }) {
+function backend(map: ArchMap, fail: boolean, shown: { lens: MapLens; pr: number | null } = { lens: "release", pr: null }) {
   const sent: Command[] = [];
   const resources = {
-    read: (key: ResourceKey) => (key.kind === "arch_map" ? { key, version: 1, value: { kind: "arch_map" as const, ...map } } : undefined),
+    read: (key: ResourceKey) => {
+      if (key.kind === "arch_files") return { key, version: 1, value: { kind: "arch_files" as const, query: key.query, files: [{ path: "src/payments/refund.ts", part: "payments" }], more: false } };
+      return key.kind === "arch_map" ? { key, version: 1, value: { kind: "arch_map" as const, ...map } } : undefined;
+    },
     send: (command: Command) => {
       sent.push(command);
       return fail ? Promise.reject(new Error("service down")) : Promise.resolve({ changed: [], created: "0" });
@@ -93,5 +96,20 @@ describe("ArchView lens", () => {
     await view.askCompare();
     await view.askCompare();
     expect(sent.map((command) => command.kind)).toEqual(["compare_arch"]);
+  });
+});
+
+describe("ArchView files and docs", () => {
+  it("reads the file search for a query, and nothing without one", () => {
+    const { view } = backend(ledgerMap, false);
+    expect(view.files(null)).toBeNull();
+    expect(view.files("refund")?.files).toEqual([{ path: "src/payments/refund.ts", part: "payments" }]);
+  });
+
+  it("asks the service to refresh the out-of-date docs, and sends nothing for none", async () => {
+    const { sent, view } = backend(ledgerMap, false);
+    await view.refreshDocs([]);
+    await view.refreshDocs(["ledger-store"]);
+    expect(sent).toEqual([{ kind: "refresh_knowledge", remote: "northwind/ledger", root: LEDGER_ROOT, docIds: ["ledger-store"] }]);
   });
 });

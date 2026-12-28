@@ -7,8 +7,8 @@
   import { findingCall } from "./archFocus";
   import type { CallModel } from "./archLayout";
   import { select, selectEdge, type Patch } from "./archState";
-  import { BUTTON, FINDING_BORDER, HEADING, LINK } from "./archStyle";
-  import { FINDING_TONE, findingTitle, joinNames, labelsOf, mapStatus, reviewTold } from "./archText";
+  import { BUTTON, FINDING_BORDER, HEADING, LINK, PATHS } from "./archStyle";
+  import { FINDING_TONE, findingText, findingTitle, joinNames, labelsOf, mapStatus, pathList, reviewTold } from "./archText";
 
   interface Props {
     map: ArchMap;
@@ -58,15 +58,17 @@
     <ul class="m-0 flex list-none flex-col gap-2.5 p-0" data-testid="arch-findings">
       {#each map.findings as finding, index (index)}
         {@const jump = target(finding)}
+        {@const paths = pathList(finding.paths)}
         <li class="flex flex-col gap-0.5 border-l-2 py-0.5 pl-2.5 text-[12.5px] {FINDING_BORDER[FINDING_TONE[finding.kind]]}">
           <span class="font-semibold {finding.kind === 'port_bypass' ? 'text-error' : 'text-fg'}">{findingTitle(finding.kind, finding.checkFirst)}</span>
-          <span class="text-fg-2">{finding.summary}</span>
-          {#if finding.parts.length > 0}
+          <span class="text-fg-2">{findingText(finding, map)}</span>
+          {#if finding.parts.length > 0 && finding.kind !== "port_bypass"}
             <span class="text-[12px] text-fg-3">Parts: {joinNames(labelsOf(finding.parts, map))}</span>
           {/if}
-          {#if finding.paths.length > 0}
-            <span class="truncate font-mono text-[11px] text-muted" title={finding.paths.join("\n")}>
-              {finding.paths.slice(0, 2).join(", ")}{finding.paths.length > 2 ? ` and ${finding.paths.length - 2} more` : ""}
+          {#if paths.shown.length > 0}
+            <span class="flex flex-col {PATHS}" title={finding.paths.join("\n")} data-testid="arch-finding-paths">
+              {#each paths.shown as path (path)}<span class="truncate">{path}</span>{/each}
+              {#if paths.more > 0}<span>and {paths.more} more</span>{/if}
             </span>
           {/if}
           {#if jump}
