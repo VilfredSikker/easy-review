@@ -112,6 +112,14 @@ describe("searching a diff whose files are not loaded yet", () => {
     expect(await page.locator("[data-usage-idx]").count()).toBe(1);
   }, 40_000);
 
+  it("labels a usage list that hit the match cap with the cap", async () => {
+    const crowded = file("crowded", Array.from({ length: 2600 }, (_, i) => `needle(${i}, needle);`));
+    await open({ tabs: { 1: [file("aa"), crowded] } });
+    await shown("line 0");
+    await drive((h) => h.usages("needle"));
+    await page.getByText("5000+ usages").waitFor({ timeout: 20_000 });
+  }, 60_000);
+
   it("says how many files are still being searched", async () => {
     await open({ tabs: { 1: withNeedle() } });
     await shown("line 0");

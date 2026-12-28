@@ -70,6 +70,7 @@ export interface UsageGroup {
 export interface GroupedUsages {
   groups: UsageGroup[];
   total: number;
+  matches: number;
   shown: number;
 }
 
@@ -86,11 +87,12 @@ export function groupUsagesByFile(usages: UsageLine[], cap = 100): GroupedUsages
     }
     shown++;
   }
-  return { groups, total: usages.length, shown };
+  const matches = usages.reduce((n, u) => n + u.ranges.length, 0);
+  return { groups, total: usages.length, matches, shown };
 }
 
-export function usageCountLabel(total: number, capped: boolean): string {
-  return `${total}${capped ? "+" : ""} ${total === 1 && !capped ? "usage" : "usages"}`;
+export function usageCountLabel(matches: number, capped: boolean): string {
+  return `${matches}${capped ? "+" : ""} ${matches === 1 && !capped ? "usage" : "usages"}`;
 }
 
 export function usageOverflowLabel(overflow: number, capped: boolean): string {
