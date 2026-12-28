@@ -14,7 +14,7 @@ export function nameShownTab(active: () => TabKey | null): void {
 
 const shown = () => ({ tab: activeTab() });
 
-type SourceAt = { path: string | null; line: number | null };
+export type SourceAt = { path: string | null; line: number | null };
 
 export function selectedSource(snap: PageView | null): SourceAt {
   const file = snap?.files[snap.selected_file];

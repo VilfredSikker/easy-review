@@ -538,17 +538,9 @@ fn main() {
     let bg_fetched_at = Arc::clone(&pr_cache_fetched_at);
     let bg_owner = Arc::clone(&app_owner);
     let bg_desktop_rev = Arc::clone(&desktop_revision);
-    let bg_handle = Arc::clone(&tauri_app_handle);
     let bg_state = state.clone();
     let bg_github = ports.github.background();
-    std::thread::spawn(move || {
-        for _ in 0..200 {
-            if bg_handle.lock().ok().and_then(|g| g.clone()).is_some() {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(50));
-        }
-
+    let pr_sweep = move || {
         let run_refresh = || {
             let refresh = bg_owner.begin_pr_list_refresh();
             let failed = bg_owner.refresh_prs(Arc::clone(&bg_github));
@@ -646,7 +638,7 @@ fn main() {
                 }
             }
         }
-    });
+    };
 
     let meta_owner = Arc::clone(&app_owner);
     let meta_desktop_rev = Arc::clone(&desktop_revision);
@@ -779,6 +771,7 @@ fn main() {
                 }
                 native_notify::initialize(app.handle());
                 er_desktop::app_owner::startup::flush_pending_notifications(&state);
+                std::thread::spawn(pr_sweep);
                 {
                     use er_desktop::resources::tick;
                     let desktop = state.inner().clone();

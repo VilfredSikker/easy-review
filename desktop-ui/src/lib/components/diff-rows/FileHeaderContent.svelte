@@ -4,8 +4,8 @@
   import { app } from "$lib/stores/app.svelte";
   import { pageView } from "$lib/stores/pageView.svelte";
   import { fileAtPath } from "$lib/fileLookup";
-  import { asErError } from "$lib/protocol/client";
-  import { openSource as openFile, selectedSource } from "$lib/tabCommands";
+  import { selectedSource } from "$lib/tabCommands";
+  import { openSourceAt } from "$lib/sourceOpen";
   import type { CrossFileFlatRow } from "$lib/diffRenderModel";
   import { documentPreviewKind } from "$lib/documentPreview";
   import type { DocumentViewMode } from "$lib/documentPreviewCache";
@@ -94,14 +94,7 @@
 
   async function openSource(e: MouseEvent) {
     e.stopPropagation();
-    try {
-      const res = await openFile("open_source", selectedSource(pageView.current));
-      if (res.kind === "needs_checkout") {
-        app.showToast("info", "Create editable worktree to open locally");
-      }
-    } catch (err) {
-      app.showToast("error", `VS Code: ${asErError(err).message}`);
-    }
+    await openSourceAt(selectedSource(pageView.current), app.showToast.bind(app));
   }
 </script>
 

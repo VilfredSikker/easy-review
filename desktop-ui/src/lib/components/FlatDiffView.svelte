@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, tick, untrack } from "svelte";
-  import { openSource as openFile, selectedSource } from "$lib/tabCommands";
+  import { selectedSource } from "$lib/tabCommands";
+  import { openSourceAt } from "$lib/sourceOpen";
   import { devHeightProbeOn } from "$lib/dev/heightProbe";
   import { app, type DiffViewMode } from "$lib/stores/app.svelte";
   import { pageView } from "$lib/stores/pageView.svelte";
@@ -2003,10 +2004,7 @@
         </button>
         <button type="button"
           class="px-2 py-1 text-xs text-fg-3 hover:bg-hover rounded"
-          onclick={async () => {
-            const res = await openFile("open_source", selectedSource(snapshot));
-            if (res.kind === "needs_checkout") app.showToast("info", "Create editable worktree to open locally");
-          }}
+          onclick={() => openSourceAt(selectedSource(snapshot), app.showToast.bind(app))}
         >
           Open source
         </button>

@@ -19,6 +19,7 @@ export interface FakeScenario {
   sidebarPr?: boolean;
   commits?: number;
   selectedCommit?: number;
+  terminalEditor?: string;
 }
 
 export interface FakeControl {
@@ -484,6 +485,8 @@ export function installFakeBackend(scenario: FakeScenario): void {
     if (cmd === "browser_lease_acquire") return { lease: 1, pagesPreserved: true };
     if (cmd === "export_review") return EXPORTED_REVIEW;
     if (cmd === "export_review_to_file") return "/work/northwind/ledger/review.md";
+    if (cmd === "open_source" && scenario.terminalEditor) return { kind: "terminal_editor", target: scenario.terminalEditor };
+    if (cmd === "open_in_vscode") return { kind: "opened_local", target: `/northwind/${args?.path ?? ""}` };
     return null;
   }
 

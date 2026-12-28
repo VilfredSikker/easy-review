@@ -1,11 +1,10 @@
 import { tick } from "svelte";
-import { asErError } from "$lib/protocol/client";
 import { app } from "$lib/stores/app.svelte";
 import { pageView } from "$lib/stores/pageView.svelte";
 import type { DiffLists } from "$lib/diffList/diffLists.svelte";
 import type { Navigator } from "$lib/nav/navigator";
 import { showPage } from "$lib/nav/entryPoints";
-import { openSource as openFile } from "$lib/tabCommands";
+import { openSourceAt } from "$lib/sourceOpen";
 import type { FileView } from "$lib/pageTypes";
 
 export function wantsSource(e: MouseEvent | KeyboardEvent | undefined): boolean {
@@ -14,12 +13,7 @@ export function wantsSource(e: MouseEvent | KeyboardEvent | undefined): boolean 
 
 async function openSource(file: FileView): Promise<void> {
   await app.cmd("select_file", { idx: file.source_index });
-  try {
-    const res = await openFile("open_source", { path: file.path, line: file.hunks[0]?.new_start ?? null });
-    if (res.kind === "needs_checkout") app.showToast("info", "Create editable worktree to open locally");
-  } catch (err) {
-    app.showToast("error", `Open source: ${asErError(err).message}`);
-  }
+  await openSourceAt({ path: file.path, line: file.hunks[0]?.new_start ?? null }, app.showToast.bind(app));
 }
 
 export async function openOverviewFile(

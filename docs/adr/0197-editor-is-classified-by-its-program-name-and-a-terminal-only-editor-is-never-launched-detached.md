@@ -17,6 +17,7 @@ Both front ends open a file at a line in the person's editor. The TUI can lend i
 - **A program path that exists on disk is one word,** so a path with a space needs no quoting. Otherwise `$EDITOR` is split the way a shell would split it, and an unbalanced quote leaves it whole.
 - **The TUI lends its terminal to any editor not known to open its own window.** A short list of windowed editors (`WINDOWED_EDITORS`) is the exception.
 - **The desktop refuses only an editor that cannot open a window.** A detached launch runs with no stdin or stdout, which a terminal editor reads as end of input: it exits at once while the desktop reports the file opened. So the launch answers an error naming the editor when its stem is on the terminal-only list (`TERMINAL_ONLY_EDITORS`), or when it is `emacs` or `emacsclient` with a terminal flag. Every other editor is launched, because plain Emacs, `emacsclient -c` and editors nobody listed open a window of their own on a desktop with a display.
+- **The desktop offers VS Code for an editor it refuses.** The open answers that the editor runs in a terminal, naming it, rather than failing, and the page shows that with a button that opens the same file and line in VS Code. VS Code is the offer because it is the editor an unset `$EDITOR` already means, and the desktop already has its own command for it.
 
 ## Consequences
 
