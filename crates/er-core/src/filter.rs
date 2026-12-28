@@ -102,7 +102,17 @@ impl FilterRule {
     }
 }
 
+#[derive(Debug, Clone, Default)]
+pub struct ReadFilter {
+    pub rules: Vec<FilterRule>,
+    pub unread: Vec<String>,
+}
+
 pub fn parse_filter_expr(expr: &str) -> Vec<FilterRule> {
+    read_filter_expr(expr).rules
+}
+
+pub fn read_filter_expr(expr: &str) -> ReadFilter {
     const LIST_PREFIXES: [&str; 3] = ["risk:", "importance:", "kind:"];
 
     // ADR 0168
@@ -113,6 +123,7 @@ pub fn parse_filter_expr(expr: &str) -> Vec<FilterRule> {
     }
 
     let mut rules: Vec<FilterRule> = Vec::new();
+    let mut unread: Vec<String> = Vec::new();
     let mut open: Option<OpenList> = None;
     for segment in expr.split(',') {
         let segment = segment.trim();
@@ -156,6 +167,9 @@ pub fn parse_filter_expr(expr: &str) -> Vec<FilterRule> {
                 rules.push(rule);
                 rules.len() - 1
             });
+            if rule.is_none() {
+                unread.push(segment.to_string());
+            }
             open = Some(OpenList {
                 prefix,
                 include,
@@ -182,11 +196,12 @@ pub fn parse_filter_expr(expr: &str) -> Vec<FilterRule> {
             continue;
         }
 
-        if let Ok(pattern) = Pattern::new(body) {
-            rules.push(FilterRule::Glob { include, pattern });
+        match Pattern::new(body) {
+            Ok(pattern) => rules.push(FilterRule::Glob { include, pattern }),
+            Err(_) => unread.push(segment.to_string()),
         }
     }
-    rules
+    ReadFilter { rules, unread }
 }
 
 fn risk_value(value: &str) -> Option<RiskLevel> {
@@ -334,6 +349,7 @@ pub fn apply_filter_with_kinds(
     !excluded
 }
 
+// ADR 0168
 fn matches_rule_with_context(
     rule: &FilterRule,
     file: &DiffFile,
@@ -341,30 +357,6 @@ fn matches_rule_with_context(
     importance: Option<&RiskRules>,
     file_kinds: Option<&FileKindRepoConfig>,
 ) -> bool {
-    match rule {
-        FilterRule::Risk { levels, .. } => {
-            if let Some(review) = review {
-                if let Some(fr) = review.files.get(&file.path) {
-                    return levels.contains(&fr.risk);
-                }
-            }
-            false
-        }
-        FilterRule::Importance { tiers, .. } => {
-            let tier = importance.map_or(RiskTier::Ai, |rules| rules.tier_of(&file.path));
-            tiers.contains(&tier)
-        }
-        FilterRule::Kind { kinds, .. } => {
-            let kind =
-                file_kinds.map_or_else(|| classify_path(&file.path), |k| k.classify(&file.path));
-            kinds.contains(&kind)
-        }
-        _ => matches_rule(rule, file),
-    }
-}
-
-// ADR 0168
-fn matches_rule(rule: &FilterRule, file: &DiffFile) -> bool {
     match rule {
         FilterRule::Glob { pattern, .. } => pattern.matches_with(&file.path, MATCH_OPTIONS),
         FilterRule::Substring { needle, .. } => file.path.to_lowercase().contains(needle),
@@ -376,9 +368,18 @@ fn matches_rule(rule: &FilterRule, file: &DiffFile) -> bool {
                 SizeOp::LessThan => changed < *threshold,
             }
         }
-        FilterRule::Risk { .. } => true,
-        FilterRule::Importance { tiers, .. } => tiers.contains(&RiskTier::Ai),
-        FilterRule::Kind { kinds, .. } => kinds.contains(&classify_path(&file.path)),
+        FilterRule::Risk { levels, .. } => review
+            .and_then(|review| review.files.get(&file.path))
+            .is_some_and(|fr| levels.contains(&fr.risk)),
+        FilterRule::Importance { tiers, .. } => {
+            let tier = importance.map_or(RiskTier::Ai, |rules| rules.tier_of(&file.path));
+            tiers.contains(&tier)
+        }
+        FilterRule::Kind { kinds, .. } => {
+            let kind =
+                file_kinds.map_or_else(|| classify_path(&file.path), |k| k.classify(&file.path));
+            kinds.contains(&kind)
+        }
     }
 }
 
@@ -535,10 +536,40 @@ mod tests {
     }
 
     #[test]
-    fn parse_invalid_glob_silently_skipped() {
-        let rules = parse_filter_expr("[invalid, *.rs");
-        assert_eq!(rules.len(), 1);
-        assert!(matches!(&rules[0], FilterRule::Glob { include: true, .. }));
+    fn an_invalid_glob_is_dropped_and_reported() {
+        let read = read_filter_expr("[invalid, *.rs");
+        assert_eq!(read.rules.len(), 1);
+        assert!(matches!(
+            &read.rules[0],
+            FilterRule::Glob { include: true, .. }
+        ));
+        assert_eq!(read.unread, ["[invalid"]);
+    }
+
+    #[test]
+    fn a_list_whose_first_value_does_not_read_is_reported() {
+        let read = read_filter_expr("-kind:bogus,test, +risk:critical, importance:nope");
+        assert_eq!(
+            read.unread,
+            ["-kind:bogus", "+risk:critical", "importance:nope"]
+        );
+        assert!(matches!(
+            read.rules.as_slice(),
+            [FilterRule::Kind { include: false, kinds }] if kinds == &[FileKind::Test]
+        ));
+    }
+
+    #[test]
+    fn a_readable_expression_reports_nothing() {
+        for expr in [
+            "",
+            "-risk:info,auth",
+            "kind:test,docs",
+            "*.rs, >10, added, +",
+            "Regi",
+        ] {
+            assert!(read_filter_expr(expr).unread.is_empty(), "{expr}");
+        }
     }
 
     #[test]

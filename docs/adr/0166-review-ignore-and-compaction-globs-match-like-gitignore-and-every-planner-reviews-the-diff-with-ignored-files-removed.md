@@ -21,7 +21,7 @@ Where the filter applied was never written down, and the planners drifted. Valid
 
 ## Consequences
 
-- A pattern the matcher reads literally, such as one using `[...]`, matches only that literal text. Nothing rejects or warns on it yet.
+- A pattern the matcher reads literally (`[...]`, `{a,b}`, a leading `!` or a `\`) matches only that literal text. The settings page warns as such a pattern is typed and marks a saved one Literal, but it still accepts it, because a bracket can be part of a real file name, such as `pages/[id].tsx`.
 - One matcher serves the map page, review-ignore and compaction, so a change to its syntax changes all three.
 - Validate no longer checks GitHub comments or accepted findings that sit on ignored files, because their hunks are not in the prepared diff. If that check is wanted, it has to prepare its own diff in a separate input directory, as the Tour does, never over the bucket's.
 - Changing a project's globs changes the filtered hash, so the next run is a new generation even when the view's diff did not move.
