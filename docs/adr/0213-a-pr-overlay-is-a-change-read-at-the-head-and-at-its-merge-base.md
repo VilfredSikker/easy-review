@@ -30,13 +30,15 @@ present at the base and gone at the head.
 
 **The base is read in parallel with the head, and held in memory, never
 stored.** When the merge base is the commit of the stored default-branch map,
-and that map came from the current extractor, that map is the base. Otherwise a stored run at that commit is used, and
-failing both, the extractor runs at the merge base with no `--base`. The head
-and the base extractions run at once, so an overlay costs one extraction's
-time, not two. The last two bases are kept in memory. They are not written to
-the `arch-map` cache, because its newest run is what the map, the prompt
-section and the file search read (ADR 0158): a stored merge base would
-become "the map".
+and that map came from the current extractor, that map is the base. Otherwise
+a stored run at that commit is used, but only one the current extractor made
+by extracting: an imported run, or one from an older extractor, is never the
+base. Failing both, the extractor runs at the merge base with no `--base`. The
+head and the base extractions run at once, so an overlay costs one
+extraction's time, not two. The last two bases are kept in memory. They are
+not written to the `arch-map` cache, because its newest run is what the map,
+the prompt section and the file search read (ADR 0158): a stored merge base
+would become "the map".
 
 **A failed base does not hide the head.** The overlay still draws the calls
 the head adds, and says the base was not read. An extraction with no change

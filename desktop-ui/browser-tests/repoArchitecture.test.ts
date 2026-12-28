@@ -291,13 +291,14 @@ describe("repo architecture page", () => {
     const none = page.getByTestId("arch-no-map");
     expect(await none.getByRole("heading").textContent()).toBe("No map of northwind/ledger yet");
     expect(await none.getByRole("button", { name: "Import architecture.json" }).count()).toBe(1);
+    expect(await page.getByTestId("arch-panel").isHidden()).toBe(true);
     await none.getByRole("button", { name: "Extract the map" }).click();
     await page.waitForFunction(() =>
       (Reflect.get(window, "__fakeBackend") as { requests: { command: string | null }[] }).requests.some((r) => r.command === "extract_arch"),
     );
     await page.close();
 
-    await open({ ...empty, runtime: "missing", error: "er Map needs node 18 or later, or bun, on PATH" }, {}, "/repo/ledger/architecture", "arch-no-runtime");
+    await open({ ...empty, runtime: "missing", error: "er Map needs Node 18 or later, or Bun, on PATH" }, {}, "/repo/ledger/architecture", "arch-no-runtime");
     const missing = page.getByTestId("arch-no-runtime");
     expect(await missing.getByRole("heading").textContent()).toBe("er Map needs Node 18 or later, or Bun");
     expect(await missing.getByRole("button", { name: "Import architecture.json" }).count()).toBe(1);

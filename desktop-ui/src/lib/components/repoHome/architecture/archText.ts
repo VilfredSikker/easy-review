@@ -125,7 +125,7 @@ export function mapStatus(map: ArchMap): string {
 }
 
 export function runtimeHint(map: ArchMap): string | null {
-  return map.runtime === "missing" ? "er Map runs on node 18 or later, or bun. Install one and put it on your PATH, then extract again." : null;
+  return map.runtime === "missing" ? "er Map runs on Node 18 or later, or Bun. Install one and put it on your PATH, then extract again." : null;
 }
 
 export function labelsOf(ids: readonly string[], map: Pick<ArchMap, "parts">): string[] {

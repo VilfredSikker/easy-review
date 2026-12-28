@@ -147,7 +147,8 @@
   const GROUP_TITLE: Readonly<Record<OptionGroup, string>> = { parts: "Parts", paths: "Paths a part covers", files: "Files" };
 
   const theme = $derived(themeByName(sessionResource.theme));
-  const panelShown = $derived(!at.full || selectedCall !== null || selectedPart !== null);
+  const mapless = $derived(map !== null && !map.commit && unfetched === null && !(layout && layout.layers.length > 0));
+  const panelShown = $derived(!mapless && (!at.full || selectedCall !== null || selectedPart !== null));
 
   function choose(next: MapLens) {
     if (next === lens) return;

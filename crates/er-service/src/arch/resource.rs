@@ -24,7 +24,7 @@ pub use compare::{
 
 pub const FETCH_IT: &str = "Open the PR to fetch it";
 pub const NOT_LISTED: &str = "This pull request is not in the list";
-pub const NO_RUNTIME: &str = "er Map needs node 18 or later, or bun, on PATH";
+pub const NO_RUNTIME: &str = "er Map needs Node 18 or later, or Bun, on PATH";
 pub const MAX_FILE_HITS: usize = 20;
 const MODELS: [&str; 2] = ["architecture.json", ".architecture.json"];
 const MAX_MODEL_BYTES: usize = 1_000_000;
