@@ -37,17 +37,10 @@
 
   const nav = getNavigator();
 
-  interface PinnedItem {
-    id: string;
-    title: string;
-    age: string;
-  }
-
   interface Props {
     collapsed?: boolean;
-    pinnedOverride?: PinnedItem[];
   }
-  const { collapsed = false, pinnedOverride }: Props = $props();
+  const { collapsed = false }: Props = $props();
 
   const snapshot = $derived(pageView.current);
   const theme = $derived(themeByName(sessionResource.theme));
@@ -129,7 +122,6 @@
     currentWorktree ? projectFromPath(currentWorktree.path) : "current",
   );
 
-  const pinned = $derived<PinnedItem[]>(pinnedOverride ?? []);
   let expandedProject = $state<string | null>(null);
   let pendingBranchKey = $state<string | null>(null);
   let pendingPrKey = $state<string | null>(null);
@@ -912,21 +904,6 @@
       />
     </div>
   </div>
-
-  {#if pinned.length > 0}
-    <div class="px-2 pt-2 pb-2">
-      <div class="text-[10px] font-semibold uppercase tracking-[0.06em] text-muted mb-1 px-2">Pinned</div>
-      <div class="space-y-0.5">
-        {#each pinned as item (item.id)}
-          <div class="flex items-center gap-2 px-2 py-1.5 rounded-md hover:bg-hover text-[12px] text-fg-2">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="text-accent"><path d="M12 17v5M9 10.76V19l3 2 3-2v-8.24"/><path d="M3 7l9-5 9 5"/></svg>
-            <span class="truncate">{item.title}</span>
-            <span class="font-mono text-[10px] text-muted ml-auto">{item.age}</span>
-          </div>
-        {/each}
-      </div>
-    </div>
-  {/if}
 
   <InboxPanel />
 

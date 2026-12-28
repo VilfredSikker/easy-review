@@ -37,7 +37,6 @@
     layoutMode?: ArenaLayoutMode;
     onClose: () => void;
     onLayoutMode?: (mode: ArenaLayoutMode) => void;
-    onNewRun?: () => void;
     flowAcceptance?: boolean;
   }
 

@@ -101,6 +101,14 @@ describe("copyAnnotations", () => {
     expect(out.toasts).toEqual([["error", "Copy failed: boom"]]);
   });
 
+  it("reads the message of a service error, not its object text", async () => {
+    const { out, deps: d } = deps(EXPORT);
+    // eslint-disable-next-line prefer-promise-reject-errors -- the service rejects with a plain ErError object
+    d.render = () => Promise.reject({ kind: "not_found", message: "no active tab" });
+    await copyAnnotations("all", "x", d);
+    expect(out.toasts).toEqual([["error", "Copy failed: no active tab"]]);
+  });
+
   it("counts comments by their evidence line and ignores a body with no section", () => {
     expect(browserCommentCount(EXPORT)).toBe(3);
     expect(browserCommentCount("## Comment 1\nnot evidence\n")).toBe(0);

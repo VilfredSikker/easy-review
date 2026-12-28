@@ -1,6 +1,7 @@
 <script lang="ts">
   import { hunkForLines, quotedBody, type LineRange } from "$lib/documentAnchors";
   import { newCommentClientId } from "$lib/optimisticComment";
+  import { asErError } from "$lib/protocol/client";
   import { app } from "$lib/stores/app.svelte";
   import type { FileView } from "$lib/pageTypes";
 
@@ -63,7 +64,7 @@
       clientId = null;
       onclose();
     } catch (e) {
-      error = e instanceof Error ? e.message : String(e);
+      error = asErError(e).message;
     } finally {
       sending = false;
     }

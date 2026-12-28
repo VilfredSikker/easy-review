@@ -10,10 +10,6 @@ import {
   tabsWorkingActive,
 } from "./fixtures";
 
-const pinnedMock = [
-  { id: "p1", title: "LED-123 Show experiment params", age: "5d" },
-];
-
 const projectsMock = [
   {
     name: "ledger",
@@ -40,7 +36,6 @@ type Story = StoryObj<typeof meta>;
 export const Full: Story = {
   args: {
     snapshot: richSnapshot,
-    pinned: pinnedMock,
     projects: projectsMock,
     titlebarSubtitle: "ledger",
   },
@@ -49,7 +44,6 @@ export const Full: Story = {
 export const AiReviewWithFindings: Story = {
   args: {
     snapshot: { ...richSnapshot, pr: null, commits: [] },
-    pinned: pinnedMock,
     projects: projectsMock,
     titlebarSubtitle: "ledger",
   },
@@ -64,7 +58,6 @@ export const GitHubSyncState: Story = {
       tabs: tabsWorkingActive,
       active_tab: 0,
     },
-    pinned: pinnedMock,
     projects: projectsMock,
     titlebarSubtitle: "ledger",
   },
@@ -73,7 +66,6 @@ export const GitHubSyncState: Story = {
 export const MultiFolder: Story = {
   args: {
     snapshot: multiFolderSnapshot,
-    pinned: pinnedMock,
     projects: projectsMock,
     titlebarSubtitle: "ledger",
   },
@@ -82,10 +74,6 @@ export const MultiFolder: Story = {
 export const MultiProject: Story = {
   args: {
     snapshot: richSnapshot,
-    pinned: [
-      { id: "p1", title: "LED-123 Show experiment params", age: "5d" },
-      { id: "p2", title: "DEV-5142 Calendar widget", age: "2d" },
-    ],
     projects: [
       {
         name: "ledger",

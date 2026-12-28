@@ -112,13 +112,19 @@ export function fileStep(snap: FileStepView, order: readonly string[], direction
   return snap.files.find((f) => f.source_index === move.idx);
 }
 
+function diffOrder(files: FileView[], hideReviewed: boolean): string[] {
+  const tree = flattenForNav(buildTree(files), fileTreeCollapse.collapsed);
+  if (!hideReviewed) return tree;
+  const reviewed = new Set(files.filter((f) => f.reviewed).map((f) => f.path));
+  return tree.filter((path) => !reviewed.has(path));
+}
+
 // ADR 0174
 function moveFile(direction: 1 | -1, diff: DiffListState, page: ReviewPageName | null) {
   const snap = pageView.current;
   if (!snap || snap.files.length === 0) return;
   const tourOrder = page === "tour" ? diff.nav.drawnFilePaths() : [];
-  const order =
-    tourOrder.length > 0 ? tourOrder : flattenForNav(buildTree(snap.files), fileTreeCollapse.collapsed);
+  const order = tourOrder.length > 0 ? tourOrder : diffOrder(snap.files, app.hideReviewed && page !== "tour");
   const next = fileStep(snap, order, direction);
   if (!next) return;
   void app.cmd("select_file", { idx: next.source_index }).then(() => {

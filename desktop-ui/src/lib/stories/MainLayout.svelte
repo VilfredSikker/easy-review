@@ -6,11 +6,6 @@
   import RightPanel from "$lib/components/RightPanel.svelte";
   import type { PageView } from "$lib/pageTypes";
 
-  interface PinnedItem {
-    id: string;
-    title: string;
-    age: string;
-  }
   interface ProjectGroup {
     name: string;
     activeBranch?: string;
@@ -28,11 +23,10 @@
 
   interface Props {
     snapshot: PageView;
-    pinned?: PinnedItem[];
     projects?: ProjectGroup[];
     titlebarSubtitle?: string;
   }
-  const { snapshot, pinned, projects: _projects, titlebarSubtitle }: Props = $props();
+  const { snapshot, projects: _projects, titlebarSubtitle }: Props = $props();
 
   $effect(() => {
     pageView.current = snapshot;
@@ -84,7 +78,7 @@
   </header>
 
   <div class="flex-1 flex min-h-0">
-    <LeftSidebar collapsed={!panels.left} pinnedOverride={pinned} />
+    <LeftSidebar collapsed={!panels.left} />
     <main class="flex-1 flex min-w-0">
       <FileTree collapsed={!panels.tree} />
       <DiffView />

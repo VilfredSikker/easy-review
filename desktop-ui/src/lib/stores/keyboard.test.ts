@@ -22,6 +22,7 @@ const state = {
   route: { to: "diff", tab: 1 } as AppRoute,
   annotateMode: false,
   browserVisible: false,
+  hideReviewed: false,
 };
 let visiblePath: string | null = null;
 
@@ -91,6 +92,9 @@ mock.module("./app.svelte", () => ({
     showToast: log("showToast"),
     pushLog: log("pushLog"),
     showEmptyState: false,
+    get hideReviewed() {
+      return state.hideReviewed;
+    },
   },
 }));
 mock.module("./terminal.svelte", () => ({
@@ -532,6 +536,16 @@ describe("bare keys", () => {
     await Promise.resolve();
     expect(calls).toEqual(["cmd:select_file:1", "diffNav.scrollToFile:b.ts"]);
     expect(press({ key: "k" }).calls).toEqual(["cmd:select_file:1"]);
+  });
+
+  it("j/k skip files that Hide reviewed took out of the diff", () => {
+    snapshot = {
+      ...baseSnapshot,
+      files: [...baseSnapshot.files, { path: "c.ts", source_index: 2, reviewed: false, hunks: [] }],
+    };
+    expect(press({ key: "j" }).calls).toEqual(["cmd:select_file:1"]);
+    state.hideReviewed = true;
+    expect(press({ key: "j" }).calls).toEqual(["cmd:select_file:2"]);
   });
 
   it("j/k follow the drawn pillar order in the Tour", () => {
