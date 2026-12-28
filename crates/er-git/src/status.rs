@@ -1063,12 +1063,12 @@ pub(crate) fn gitignored_paths(
 fn contained_path(repo_root: &str, rel_path: &str) -> Result<std::path::PathBuf> {
     let path = join_within(repo_root, rel_path)?;
     let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
-        anyhow::bail!("Watched file path names no file: {rel_path}");
+        anyhow::bail!("Path names no file: {rel_path}");
     };
     let root = std::fs::canonicalize(repo_root)?;
     let parent = std::fs::canonicalize(parent)?;
     if !parent.starts_with(&root) {
-        anyhow::bail!("Watched file path escapes its root: {rel_path}");
+        anyhow::bail!("Path escapes its root: {rel_path}");
     }
     Ok(parent.join(name))
 }
@@ -1098,23 +1098,39 @@ pub enum RepoText {
 }
 
 pub fn read_repo_text(repo_root: &str, rel_path: &str, max_bytes: u64) -> Result<RepoText> {
-    let path = join_within(repo_root, rel_path)?;
-    let meta = match std::fs::symlink_metadata(&path) {
+    use std::io::Read;
+    let not_found = |error: &anyhow::Error| {
+        error
+            .downcast_ref::<std::io::Error>()
+            .is_some_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+    };
+    let path = match contained_path(repo_root, rel_path) {
+        Ok(path) => path,
+        Err(error) if not_found(&error) => return Ok(RepoText::Missing),
+        Err(error) => return Err(error).with_context(|| format!("Failed to read {rel_path}")),
+    };
+    match std::fs::symlink_metadata(&path) {
         Ok(meta) if meta.file_type().is_symlink() => {
             anyhow::bail!("{rel_path} is a link, not a file in the repository")
         }
-        Ok(meta) if meta.is_file() => meta,
+        Ok(meta) if meta.is_file() => {}
         Ok(_) => return Ok(RepoText::Missing),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(RepoText::Missing),
         Err(error) => return Err(error).with_context(|| format!("Failed to read {rel_path}")),
-    };
-    if meta.len() > max_bytes {
+    }
+    let mut bytes = Vec::new();
+    std::fs::File::open(&path)
+        .and_then(|file| {
+            file.take(max_bytes.saturating_add(1))
+                .read_to_end(&mut bytes)
+        })
+        .with_context(|| format!("Failed to read {rel_path}"))?;
+    if bytes.len() as u64 > max_bytes {
         return Ok(RepoText::TooBig);
     }
-    let path = contained_path(repo_root, rel_path)?;
-    std::fs::read_to_string(&path)
+    String::from_utf8(bytes)
         .map(RepoText::Text)
-        .with_context(|| format!("Failed to read {rel_path}"))
+        .with_context(|| format!("{rel_path} is not valid UTF-8"))
 }
 
 pub fn read_watched_file_content(repo_root: &str, rel_path: &str) -> Result<Option<String>> {
@@ -2023,6 +2039,14 @@ mod tests {
         assert_eq!(
             read_repo_text(&root, "absent.json", 1024).expect("read"),
             RepoText::Missing
+        );
+        assert_eq!(
+            read_repo_text(&root, "gone/absent.json", 1024).expect("read"),
+            RepoText::Missing
+        );
+        assert_eq!(
+            read_repo_text(&root, "keep.rs", 1).expect("read"),
+            RepoText::TooBig
         );
     }
 

@@ -48,7 +48,9 @@ nothing. The edit inserts text at the end of the list rather than rewriting
 the file, so its order, comments and formatting stay. A file over 1 MB, or one
 whose `rules` or `exceptions` is not the expected shape, is refused rather
 than rewritten, and so is an edit whose result does not read as JSON once
-comments and trailing commas are dropped. Marks run one at a time, so two sent
+comments and trailing commas are dropped. A model file that is a link, or
+that sits under a folder leading out of the repository, is refused as the
+watched files are (ADR 0097), and the map reads no exceptions from it. Marks run one at a time, so two sent
 close together do not each read the old file and lose the other's exception.
 
 **The map reads the working tree's exceptions at read time.** The map and
