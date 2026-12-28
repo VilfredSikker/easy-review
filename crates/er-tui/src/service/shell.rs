@@ -1921,6 +1921,12 @@ impl Shell {
         let state = self.view.tab_mut(key, content);
         match findings::summary_key(state, content, action) {
             Summary::Done => {}
+            Summary::Section(focus) => {
+                let row = self.with_screen(key, content, |screen| {
+                    crate::ui::panel::ai_summary_section_row(screen, focus)
+                });
+                self.view.tab_mut(key, content).panel_scroll = row.unwrap_or(0);
+            }
             Summary::Notice(notice) => self.notify(notice),
             Summary::Jumped { index, notice } => {
                 self.notify(notice);

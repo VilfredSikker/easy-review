@@ -298,6 +298,7 @@ export const checklistFixture: ChecklistView = {
 
 export const triageBroadGuarded: TriageView = {
   fresh: true,
+  review_update: null,
   created_at: new Date(Date.now() - 2 * 60 * 1000).toISOString(),
   diff_hash: "3c9a1f7e5b2d8c40a6e1f9b37d2c5a81e4f06b9d2a7c3e518f0b6d4a92c7e1f3",
   first_impression:
@@ -388,6 +389,7 @@ export const triageExpert: TriageView = {
 
 export const triageSkip: TriageView = {
   fresh: true,
+  review_update: null,
   first_impression: "Renames one helper and updates its three callers. No behaviour change.",
   verdict_primary: "skip",
   experts: [],
@@ -406,6 +408,7 @@ export const triageSkip: TriageView = {
 
 export const triageBeforeReach: TriageView = {
   fresh: true,
+  review_update: null,
   first_impression: "Adds retry with backoff to the upload client.",
   verdict_primary: "general",
   experts: [],
@@ -426,6 +429,7 @@ export const triageBeforeReach: TriageView = {
 
 export const triageLowSignal: TriageView = {
   fresh: true,
+  review_update: null,
   first_impression: "Bumps the copyright year in the footer.",
   verdict_primary: "skip",
   experts: [],

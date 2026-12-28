@@ -181,16 +181,29 @@ jobs:
       - run: ./scripts/browser-tests.sh
 
   herdr-plugin:
-    name: Herdr plugin
+    name: Herdr plugin (${{ matrix.os }})
     needs: changes
     if: needs.changes.outputs.herdr == 'true'
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            bash: bash
+            bash_major: ""
+          - os: macos-latest
+            bash: /bin/bash
+            bash_major: "3"
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "20"
       - run: cd tools/herdr-easy-review && npm test
+        env:
+          HERDR_TEST_BASH: ${{ matrix.bash }}
+          HERDR_TEST_BASH_MAJOR: ${{ matrix.bash_major }}
 
   mcp-launcher:
     name: MCP launcher

@@ -812,6 +812,25 @@ fn the_diff_resource_keeps_the_mtime_order() {
 }
 
 #[test]
+fn the_diff_resource_names_the_filter_segments_it_could_not_read() {
+    let loaded = loaded_tab("/repo");
+    let content = crate::content::TabContent::from_loaded(TabKey::next(), *loaded, 1);
+    let unread = |filter: &str| {
+        let inputs = crate::DiffInputs {
+            filter,
+            ..crate::DiffInputs::default()
+        };
+        crate::diff_resource(&content, &inputs).filter_unread
+    };
+    assert_eq!(
+        unread("kind:bogus,*.rs,[oops"),
+        Some(vec!["kind:bogus".to_string(), "[oops".to_string()])
+    );
+    assert_eq!(unread("*.rs,-kind:test"), None);
+    assert_eq!(unread(""), None);
+}
+
+#[test]
 fn the_diff_resource_names_both_pr_heads() {
     let pr_tab = |mode: DiffMode, remote: bool| {
         let mut loaded = loaded_tab("/repo");

@@ -8,7 +8,7 @@ The desktop uses `tauri-plugin-updater`. The release carries `latest.json` and a
 
 The TUI's `er update` downloads `er-<triple>.tar.gz`, checks it against the release's `SHA256SUMS`, runs it once with `--version`, and renames it over the running executable from a temp file in the same directory. The trial run is there because a build can need a newer glibc than the machine has, and an `er` that cannot start cannot update itself back. `install.sh` makes the same two checks, and installs a release from before `SHA256SUMS` only with `--allow-unverified`. `er update` refuses a binary under `~/.cargo/bin` or a `target/` dir, because replacing a source build with a release binary would silently discard the user's build. It also refuses a platform the release has no archive for. The TUI cannot be clicked (no mouse capture), so the in-app part is a status-bar hint that names the command. Where `er update` would refuse, the TUI skips the check entirely: no hint, and no request to GitHub.
 
-Each front end does its own fetching. ADR 0026 keeps `er-engine` free of an HTTP client, and release assets are anonymous public downloads that a user without `gh auth` should still get. The engine holds only the decisions (version order, asset naming, checksum match, the atomic swap) in `release_update.rs`.
+Each front end does its own fetching. ADR 0026 keeps the shared crates free of an HTTP client, and release assets are anonymous public downloads that a user without `gh auth` should still get. `er-core` holds only the decisions (version order, asset naming, checksum match, the atomic swap) in `crates/er-core/src/release_update.rs`.
 
 ## Considered Options
 
