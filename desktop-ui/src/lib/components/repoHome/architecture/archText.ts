@@ -221,7 +221,24 @@ export interface LegendItem {
   text: string;
 }
 
-export function findingText(finding: ArchFinding, map: Named): string {
+export interface FindingLook {
+  title: string;
+  tone: "error" | "warning" | "info";
+  strong: "text-error" | "text-warning" | "text-fg";
+}
+
+export function findingLook(finding: Pick<ArchFinding, "kind" | "checkFirst" | "edge" | "declared">): FindingLook {
+  if (finding.kind === "layering" && finding.edge) {
+    return finding.declared
+      ? { title: UPWARD.breaks.chip, tone: "error", strong: "text-error" }
+      : { title: UPWARD.points.chip, tone: "warning", strong: "text-warning" };
+  }
+  return { title: findingTitle(finding.kind, finding.checkFirst), tone: FINDING_TONE[finding.kind], strong: finding.kind === "port_bypass" ? "text-error" : "text-fg" };
+}
+
+export function findingText(finding: ArchFinding, map: Named, within = false): string {
+  if (finding.kind === "layering" && finding.edge)
+    return upwardText(finding.declared ? "breaks" : "points", nameOf(finding.edge.from, map), nameOf(finding.edge.to, map), within);
   if (finding.kind !== "port_bypass" || !finding.edge || !finding.port) return finding.summary;
   return `${nameOf(finding.edge.from, map)} reaches ${nameOf(finding.edge.to, map)} without going through ${nameOf(finding.port, map)}, its declared port.`;
 }
@@ -268,7 +285,8 @@ export const UPWARD: Readonly<Record<Upward, UpwardText>> = {
   },
 };
 
-export function upwardText(upward: Upward, from: string, to: string): string {
+export function upwardText(upward: Upward, from: string, to: string, within = false): string {
+  if (within) return `${from} sits deeper inside than ${to}, so this import points back toward the entry. Folders inside a part have no declared layers, so it breaks no rule.`;
   const said = `${from} is in a lower layer than ${to}, so this reference points up.`;
   return upward === "breaks" ? said : `${said} The layers are inferred, so it breaks no rule. Declare them in architecture.json to make it one.`;
 }
@@ -347,7 +365,12 @@ export function legendItems(lens: MapLens, upward: Upward | null = null): Legend
   }
 }
 
-export const INSIDE_LEGEND: readonly LegendItem[] = [
-  { mark: "dash", color: "var(--color-muted)", text: "Outside this part, the way in and out" },
-  { mark: "line", color: "var(--color-muted)", text: "Imports, thicker for more references" },
-];
+export function insideLegend(calls: readonly { bypass: boolean; upward: Upward | null }[] = []): LegendItem[] {
+  const kinds = (["breaks", "points"] as const).filter((kind) => calls.some((call) => call.upward === kind));
+  return [
+    { mark: "dash", color: "var(--color-muted)", text: "Outside this part, the way in and out" },
+    ...(calls.some((call) => call.bypass) ? [{ mark: "dash" as const, color: ERROR, text: "Skips a declared port" }] : []),
+    ...kinds.flatMap(upwardItems),
+    { mark: "line", color: "var(--color-muted)", text: "Imports, thicker for more references" },
+  ];
+}

@@ -19,7 +19,7 @@ pub use compare::{compare, Comparison, LayerMove, NewUnreferenced};
 pub use exception::{exception_names, ExceptionNames};
 pub use facts::{ArchError, ArchFacts, FORMAT};
 pub use graph::Direction;
-pub use inside::{inside, Door, Inside, InsidePart, INSIDE_LAYERS};
+pub use inside::{inside, Door, Inside, InsideFinding, InsidePart, InsideRule, INSIDE_LAYERS};
 pub use layering::{Layering, LayeringStatus};
 pub use ports::PortBypass;
 pub use unreferenced::{Unreferenced, UnreferencedFile, UnreferencedFolder};

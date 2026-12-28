@@ -249,6 +249,13 @@ impl<'a> Graph<'a> {
         })
     }
 
+    pub fn on_purpose(&self, edge: &Edge, path: &str, from: &str, to: &str) -> bool {
+        self.path_exception(edge, path, from, to).is_some()
+            || self.facts.exceptions.iter().any(|exception| {
+                exception.path.is_none() && self.covers(exception, from, to, edge.kind)
+            })
+    }
+
     fn build_part_edges(&self) -> Vec<PartEdge> {
         type Key = (String, String, &'static str, Option<usize>);
         let mut grouped: BTreeMap<Key, Tally> = BTreeMap::new();

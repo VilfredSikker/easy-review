@@ -75,6 +75,9 @@ pub struct ArchInside {
     pub parts: Vec<ArchPart>,
     pub doors: Vec<String>,
     pub edges: Vec<ArchEdge>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub findings: Option<Vec<ArchFinding>>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]

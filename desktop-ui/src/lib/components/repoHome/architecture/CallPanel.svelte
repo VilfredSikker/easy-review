@@ -16,8 +16,9 @@
     onmark?: ((from: string, to: string) => void) | null;
     marked?: boolean;
     goto?: (id: string) => Patch;
+    within?: boolean;
   }
-  const { call, map, change, onchange, onopenpr = () => {}, onmark = null, marked = false, goto = select }: Props = $props();
+  const { call, map, change, onchange, onopenpr = () => {}, onmark = null, marked = false, goto = select, within = false }: Props = $props();
 
   const from = $derived(nameOf(call.from, map));
   const to = $derived(nameOf(call.to, map));
@@ -69,7 +70,7 @@
       data-rule={call.upward}
     >
       <span class="font-semibold {call.upward === 'breaks' ? 'text-fg' : 'text-warning'}">{upward.title}</span>
-      <span class="text-fg-2">{upwardText(call.upward, from, to)}</span>
+      <span class="text-fg-2">{upwardText(call.upward, from, to, within)}</span>
     </div>
   {/if}
 

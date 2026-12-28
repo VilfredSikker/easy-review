@@ -8,7 +8,7 @@
   import { BUTTON, BUTTON_ON, FINDING_BORDER, HEADING, LINK, PATHS, ROW } from "./archStyle";
   import { canOpen } from "./archInside";
   import { folderOf } from "./archStrip";
-  import { DOC_PILL, docState, FINDING_TONE, filesText, findingText, findingTitle, nameOf, partsText, pathList, referencesText, stampText, UPWARD } from "./archText";
+  import { DOC_PILL, docState, filesText, findingLook, findingText, nameOf, partsText, pathList, referencesText, stampText, UPWARD } from "./archText";
 
   interface Props {
     id: string;
@@ -22,8 +22,22 @@
     onopenpr?: (pr: number, file?: string) => void;
     onopen?: ((part: string) => void) | null;
     inside?: boolean;
+    within?: (from: string, to: string) => boolean;
   }
-  const { id, map, calls, change, trace, docHref, draftHref, onchange, onopenpr = () => {}, onopen = null, inside = false }: Props = $props();
+  const {
+    id,
+    map,
+    calls,
+    change,
+    trace,
+    docHref,
+    draftHref,
+    onchange,
+    onopenpr = () => {},
+    onopen = null,
+    inside = false,
+    within = () => false,
+  }: Props = $props();
 
   const part = $derived(map.parts.find((held) => held.id === id) ?? change?.extraParts.find((held) => held.id === id) ?? null);
   const byKey = $derived(new Map(calls.map((call) => [call.key, call])));
@@ -190,9 +204,10 @@
       <div class="flex flex-col gap-2">
         {#each findings as finding, index (index)}
           {@const paths = pathList(finding.paths)}
-          <div class="flex flex-col gap-0.5 border-l-2 py-0.5 pl-2.5 text-[12.5px] {FINDING_BORDER[FINDING_TONE[finding.kind]]}" data-testid="arch-panel-finding">
-            <span class="font-semibold {finding.kind === 'port_bypass' ? 'text-error' : 'text-fg'}">{findingTitle(finding.kind, finding.checkFirst)}</span>
-            <span class="text-fg-2">{findingText(finding, map)}</span>
+          {@const look = findingLook(finding)}
+          <div class="flex flex-col gap-0.5 border-l-2 py-0.5 pl-2.5 text-[12.5px] {FINDING_BORDER[look.tone]}" data-testid="arch-panel-finding">
+            <span class="font-semibold {look.strong}">{look.title}</span>
+            <span class="text-fg-2">{findingText(finding, map, finding.edge ? within(finding.edge.from, finding.edge.to) : false)}</span>
             {#if paths.shown.length > 0}
               <span class="flex flex-col {PATHS}" data-testid="arch-finding-paths">
                 {#each paths.shown as path (path)}<span class="truncate" title={path}>{path}</span>{/each}

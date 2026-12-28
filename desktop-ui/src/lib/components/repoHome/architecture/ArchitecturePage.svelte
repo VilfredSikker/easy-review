@@ -17,13 +17,13 @@
   import PartPanel from "./PartPanel.svelte";
   import { prChange, releaseChange, staleBehind } from "./archChange";
   import { focusOf, type Link } from "./archFocus";
-  import { insideState } from "./archInside";
+  import { insideState, within } from "./archInside";
   import { layoutMap } from "./archLayout";
   import { lineKey } from "./archRoute";
   import { fileQuery, matches, marked, SEARCH_DEBOUNCE_MS, searchOptions, type OptionGroup } from "./archSearch";
   import { CLEAR, escapePatch, leavePart, openPart, select, selectEdge, toggled, type MapLens, type ArchState, type Patch } from "./archState";
   import { BUTTON, BUTTON_PRIMARY } from "./archStyle";
-  import { compareNote, FINDING_CHIP, INSIDE_LEGEND, FINDING_TONE, filesText, legendItems, metaRowCount, nameOf, overlayNote, runtimeHint, staleText, UPWARD } from "./archText";
+  import { compareNote, FINDING_CHIP, insideLegend, FINDING_TONE, filesText, legendItems, metaRowCount, nameOf, overlayNote, runtimeHint, staleText, UPWARD } from "./archText";
   import type { ArchView } from "./archView.svelte";
 
   interface Props {
@@ -48,7 +48,7 @@
   const map = $derived.by(() => {
     if (!whole || !opened) return whole;
     const own = new Set(opened.parts.map((part) => part.id));
-    return { ...whole, parts: [...opened.parts, ...whole.parts.filter((part) => !own.has(part.id))], edges: opened.edges, findings: [] };
+    return { ...whole, parts: [...opened.parts, ...whole.parts.filter((part) => !own.has(part.id))], edges: opened.edges, findings: opened.findings };
   });
   const overlay = $derived(view.overlay);
   const compare = $derived(view.compare);
@@ -62,7 +62,8 @@
   const overlays = $derived({ change, docs: view.docs });
   const layout = $derived.by(() => {
     if (!map) return null;
-    if (opened) return layoutMap({ parts: opened.parts, edges: opened.edges, findings: [], doors: opened.doors, systems: map.systems });
+    if (opened)
+      return layoutMap({ parts: opened.parts, edges: opened.edges, findings: opened.findings, doors: opened.doors, systems: map.systems, layersDeclared: map.layersDeclared });
     return layoutMap({
       parts: change ? [...map.parts, ...change.extraParts] : map.parts,
       edges: map.edges,
@@ -126,7 +127,7 @@
     return out;
   });
   const lens = $derived(lenses.some((item) => item.lens === at.lens) ? at.lens : "map");
-  const legend = $derived(opened ? INSIDE_LEGEND : legendItems(lens, upwardKind));
+  const legend = $derived(opened ? insideLegend(layout?.calls) : legendItems(lens, upwardKind));
   const chosenPr = $derived(at.pr !== null && map?.prs.some((choice) => choice.number === at.pr) ? String(at.pr) : "");
   const notes = $derived(
     [
@@ -561,9 +562,10 @@
             {change}
             {onchange}
             {onopenpr}
-            onmark={change === null && at.open === null ? (from, to) => view.markOnPurpose(from, to) : null}
+            onmark={change === null ? (from, to) => view.markOnPurpose(from, to) : null}
             marked={view.marked === `${selectedCall.from}>${selectedCall.to}`}
             {goto}
+            within={within(opened, selectedCall.from, selectedCall.to)}
           />
         {:else if selectedPart !== null && layout}
           <PartPanel
@@ -578,9 +580,10 @@
             {onopenpr}
             onopen={opened ? null : (id) => onchange(openPart(id))}
             inside={opened !== null}
+            within={(from, to) => within(opened, from, to)}
           />
         {:else if opened}
-          <InsidePanel view={opened} onleave={() => onchange(leavePart())} />
+          <InsidePanel view={opened} {map} calls={layout?.calls ?? []} {onchange} onleave={() => onchange(leavePart())} />
         {:else if change}
           <ChangePanel {map} {change} overlay={drawn} {onchange} {onopenpr} />
         {:else if lens === "docs"}

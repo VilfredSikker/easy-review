@@ -135,6 +135,14 @@ export function bypassPorts(findings: readonly ArchFinding[]): Map<string, strin
   return ports;
 }
 
+function layeringDeclared(findings: readonly ArchFinding[]): Map<string, boolean> {
+  const declared = new Map<string, boolean>();
+  for (const finding of findings) {
+    if (finding.kind === "layering" && finding.edge) declared.set(lineKey(finding.edge.from, finding.edge.to), finding.declared);
+  }
+  return declared;
+}
+
 export function bypassKeys(findings: readonly ArchFinding[]): Set<string> {
   return new Set(bypassPorts(findings).keys());
 }
@@ -439,6 +447,7 @@ export function layoutMap(input: LayoutInput): MapLayout {
   const bypass = new Set(ports.keys());
   for (const edge of input.addedBypasses ?? []) bypass.add(lineKey(edge.from, edge.to));
   const declared = input.layersDeclared ?? false;
+  const declaredAt = layeringDeclared(input.findings);
   const calls = merged.map(({ edge, added, gone }): CallModel => {
     const key = lineKey(edge.from, edge.to);
     return {
@@ -450,7 +459,7 @@ export function layoutMap(input: LayoutInput): MapLayout {
       port: ports.get(key) ?? null,
       added,
       gone,
-      upward: gone ? null : upwardOf(edge, declared),
+      upward: gone ? null : upwardOf(edge, declaredAt.get(key) ?? declared),
       sites: edge.sites,
     };
   });

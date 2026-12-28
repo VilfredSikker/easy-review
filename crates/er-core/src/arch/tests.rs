@@ -488,7 +488,11 @@ fn a_folder_nothing_reaches_at_the_head_alone_is_newly_unreferenced() {
 }
 
 fn ledger_core() -> ArchFacts {
-    let doc = json!({
+    parsed(&ledger_core_doc().to_string())
+}
+
+fn ledger_core_doc() -> Value {
+    json!({
         "format": FORMAT,
         "model": {"source": "inferred"},
         "parts": [
@@ -515,8 +519,7 @@ fn ledger_core() -> ArchFacts {
             [3, "x-svc-stripe", "net", 0, 2],
             [6, 2, "import", 1, 9],
         ],
-    });
-    parsed(&doc.to_string())
+    })
 }
 
 #[test]
@@ -631,4 +634,124 @@ fn an_added_exception_stops_the_map_flagging_that_call() {
         .find(|l| l.from == "web" && l.to == "x-svc-stripe")
         .unwrap();
     assert!(call.allowed);
+}
+
+fn ported_core() -> Value {
+    let mut doc = ledger_core_doc();
+    doc["model"] = json!({
+        "source": "declared",
+        "layers": ["api", "core", "store"],
+        "rules": {"ports": {"service:stripe": "store"}},
+    });
+    for (part, layer) in [(0, "api"), (1, "core"), (2, "store")] {
+        doc["parts"][part]["layer"] = json!(layer);
+    }
+    let edges = doc["edges"].as_array_mut().unwrap();
+    edges.push(json!([4, 2, "import", 0, 1, null, [12]]));
+    edges.push(json!([5, 1, "import", 0, 2]));
+    doc
+}
+
+fn rules_of(inside: &Inside) -> Vec<(&str, &str, InsideRule)> {
+    inside
+        .findings
+        .iter()
+        .map(|f| (f.from.as_str(), f.to.as_str(), f.rule.clone()))
+        .collect()
+}
+
+#[test]
+fn inside_a_part_a_child_that_skips_a_port_breaks_the_rule_and_a_call_back_toward_the_entry_points_up(
+) {
+    let found = inside(&parsed(&ported_core().to_string()), "core").unwrap();
+    assert_eq!(
+        rules_of(&found),
+        [
+            (
+                "core/journal",
+                "core/posting",
+                InsideRule::Upward { declared: false }
+            ),
+            (
+                "core/posting",
+                "x-svc-stripe",
+                InsideRule::PortBypass {
+                    port: "store".into()
+                }
+            ),
+            (
+                "store",
+                "core/index.ts",
+                InsideRule::Upward { declared: true }
+            ),
+        ]
+    );
+    let bypass = &found.findings[1];
+    assert_eq!(bypass.files, ["core/posting/b.ts"]);
+    let back = found
+        .links
+        .iter()
+        .find(|l| l.from == "core/journal" && l.to == "core/posting")
+        .unwrap();
+    assert_eq!((back.direction, back.allowed), (Some(Direction::Up), false));
+    let down = found
+        .links
+        .iter()
+        .find(|l| l.from == "core/index.ts" && l.to == "core/posting")
+        .unwrap();
+    assert_eq!(down.direction, Some(Direction::Down));
+}
+
+#[test]
+fn inside_a_part_an_inferred_map_makes_a_call_from_below_only_point_up() {
+    let mut doc = ported_core();
+    doc["model"]["source"] = json!("inferred");
+    let found = inside(&parsed(&doc.to_string()), "core").unwrap();
+    assert!(found
+        .findings
+        .iter()
+        .all(|f| f.rule != InsideRule::Upward { declared: true }));
+}
+
+#[test]
+fn marking_a_call_inside_a_part_names_the_part_and_the_folder_and_clears_its_finding() {
+    let mut facts = parsed(&ported_core().to_string());
+    let names = exception_names(&facts, "core/posting", "x-svc-stripe").unwrap();
+    assert_eq!(
+        (
+            names.from.as_str(),
+            names.to.as_str(),
+            names.path.as_deref()
+        ),
+        ("core", "service:stripe", Some("core/posting/**"))
+    );
+    let back = exception_names(&facts, "core/journal", "core/posting").unwrap();
+    assert_eq!(
+        (back.from.as_str(), back.to.as_str(), back.path.as_deref()),
+        ("core", "core", Some("core/journal/**"))
+    );
+    let door = exception_names(&facts, "store", "core/index.ts").unwrap();
+    assert_eq!(
+        (door.from.as_str(), door.to.as_str(), door.path.as_deref()),
+        ("store", "core", None)
+    );
+    let mark = |names: &ExceptionNames| {
+        json!({"rules": {"exceptions": [
+            {"from": names.from, "to": names.to, "path": names.path}
+        ]}})
+        .to_string()
+    };
+    facts.add_exceptions(&mark(&names));
+    facts.add_exceptions(&mark(&back));
+    facts.add_exceptions(&mark(&door));
+    let found = inside(&facts, "core").unwrap();
+    assert!(found.findings.is_empty(), "{:?}", found.findings);
+    assert!(
+        found
+            .links
+            .iter()
+            .find(|l| l.from == "core/posting" && l.to == "x-svc-stripe")
+            .unwrap()
+            .allowed
+    );
 }

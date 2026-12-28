@@ -431,7 +431,13 @@ export function installFakeBackend(scenario: FakeScenario): void {
     const same = (edge: { from: string; to: string } | null | undefined) => edge?.from === command.from && edge?.to === command.to;
     map.edges = map.edges.map((edge) => (same(edge) ? { ...edge, allowed: true } : edge));
     map.findings = map.findings.filter((finding) => !same(finding.edge));
-    const changed = [bump({ kind: "arch_map", remote: "northwind/ledger", root: command.root })];
+    const parts = Object.entries(scenario.arch?.inside ?? {}).map(([part, held]) => {
+      const inside = held as ArchHeld;
+      inside.edges = inside.edges.map((edge) => (same(edge) ? { ...edge, allowed: true } : edge));
+      inside.findings = (inside.findings ?? []).filter((finding) => !same(finding.edge));
+      return bump({ kind: "arch_part", remote: "northwind/ledger", root: command.root, part });
+    });
+    const changed = [bump({ kind: "arch_map", remote: "northwind/ledger", root: command.root }), ...parts];
     setTimeout(() => push(changed), 0);
     return { changed, created: "0" };
   }

@@ -96,8 +96,13 @@ fn quoted(text: &str) -> String {
 }
 
 fn entry(names: &ExceptionNames) -> String {
+    let path = names
+        .path
+        .as_ref()
+        .map(|path| format!(", \"path\": {}", quoted(path)))
+        .unwrap_or_default();
     format!(
-        "{{ \"from\": {}, \"to\": {}, \"why\": {} }}",
+        "{{ \"from\": {}, \"to\": {}{path}, \"why\": {} }}",
         quoted(&names.from),
         quoted(&names.to),
         quoted(WHY)
@@ -157,7 +162,10 @@ fn edited(text: &str, names: &ExceptionNames) -> Result<Option<String>, MarkErro
         };
         item.text("from") == Some(names.from.as_str())
             && item.text("to") == Some(names.to.as_str())
-            && item.member("path").is_none()
+            && match &names.path {
+                None => item.member("path").is_none(),
+                Some(path) => item.text("path") == Some(path.as_str()),
+            }
             && item.member("kind").is_none()
     });
     if held {

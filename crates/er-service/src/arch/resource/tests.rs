@@ -1049,6 +1049,56 @@ fn inside_a_part_reads_its_folders_and_the_parts_around_it_from_the_stored_map()
 }
 
 #[test]
+fn inside_a_part_the_child_that_skips_a_port_is_a_finding_until_it_is_marked_on_purpose() {
+    let world = World::new();
+    let root = tempfile::tempdir().unwrap();
+    let root_text = root.path().to_string_lossy().into_owned();
+    let resources = ArchResources::in_store(no_runtime(&world), world.store.clone());
+    import_arch(&world.store, REMOTE, DECLARED).unwrap();
+    let skips = |inside: &wire::ArchInside| {
+        inside
+            .findings
+            .iter()
+            .flatten()
+            .filter(|f| f.kind == wire::ArchFindingKind::PortBypass)
+            .filter_map(|f| f.edge.clone().map(|e| (e.from, e.to, f.port.clone())))
+            .collect::<Vec<_>>()
+    };
+    let web = inside_in(&world.store, REMOTE, &root_text, "web");
+    let found = skips(&web);
+    assert_eq!(found.len(), 1, "{:?}", web.findings);
+    let (from, to, port) = found[0].clone();
+    assert!(from.starts_with("web/"));
+    assert_eq!(
+        (to.as_str(), port.as_deref()),
+        ("x-svc-stripe", Some("pay"))
+    );
+    let call = web
+        .edges
+        .iter()
+        .find(|e| e.from == from && e.to == to)
+        .unwrap();
+    assert!(!call.allowed);
+
+    let marked = resources
+        .mark_on_purpose_in(&world.store, REMOTE, &root_text, &from, &to)
+        .unwrap();
+
+    assert!(marked.added);
+    let text = std::fs::read_to_string(&marked.path).unwrap();
+    assert!(text.contains("\"path\": \"src/web/"), "{text}");
+    let web = inside_in(&world.store, REMOTE, &root_text, "web");
+    assert!(skips(&web).is_empty());
+    assert!(
+        web.edges
+            .iter()
+            .find(|e| e.from == from && e.to == to)
+            .unwrap()
+            .allowed
+    );
+}
+
+#[test]
 fn marking_a_call_on_purpose_writes_the_model_and_moves_the_map() {
     let world = World::new();
     let root = tempfile::tempdir().unwrap();

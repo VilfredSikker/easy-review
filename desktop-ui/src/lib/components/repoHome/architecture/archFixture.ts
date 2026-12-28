@@ -298,6 +298,25 @@ export const ledgerInside: ArchInside = {
     archEdge("ledger-core/balances", "ledger-core/journal", 7),
     archEdge("ledger-core/journal", "ledger-store", 12),
     archEdge("ledger-core/balances", "ledger-store", 6),
-    archEdge("ledger-core/journal", "x-svc-postgres", 1),
+    archEdge("ledger-core/journal", "x-svc-postgres", 1, { sites: [{ path: "src/ledger-core/journal/raw-sql.ts", line: 31 }] }),
+    archEdge("ledger-core/periods", "ledger-core/posting", 2, { direction: "up" }),
+  ],
+  findings: [
+    archFinding({
+      kind: "port_bypass",
+      summary: "Reaches x-svc-postgres without going through ledger-store",
+      parts: ["ledger-core/journal", "ledger-store"],
+      paths: ["src/ledger-core/journal/raw-sql.ts"],
+      edge: { from: "ledger-core/journal", to: "x-svc-postgres" },
+      port: "ledger-store",
+      declared: true,
+    }),
+    archFinding({
+      kind: "layering",
+      summary: "ledger-core/periods imports ledger-core/posting, which sits above it",
+      parts: ["ledger-core/periods", "ledger-core/posting"],
+      paths: ["src/ledger-core/periods/close.ts"],
+      edge: { from: "ledger-core/periods", to: "ledger-core/posting" },
+    }),
   ],
 };
