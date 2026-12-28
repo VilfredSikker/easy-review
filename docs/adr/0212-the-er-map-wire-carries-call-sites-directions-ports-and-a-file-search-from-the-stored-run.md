@@ -47,7 +47,14 @@ the edges it judged, so a bypass and its call never disagree on the page.
 
 **The map sends every declared port**, as an outside system and the part that
 owns it, not only the git, disk and service ports the bypass finding judges:
-the page shows the port on any outside system the model names.
+the page shows the port on any outside system the model names. A system may
+be the port of several parts, and the page names every one.
+
+**The map sends the name the extractor gave each outside system**, such as
+"Google Cloud" for `x-svc-gcp`, and the page labels the system by it. Rebuilt
+from the id, that name lost its spacing and case. A system the extractor
+named nothing keeps the label read from its id, and the field is left out of
+a map that has no stored run, so it stays additive.
 
 **Commits since stamp are one `rev-list --count` per stamp and head.** They
 are the commits from a doc's stamped commit to the default branch head, held

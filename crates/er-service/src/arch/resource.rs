@@ -110,6 +110,15 @@ pub fn map_in(store: &ArtifactStore, remote: &str, root: &str, docs: &[PartDoc])
                     part: port.part,
                 })
                 .collect();
+            map.systems = Some(
+                arch::outside_systems(&facts)
+                    .into_iter()
+                    .map(|system| wire::ArchSystem {
+                        id: system.id,
+                        name: system.name,
+                    })
+                    .collect(),
+            );
         }
         Err(error) => map.error = Some(format!("The stored map can't be read: {error}")),
     }

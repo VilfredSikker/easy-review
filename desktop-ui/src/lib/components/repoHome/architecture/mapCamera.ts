@@ -30,6 +30,17 @@ const WHEEL_RATE = 0.0015;
 const EDGE_SLACK = 2;
 const IN_VIEW_MARGIN = 40;
 
+export interface FitOn {
+  lens: string;
+  open: string | null;
+  hide: readonly string[];
+  full: boolean;
+}
+
+export function fitKey(on: FitOn, bounds: Bounds): string {
+  return [on.lens, on.open ?? "", [...on.hide].sort().join(","), on.full ? "full" : "", bounds.x, bounds.y, bounds.width, bounds.height].join("\u0000");
+}
+
 export const IDENTITY: Camera = { k: 1, x: 0, y: 0 };
 
 const clampZoom = (k: number, floor: number) => Math.max(Math.min(MIN_ZOOM, floor), Math.min(MAX_ZOOM, k));

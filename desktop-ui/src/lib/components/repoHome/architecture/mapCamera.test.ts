@@ -4,6 +4,7 @@ import {
   cameraTransform,
   centreAt,
   fitCamera,
+  fitKey,
   FIT_MAX,
   IDENTITY,
   MAX_ZOOM,
@@ -64,6 +65,22 @@ describe("fitCamera", () => {
   it("stays put before the view has a size", () => {
     expect(fitCamera(map, { width: 0, height: 0 })).toEqual(IDENTITY);
     expect(fitCamera({ x: 0, y: 0, width: 0, height: 0 }, view)).toEqual(IDENTITY);
+  });
+});
+
+describe("fitKey", () => {
+  const on = { lens: "map", open: null, hide: ["Storage", "Edge"], full: false };
+
+  it("refits when the map lens, the opened part, the hidden layers or full screen change", () => {
+    const base = fitKey(on, map);
+    for (const changed of [{ lens: "pr" }, { open: "ledger-core" }, { hide: ["Storage"] }, { full: true }]) {
+      expect(fitKey({ ...on, ...changed }, map)).not.toBe(base);
+    }
+    expect(fitKey(on, { ...map, width: 1200 })).not.toBe(base);
+  });
+
+  it("keeps the camera when only the order of the hidden layers changes", () => {
+    expect(fitKey({ ...on, hide: ["Edge", "Storage"] }, map)).toBe(fitKey(on, map));
   });
 });
 

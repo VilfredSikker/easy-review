@@ -52,7 +52,7 @@ pub use annotations::{
 pub use arch::{
     ArchCall, ArchChangedPart, ArchCompare, ArchDirection, ArchEdge, ArchFileHit, ArchFiles,
     ArchFinding, ArchFindingKind, ArchInside, ArchLayerMove, ArchMap, ArchOverlay, ArchPart,
-    ArchPort, ArchPrChoice, ArchRuntime, ArchSite,
+    ArchPort, ArchPrChoice, ArchRuntime, ArchSite, ArchSystem,
 };
 pub use arena::{
     ArenaAgentGroup, ArenaEstimate, ArenaPlan, ArenaReviewer, ArenaRun, ArenaRunJob,

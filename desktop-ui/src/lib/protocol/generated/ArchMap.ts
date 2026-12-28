@@ -6,5 +6,6 @@ import type { ArchPart } from "./ArchPart";
 import type { ArchPort } from "./ArchPort";
 import type { ArchPrChoice } from "./ArchPrChoice";
 import type { ArchRuntime } from "./ArchRuntime";
+import type { ArchSystem } from "./ArchSystem";
 
-export type ArchMap = { repo: string, root: string, commit: string | null, runtime: ArchRuntime, extracting: boolean, error: string | null, parts: Array<ArchPart>, edges: Array<ArchEdge>, findings: Array<ArchFinding>, prs: Array<ArchPrChoice>, release: string | null, compare: ArchCompare | null, layersDeclared: boolean, ports: Array<ArchPort>, };
+export type ArchMap = { repo: string, root: string, commit: string | null, runtime: ArchRuntime, extracting: boolean, error: string | null, parts: Array<ArchPart>, edges: Array<ArchEdge>, findings: Array<ArchFinding>, prs: Array<ArchPrChoice>, release: string | null, compare: ArchCompare | null, layersDeclared: boolean, ports: Array<ArchPort>, systems?: Array<ArchSystem>, };

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { archFinding, ledgerMap } from "./archFixture";
-import { docCounts, findingText, findingTitle, labelsOf, legendItems, pathList, staleDocs, stampText, upwardText } from "./archText";
+import { docCounts, docState, findingText, findingTitle, labelsOf, legendItems, pathList, staleDocs, stampText, upwardText } from "./archText";
 
 describe("plain-map wording", () => {
   it("titles findings in the design's words", () => {
@@ -19,6 +19,7 @@ describe("plain-map wording", () => {
 
   it("labels outside systems too", () => {
     expect(labelsOf(["mobile", "x-svc-stripe", "x-svc-postgres"], ledgerMap)).toEqual(["Mobile app", "Stripe", "Postgres"]);
+    expect(labelsOf(["x-svc-gcp"], { ...ledgerMap, systems: [{ id: "x-svc-gcp", name: "Google Cloud" }] })).toEqual(["Google Cloud"]);
   });
 
   it("shows two paths and counts the rest", () => {
@@ -40,11 +41,27 @@ describe("plain-map wording", () => {
     expect(legendItems("map", "breaks").map((item) => item.text)).toContain("Goes up a layer");
     expect(legendItems("map", "points").find((item) => item.text === "Points up a layer")?.color).toBe("var(--color-warning)");
   });
+
+  it("explains upward calls in the PR, release and doc freshness legends too", () => {
+    for (const lens of ["pr", "release", "docs"] as const) {
+      expect(legendItems(lens).map((item) => item.text)).not.toContain("Goes up a layer");
+      expect(legendItems(lens, "breaks").map((item) => item.text)).toContain("Goes up a layer");
+      expect(legendItems(lens, "points").find((item) => item.text === "Points up a layer")?.color).toBe("var(--color-warning)");
+    }
+  });
+
+  it("explains the port-bypass dashes the doc freshness lens still draws", () => {
+    expect(legendItems("docs").find((item) => item.text === "Skips a declared port")?.mark).toBe("dash");
+  });
 });
 
 describe("doc freshness", () => {
   it("counts parts by their doc's freshness", () => {
     expect(docCounts(ledgerMap.parts)).toEqual({ current: 2, aging: 1, out_of_date: 1, unknown: 0, none: 3 });
+  });
+
+  it("tells a doc whose freshness is unknown from a part with no doc", () => {
+    expect([docState(null, null), docState("payments", null), docState("payments", "aging")]).toEqual(["none", "unknown", "aging"]);
   });
 
   it("lists the out-of-date docs once each", () => {

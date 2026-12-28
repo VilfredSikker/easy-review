@@ -83,6 +83,7 @@ pub struct ArchFacts {
     pub(super) groups: Vec<Group>,
     pub(super) files: Vec<SourceFile>,
     pub(super) externals: Vec<String>,
+    pub(super) external_names: Vec<(String, String)>,
     pub(super) edges: Vec<Edge>,
     pub(super) entries: Option<Vec<usize>>,
     pub(super) ports: Vec<(String, String)>,
@@ -152,6 +153,14 @@ impl ArchFacts {
                 .iter()
                 .filter_map(|external| external.get("id").and_then(Value::as_str))
                 .map(str::to_string)
+                .collect(),
+            external_names: list(doc.get("externals"))
+                .iter()
+                .filter_map(|external| {
+                    let id = external.get("id").and_then(Value::as_str)?;
+                    let name = external.get("name").and_then(Value::as_str)?.trim();
+                    (!name.is_empty()).then(|| (id.to_string(), name.to_string()))
+                })
                 .collect(),
             edges: edges
                 .iter()

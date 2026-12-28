@@ -5,12 +5,13 @@
   import { META_LINE, type LineModel, type MapLayout, type TileModel } from "./archLayout";
   import { lineKey } from "./archRoute";
   import type { EdgeRef } from "./archState";
-  import { clipText, FRESHNESS_BAR, tileMeta, tileTone, UPWARD, type Overlays } from "./archText";
+  import { clipText, docState, FRESHNESS_BAR, tileMeta, tileTone, UPWARD, type Overlays } from "./archText";
   import {
     bringIntoView,
     cameraTransform,
     centreAt,
     fitCamera,
+    fitKey as keyOf,
     MIN_ZOOM,
     MINI,
     minimap,
@@ -21,6 +22,7 @@
     zoomPercent,
     zoomStep,
     type Camera,
+    type FitOn,
   } from "./mapCamera";
 
   export type MapTarget = { part: string } | { edge: EdgeRef } | null;
@@ -28,7 +30,7 @@
   interface Props {
     layout: MapLayout;
     overlays: Overlays;
-    resetKey?: string;
+    fitOn?: FitOn;
     reserveRight?: number;
     reserveTop?: number;
     focus?: Focus | null;
@@ -41,7 +43,7 @@
   const {
     layout,
     overlays,
-    resetKey = "",
+    fitOn = { lens: "map", open: null, hide: [], full: false },
     reserveRight = 0,
     reserveTop = 0,
     focus = null,
@@ -77,7 +79,7 @@
 
   const view = $derived({ width, height });
   const visible = $derived({ width: Math.max(0, width - reserveRight), height });
-  const fitKey = $derived(`${resetKey}|${layout.bounds.x},${layout.bounds.y},${layout.bounds.width},${layout.bounds.height}`);
+  const fitKey = $derived(keyOf(fitOn, layout.bounds));
   // ADR 0211
   const fitReserve = $derived.by(() => {
     const key = fitKey;
@@ -225,6 +227,11 @@
     return stroke === "up" ? "bad" : stroke;
   };
 
+  const docBar = (tile: TileModel) => {
+    const state = docState(tile.docId, tile.freshness);
+    return state === "none" ? NO_DOC_BAR : FRESHNESS_BAR[state];
+  };
+
   const tileName = (tile: TileModel) => (tile.label === tile.id ? tile.id : `${tile.label} (${tile.id})`);
 
   const labelMax = (tile: TileModel) => (tile.w > 150 ? 20 : 17);
@@ -331,9 +338,9 @@
               y1="6"
               x2="1.5"
               y2={tile.h - 6}
-              stroke={tile.freshness ? FRESHNESS_BAR[tile.freshness] : NO_DOC_BAR}
+              stroke={docBar(tile)}
               data-testid="arch-tile-fresh"
-              data-freshness={tile.freshness ?? "none"}
+              data-freshness={docState(tile.docId, tile.freshness)}
             />
           {/if}
           {#if badged}
