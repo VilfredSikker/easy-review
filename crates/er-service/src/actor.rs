@@ -100,15 +100,21 @@ fn run(
                     Event::TaskNotice {
                         message,
                         long: false,
+                        level: None,
                     },
                 );
             }
-            ActorMsg::LongNotice(message) => {
+            ActorMsg::FlowNotice {
+                message,
+                long,
+                level,
+            } => {
                 broadcast(
                     &subscribers,
                     Event::TaskNotice {
                         message,
-                        long: true,
+                        long,
+                        level: Some(level),
                     },
                 );
             }

@@ -54,7 +54,7 @@ fn fixture(
     let mut state = review_flow_test_state(dir);
     let settings = dir.path().join("settings").join("config.toml");
     let deps = er_service::WorkspaceDeps::new(ports());
-    let host = crate::service::host(deps, settings, &state.app_owner, |_| {}, |_, _| {}, wake);
+    let host = crate::service::host(deps, settings, &state.app_owner, |_| {}, |_, _, _| {}, wake);
     state.service = Arc::new(host);
     for repo in repos {
         let root = dir.path().join(repo);

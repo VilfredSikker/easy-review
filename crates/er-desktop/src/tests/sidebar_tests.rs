@@ -382,7 +382,7 @@ fn an_owner_publish_reaches_the_wire() {
             settings,
             &state.app_owner,
             |_| {},
-            |_, _| {},
+            |_, _, _| {},
             Some(wake.clone()),
         );
         state.service = Arc::new(host);
@@ -489,7 +489,8 @@ fn a_project_command_bumps_the_desktop_revision_through_the_host() {
         };
         let deps = er_service::WorkspaceDeps::new(er_github::Ports::for_test());
         let settings = dir.path().join("settings").join("config.toml");
-        let host = crate::service::host(deps, settings, &state.app_owner, relay, |_, _| {}, None);
+        let host =
+            crate::service::host(deps, settings, &state.app_owner, relay, |_, _, _| {}, None);
         state.service = Arc::new(host);
         let before = state
             .desktop_revision

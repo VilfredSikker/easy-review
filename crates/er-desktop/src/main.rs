@@ -311,8 +311,8 @@ fn main() {
         },
         {
             let handle = Arc::clone(&tauri_app_handle);
-            move |message, long| {
-                let notice = er_desktop::resources::notice::engine_notice(message, long);
+            move |message, long, level| {
+                let notice = er_desktop::resources::notice::task_notice(message, long, level);
                 match handle.lock().ok().and_then(|handle| handle.clone()) {
                     Some(handle) => er_desktop::resources::notice::emit(&handle, &notice),
                     None => log::warn!("{}", notice.message),

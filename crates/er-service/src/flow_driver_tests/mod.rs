@@ -8,8 +8,10 @@ use crate::review_flow::driver::{ReviewFlowHost, ReviewFlowInputs};
 use anyhow::Result;
 use er_agent::jobs::{JobSink, LocalJobSink};
 use er_core::config::ErConfig;
-use er_core::review_flow::ReviewFlow;
+use er_core::review_flow::{FlowEvent, FlowState, ReviewFlow};
+use er_core::task_target::BackgroundTaskTarget;
 use er_github::ports::Ports;
+use er_protocol::NoticeLevel;
 
 use super::{FlowRunner, SharedFlows};
 use crate::deps::WorkspaceDeps;
@@ -189,8 +191,21 @@ fn an_advance_still_waiting_to_run_takes_in_the_next_request() {
     assert!(harness.runner.advance_pending.load(Ordering::Acquire));
 }
 
+fn told_flow_notices(harness: &Harness) -> Vec<(String, bool, NoticeLevel)> {
+    std::iter::from_fn(|| harness.actor_message())
+        .filter_map(|message| match message {
+            ActorMsg::FlowNotice {
+                message,
+                long,
+                level,
+            } => Some((message, long, level)),
+            _ => None,
+        })
+        .collect()
+}
+
 #[test]
-fn a_flow_notice_reaches_the_actor_with_its_length() {
+fn a_flow_notice_reaches_the_actor_with_its_length_and_level() {
     let harness = Harness::new(Ports::cli());
     while harness.actor_message().is_some() {}
     {
@@ -199,22 +214,78 @@ fn a_flow_notice_reaches_the_actor_with_its_length() {
             .host
             .notify("Review flow started for northwind/ledger");
         guard.host.notify_long("Two proposals were dropped");
+        guard
+            .host
+            .notify_failed("Review flow cleanup is still pending");
     }
-    let told: Vec<(String, bool)> = std::iter::from_fn(|| harness.actor_message())
-        .filter_map(|message| match message {
-            ActorMsg::Notice(message) => Some((message, false)),
-            ActorMsg::LongNotice(message) => Some((message, true)),
-            _ => None,
-        })
-        .collect();
     assert_eq!(
-        told,
+        told_flow_notices(&harness),
         vec![
             (
                 "Review flow started for northwind/ledger".to_string(),
-                false
+                false,
+                NoticeLevel::Success
             ),
-            ("Two proposals were dropped".to_string(), true),
+            (
+                "Two proposals were dropped".to_string(),
+                true,
+                NoticeLevel::Success
+            ),
+            (
+                "Review flow cleanup is still pending".to_string(),
+                true,
+                NoticeLevel::Error
+            ),
         ]
     );
+}
+
+#[test]
+fn a_finished_flow_with_no_candidates_toasts_as_success_and_a_failed_one_as_an_error() {
+    let harness = Harness::new(Ports::cli());
+    while harness.actor_message().is_some() {}
+    let target = BackgroundTaskTarget {
+        repo_root: "/northwind/ledger".into(),
+        er_dir: "bucket".into(),
+        branch_label: "fix-error-handling".into(),
+        base_branch: "main".into(),
+        scope: "branch".into(),
+        pr_number: None,
+        remote_repo: None,
+        managed_local: true,
+    };
+    let mut finished = ReviewFlow::new("hash");
+    finished.state = FlowState::Verifying;
+    let mut failed = ReviewFlow::new("hash");
+    {
+        let mut guard = harness.flows();
+        let host: &mut dyn ReviewFlowHost = &mut guard.host;
+        host.apply_flow_event_notifying(
+            &mut finished,
+            &target,
+            "bucket",
+            false,
+            FlowEvent::VerifyDone {
+                kept: 0,
+                dropped: 0,
+                awaiting_accept: 0,
+            },
+        );
+        host.apply_flow_event_notifying(
+            &mut failed,
+            &target,
+            "bucket",
+            false,
+            FlowEvent::DriverFailed {
+                reason: "no provider".into(),
+            },
+        );
+    }
+    let told = told_flow_notices(&harness);
+    assert_eq!(
+        told.iter().map(|(_, _, level)| *level).collect::<Vec<_>>(),
+        vec![NoticeLevel::Success, NoticeLevel::Error]
+    );
+    assert!(told[0].0.contains("finished with no candidates to verify"));
+    assert!(told[1].0.contains("failed: no provider"));
 }

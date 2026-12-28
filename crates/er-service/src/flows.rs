@@ -14,6 +14,7 @@ use er_core::review_flow::{FlowTaskStatus, ReviewFlow};
 use er_core::task_target::BackgroundTaskTarget;
 use er_core::workflow::WorkflowHolder;
 use er_github::ports::Ports;
+use er_protocol::NoticeLevel;
 
 use crate::deps::WorkspaceDeps;
 use crate::error::WorkspaceError;
@@ -334,6 +335,14 @@ struct ServiceFlowHost {
 }
 
 impl ServiceFlowHost {
+    fn tell(&self, message: &str, long: bool, level: NoticeLevel) {
+        let _ = self.tx.send(ActorMsg::FlowNotice {
+            message: message.to_owned(),
+            long,
+            level,
+        });
+    }
+
     fn take_context(&mut self, context: FlowContext) {
         self.config = context.config;
         self.effort = context.effort;
@@ -429,11 +438,15 @@ impl ReviewFlowHost for ServiceFlowHost {
     }
 
     fn notify(&mut self, message: &str) {
-        let _ = self.tx.send(ActorMsg::Notice(message.to_owned()));
+        self.tell(message, false, NoticeLevel::Success);
     }
 
     fn notify_long(&mut self, message: &str) {
-        let _ = self.tx.send(ActorMsg::LongNotice(message.to_owned()));
+        self.tell(message, true, NoticeLevel::Success);
+    }
+
+    fn notify_failed(&mut self, message: &str) {
+        self.tell(message, true, NoticeLevel::Error);
     }
 
     fn review_flow_inputs(&self, _scope: &str) -> Result<ReviewFlowInputs> {

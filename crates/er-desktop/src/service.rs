@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 use std::sync::mpsc::Sender;
 
+use er_protocol::NoticeLevel;
 use er_service::app_records::AppOwner;
 use er_service::front_end::tabs_record::TabDescriptor;
 use er_service::{Event, ServiceHost, WorkspaceDeps};
@@ -12,7 +13,7 @@ pub fn host(
     settings_path: PathBuf,
     owner: &AppOwner,
     relay: impl Fn(u64) + Send + 'static,
-    notify: impl Fn(String, bool) + Send + 'static,
+    notify: impl Fn(String, bool, Option<NoticeLevel>) + Send + 'static,
     wake: Option<Sender<()>>,
 ) -> ServiceHost {
     let (tx, events) = std::sync::mpsc::channel();
@@ -29,13 +30,18 @@ pub fn actor_key(tab: &TabDescriptor) -> String {
 fn relay_events(
     events: impl IntoIterator<Item = Event>,
     relay: &dyn Fn(u64),
-    notify: &dyn Fn(String, bool),
+    notify: &dyn Fn(String, bool, Option<NoticeLevel>),
     wake: Option<&Sender<()>>,
 ) {
     let mut latest = 0;
     for event in events {
-        if let Event::TaskNotice { message, long } = event {
-            notify(message, long);
+        if let Event::TaskNotice {
+            message,
+            long,
+            level,
+        } = event
+        {
+            notify(message, long, level);
             continue;
         }
         if wakes_resources(&event) {
@@ -99,7 +105,7 @@ mod tests {
     use er_service::app_records::AppOwner;
     use er_service::{Event, ServiceHost, WorkspaceDeps};
 
-    use super::{bumps_revision, relay_events};
+    use super::{bumps_revision, relay_events, NoticeLevel};
 
     fn owner() -> AppOwner {
         AppOwner::new(
@@ -124,7 +130,14 @@ mod tests {
             }
         };
         let deps = WorkspaceDeps::new(ports);
-        let host = super::host(deps, dir.join("config.toml"), owner, relay, |_, _| {}, None);
+        let host = super::host(
+            deps,
+            dir.join("config.toml"),
+            owner,
+            relay,
+            |_, _, _| {},
+            None,
+        );
         (host, revisions)
     }
 
@@ -187,7 +200,7 @@ mod tests {
                     seen.push(revision);
                 }
             },
-            &|_, _| {},
+            &|_, _, _| {},
             None,
         );
         seen.into_inner().unwrap_or_default()
@@ -202,10 +215,12 @@ mod tests {
                 Event::TaskNotice {
                     message: "Review flow started for northwind/ledger".into(),
                     long: false,
+                    level: Some(NoticeLevel::Success),
                 },
                 Event::TaskNotice {
                     message: "Two proposals were dropped".into(),
                     long: true,
+                    level: None,
                 },
             ],
             &|revision| {
@@ -213,9 +228,9 @@ mod tests {
                     relayed.push(revision);
                 }
             },
-            &|message, long| {
+            &|message, long, level| {
                 if let Ok(mut told) = told.lock() {
-                    told.push((message, long));
+                    told.push((message, long, level));
                 }
             },
             None,
@@ -225,9 +240,10 @@ mod tests {
             vec![
                 (
                     "Review flow started for northwind/ledger".to_string(),
-                    false
+                    false,
+                    Some(NoticeLevel::Success)
                 ),
-                ("Two proposals were dropped".to_string(), true),
+                ("Two proposals were dropped".to_string(), true, None),
             ]
         );
         assert!(relayed.into_inner().unwrap_or_default().is_empty());

@@ -122,6 +122,16 @@ pub fn engine_notice(message: String, long: bool) -> Notice {
     }
 }
 
+pub fn task_notice(message: String, long: bool, level: Option<NoticeLevel>) -> Notice {
+    match level {
+        Some(level) => Notice {
+            long,
+            ..notice(level, message)
+        },
+        None => engine_notice(message, long),
+    }
+}
+
 pub fn emit(handle: &tauri::AppHandle, notice: &Notice) {
     use tauri::Emitter;
     if let Err(e) = handle.emit(NOTICE_EVENT, notice) {
@@ -197,5 +207,25 @@ mod tests {
         assert_eq!((failed.level, failed.long), (NoticeLevel::Error, false));
         let started = engine_notice("AI review started".to_owned(), true);
         assert_eq!((started.level, started.long), (NoticeLevel::Success, true));
+    }
+
+    #[test]
+    fn a_task_notice_with_a_level_keeps_it_whatever_its_words_say() {
+        let finished =
+            "Review flow for fix-error-handling (branch) finished with no candidates to verify.";
+        assert_eq!(
+            engine_notice(finished.to_owned(), true).level,
+            NoticeLevel::Error
+        );
+        let told = task_notice(finished.to_owned(), true, Some(NoticeLevel::Success));
+        assert_eq!((told.level, told.long), (NoticeLevel::Success, true));
+        let failed = task_notice(
+            "Review flow cleanup is still pending".to_owned(),
+            true,
+            Some(NoticeLevel::Error),
+        );
+        assert_eq!((failed.level, failed.long), (NoticeLevel::Error, true));
+        let guessed = task_notice("Review failed: no provider".to_owned(), true, None);
+        assert_eq!((guessed.level, guessed.long), (NoticeLevel::Error, false));
     }
 }

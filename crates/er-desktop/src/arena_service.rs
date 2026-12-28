@@ -413,7 +413,7 @@ diff --git a/src/lib.rs b/src/lib.rs
             settings,
             &owner,
             relay,
-            |_, _| {},
+            |_, _, _| {},
             None,
         ))
     }

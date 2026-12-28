@@ -283,7 +283,14 @@ impl ServiceHost {
         let settings = self.settings();
         let events = Arc::clone(&self.hook_events);
         let notify = Arc::new(move |message, long| {
-            send(&events, Event::TaskNotice { message, long });
+            send(
+                &events,
+                Event::TaskNotice {
+                    message,
+                    long,
+                    level: None,
+                },
+            );
         });
         let (registry, handles) = (Arc::clone(&self.registry), Arc::clone(&self.handles));
         let (rules, told) = (settings.clone(), Arc::clone(&notify));

@@ -65,7 +65,11 @@ pub(crate) enum ActorMsg {
     TasksChanged,
     Worktree(Box<crate::worktree::Step>),
     Notice(String),
-    LongNotice(String),
+    FlowNotice {
+        message: String,
+        long: bool,
+        level: er_protocol::NoticeLevel,
+    },
 }
 
 #[derive(Clone)]
