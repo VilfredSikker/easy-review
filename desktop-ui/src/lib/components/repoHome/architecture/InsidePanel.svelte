@@ -15,7 +15,6 @@
     onleave: () => void;
   }
   const { view, map, calls, onchange, onleave }: Props = $props();
-
 </script>
 
 <div class="flex flex-col gap-3.5" data-testid="arch-inside-panel">

@@ -761,6 +761,11 @@ describe("repo architecture page", () => {
     await page.keyboard.press("Escape");
     await page.waitForURL(server.url("/repo/ledger/architecture?open=ledger-core"));
     expect(await page.getByTestId("arch-inside-finding").count()).toBe(1);
+
+    await page.getByTestId("arch-inside-finding").getByTestId("arch-finding-show").click();
+    await page.waitForURL((url) => url.searchParams.get("edge") === "ledger-core/periods>ledger-core/posting");
+    expect(await page.getByTestId("arch-call-rule").getAttribute("data-rule")).toBe("points");
+    expect(await page.getByTestId("arch-call-mark").count()).toBe(0);
     expect(app.errors).toEqual([]);
   }, 60_000);
 

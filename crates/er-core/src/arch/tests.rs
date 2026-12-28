@@ -706,11 +706,22 @@ fn inside_a_part_a_child_that_skips_a_port_breaks_the_rule_and_a_call_back_towar
 fn inside_a_part_an_inferred_map_makes_a_call_from_below_only_point_up() {
     let mut doc = ported_core();
     doc["model"]["source"] = json!("inferred");
+    doc["inferredLayers"] = json!(["api", "core", "store"]);
+    for part in 0..3 {
+        doc["parts"][part]["inferredLayer"] = json!(part);
+    }
     let found = inside(&parsed(&doc.to_string()), "core").unwrap();
     assert!(found
         .findings
         .iter()
         .all(|f| f.rule != InsideRule::Upward { declared: true }));
+    assert!(
+        found.findings.iter().any(|f| f.from == "store"
+            && f.to == "core/index.ts"
+            && f.rule == InsideRule::Upward { declared: false }),
+        "{:?}",
+        found.findings
+    );
 }
 
 #[test]
@@ -725,11 +736,7 @@ fn marking_a_call_inside_a_part_names_the_part_and_the_folder_and_clears_its_fin
         ),
         ("core", "service:stripe", Some("core/posting/**"))
     );
-    let back = exception_names(&facts, "core/journal", "core/posting").unwrap();
-    assert_eq!(
-        (back.from.as_str(), back.to.as_str(), back.path.as_deref()),
-        ("core", "core", Some("core/journal/**"))
-    );
+    assert!(exception_names(&facts, "core/journal", "core/posting").is_none());
     let door = exception_names(&facts, "store", "core/index.ts").unwrap();
     assert_eq!(
         (door.from.as_str(), door.to.as_str(), door.path.as_deref()),
@@ -742,10 +749,18 @@ fn marking_a_call_inside_a_part_names_the_part_and_the_folder_and_clears_its_fin
         .to_string()
     };
     facts.add_exceptions(&mark(&names));
-    facts.add_exceptions(&mark(&back));
     facts.add_exceptions(&mark(&door));
     let found = inside(&facts, "core").unwrap();
-    assert!(found.findings.is_empty(), "{:?}", found.findings);
+    assert_eq!(
+        found
+            .findings
+            .iter()
+            .map(|f| (f.from.as_str(), f.to.as_str()))
+            .collect::<Vec<_>>(),
+        [("core/journal", "core/posting")],
+        "{:?}",
+        found.findings
+    );
     assert!(
         found
             .links

@@ -35,9 +35,16 @@ an older desktop reads the resource as before.
 **"Mark as on purpose" on a folder writes a path exception.** A folder is not
 a part `architecture.json` can name, so its exception names the opened part
 with the folder's path glob, which an exception's `path` already matches
-against the calling file. A call into a folder names the opened part with no path, so it
-allows the whole map call between the two parts, as marking it on the map
-would.
+against the calling file. A call into a folder names the opened part with no
+path, so it allows the whole map call between the two parts, as marking it on
+the map would.
+
+**A call between two of the part's own folders cannot be marked.** Its
+exception would read `{from: <part>, to: <part>, path: "<folder>/**"}`, and
+with no path on the target side that allows every call from the folder to
+anywhere in the part, including ones added later, while the reviewer saw one
+call. Such a call only points up in amber and breaks no rule, so nothing needs
+clearing: the service refuses the mark and the call panel offers no button.
 
 ## Considered Options
 
@@ -45,4 +52,7 @@ would.
   would be the one rule with no declaration behind it; it waits for an owner
   decision on whether an entry should be declared or only inferred in amber.
 - **Leaving calls between folders unflagged.** Simpler, but a call back toward
-  the entry is the loop the standalone viewer reported at every level.
+  the entry is a loop between the folders, and the reviewer would not see it.
+- **Marking a call between folders as a folder-wide exception.** It would
+  clear calls the reviewer never saw; narrowing it needs a target-side path,
+  which is a format change.

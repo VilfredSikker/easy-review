@@ -22,7 +22,8 @@ pub fn exception_names(facts: &ArchFacts, from: &str, to: &str) -> Option<Except
             path: None,
         });
     }
-    let opened = [from, to]
+    let mut parts: Vec<&str> = Vec::new();
+    for part in [from, to]
         .into_iter()
         .flat_map(|id| {
             [
@@ -31,15 +32,23 @@ pub fn exception_names(facts: &ArchFacts, from: &str, to: &str) -> Option<Except
             ]
         })
         .flatten()
-        .find_map(|part| {
-            super::inside::inside(facts, part).filter(|inside| {
-                inside
-                    .links
-                    .iter()
-                    .any(|link| link.from == from && link.to == to)
-            })
-        })?;
+    {
+        if !parts.contains(&part) {
+            parts.push(part);
+        }
+    }
+    let opened = parts.into_iter().find_map(|part| {
+        super::inside::inside(facts, part).filter(|inside| {
+            inside
+                .links
+                .iter()
+                .any(|link| link.from == from && link.to == to)
+        })
+    })?;
     let child = |id: &str| opened.parts.iter().find(|child| child.id == id);
+    if child(from).is_some() && child(to).is_some() {
+        return None;
+    }
     let name = |id: &str| match child(id) {
         Some(_) => model_name(&graph, &opened.part),
         None => model_name(&graph, id),

@@ -101,7 +101,7 @@
 
   {#if marked}
     <p class="m-0 text-[12.5px] text-fg-3" data-testid="arch-call-marked">Recorded as on purpose in architecture.json. The map no longer flags this call.</p>
-  {:else if call.bypass || call.upward}
+  {:else if (call.bypass || call.upward) && !within}
     <div class="flex flex-col items-start gap-1.5">
       <p class="m-0 text-[12.5px] text-fg-3">If this is on purpose, record it as an exception in architecture.json and the map stops flagging it.</p>
       {#if onmark}
