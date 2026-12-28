@@ -2,20 +2,47 @@ use std::io;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+// ADR 0217
+const SNAPSHOT_LIMIT: u64 = 4 * 1024 * 1024;
+
 // ADR 0097
 pub fn save_snapshot(repo_root: &str, rel_path: &str, snapshots_dir: &str) -> io::Result<()> {
     let src = regular_file_within(repo_root, rel_path)?;
+    let len = std::fs::metadata(&src)?.len();
+    if len > SNAPSHOT_LIMIT {
+        return Err(too_large(rel_path, len));
+    }
     let dst = join_within(snapshots_dir, rel_path)?;
     if let Some(parent) = dst.parent() {
         std::fs::create_dir_all(parent)?;
     }
     let tmp = snapshot_tmp_path(&dst);
-    std::fs::copy(src, &tmp)?;
-    if let Err(error) = std::fs::rename(&tmp, dst) {
+    let copied = copy_at_most(&src, &tmp, rel_path).and_then(|()| std::fs::rename(&tmp, dst));
+    if copied.is_err() {
         let _ = std::fs::remove_file(&tmp);
-        return Err(error);
+    }
+    copied
+}
+
+fn copy_at_most(src: &Path, tmp: &Path, rel_path: &str) -> io::Result<()> {
+    use std::io::Read;
+    let mut reader = std::fs::File::open(src)?.take(SNAPSHOT_LIMIT + 1);
+    let mut writer = std::fs::File::create(tmp)?;
+    let copied = io::copy(&mut reader, &mut writer)?;
+    if copied > SNAPSHOT_LIMIT {
+        return Err(too_large(rel_path, copied));
     }
     Ok(())
+}
+
+fn too_large(rel_path: &str, len: u64) -> io::Error {
+    io::Error::new(
+        io::ErrorKind::InvalidInput,
+        format!(
+            "Watched file is too large to snapshot: {rel_path} ({len} bytes, limit {} MB)",
+            SNAPSHOT_LIMIT / (1024 * 1024)
+        ),
+    )
 }
 
 fn snapshot_tmp_path(dst: &Path) -> PathBuf {
@@ -136,6 +163,37 @@ mod tests {
             assert!(save_snapshot(&repo, rel, &snapshots).is_err(), "{rel}");
         }
         assert!(!Path::new(&snapshots).exists(), "a refused save wrote");
+    }
+
+    #[test]
+    fn a_file_over_the_snapshot_limit_is_refused_and_copies_nothing() {
+        let (_dir, repo, snapshots) = dirs();
+        let file = std::fs::File::create(Path::new(&repo).join("config/dump.env")).unwrap();
+        file.set_len(SNAPSHOT_LIMIT + 1).unwrap();
+
+        let error = save_snapshot(&repo, "config/dump.env", &snapshots).unwrap_err();
+
+        assert!(
+            error.to_string().contains("too large to snapshot"),
+            "{error}"
+        );
+        let saved = Path::new(&snapshots).join("config");
+        assert!(!saved.join("dump.env").exists());
+        if saved.exists() {
+            assert!(temporaries(&saved).is_empty());
+        }
+    }
+
+    #[test]
+    fn a_file_at_the_snapshot_limit_is_copied() {
+        let (_dir, repo, snapshots) = dirs();
+        let file = std::fs::File::create(Path::new(&repo).join("config/full.env")).unwrap();
+        file.set_len(SNAPSHOT_LIMIT).unwrap();
+
+        save_snapshot(&repo, "config/full.env", &snapshots).unwrap();
+
+        let saved = std::fs::metadata(Path::new(&snapshots).join("config/full.env")).unwrap();
+        assert_eq!(saved.len(), SNAPSHOT_LIMIT);
     }
 
     #[test]

@@ -14,15 +14,18 @@ burst of edits produces one refresh.
 
 ## What it watches
 
-`root`, recursively, plus the two paths under `.git/` that matter: `index`
-(staging) and `refs/` (commits). The rest of `.git/` is filtered out, as is any
-path containing `/.er/` — an `.er/` directory left in a repo by an older
-version or another tool must not refresh the diff.
+`root` itself flat, and each top-level directory the repo does not ignore
+recursively, plus the two paths under `.git/` that matter: `index` (staging)
+and `refs/` (commits). The rest of `.git/` is filtered out, as is any path
+containing `/.er/` — an `.er/` directory left in a repo by an older version or
+another tool must not refresh the diff.
 
-Paths the repo ignores are dropped too: each debounced batch asks
-`git check-ignore` once, so a build writing under `target/` or `node_modules/`
-does not reload the diff. The watch itself stays recursive, so an ignored tree
-still costs inotify watches.
+The top-level plan is re-made when a top-level directory appears, goes or
+changes, or the root `.gitignore` changes, so an ignored `node_modules/` or
+`target/` costs no inotify watches (ADR 0217). Ignored directories below the
+top level are still watched. Paths the repo ignores are dropped from every
+batch as well: each debounced batch asks `git check-ignore` once, so a build
+writing under an ignored tree does not reload the diff.
 
 AI sidecars never arrive this way: they sit outside the repo root, under
 managed storage. They are polled instead, by `check_ai_files_changed()`

@@ -3,7 +3,7 @@ use notify::{RecommendedWatcher, RecursiveMode};
 use notify_debouncer_mini::{new_debouncer, DebouncedEventKind};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc;
+use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
 
 #[derive(Debug, Clone)]
@@ -12,12 +12,18 @@ pub enum WatchEvent {
 }
 
 pub struct FileWatcher {
-    _watcher: notify_debouncer_mini::Debouncer<RecommendedWatcher>,
+    _plan: Arc<Mutex<WatchPlan>>,
 }
 
 impl FileWatcher {
     pub fn new(root: &Path, debounce_ms: u64, tx: mpsc::Sender<WatchEvent>) -> Result<Self> {
         let repo = WatchedRepo::new(root);
+        let plan = Arc::new(Mutex::new(WatchPlan {
+            debouncer: None,
+            root: root.to_path_buf(),
+            trees: HashSet::new(),
+        }));
+        let followed = Arc::downgrade(&plan);
         let mut debouncer = new_debouncer(
             Duration::from_millis(debounce_ms),
             move |result: std::result::Result<
@@ -25,12 +31,19 @@ impl FileWatcher {
                 notify::Error,
             >| {
                 if let Ok(events) = result {
-                    let paths: Vec<String> = events
+                    let changed: Vec<String> = events
                         .iter()
                         .filter(|e| e.kind == DebouncedEventKind::Any)
                         .map(|e| e.path.to_string_lossy().to_string())
-                        .filter(|p| is_reported(p))
                         .collect();
+                    let touched = repo.touched_top_level(&changed);
+                    if let Some(plan) = followed.upgrade() {
+                        if let Ok(mut plan) = plan.lock() {
+                            plan.follow(&er_git::CliGit, &touched);
+                        }
+                    }
+                    let paths: Vec<String> =
+                        changed.into_iter().filter(|p| is_reported(p)).collect();
                     let paths = repo.without_gitignored(&er_git::CliGit, paths);
 
                     if !paths.is_empty() {
@@ -40,12 +53,113 @@ impl FileWatcher {
             },
         )?;
 
-        debouncer.watcher().watch(root, RecursiveMode::Recursive)?;
+        debouncer
+            .watcher()
+            .watch(root, RecursiveMode::NonRecursive)?;
+        let git_dir = root.join(".git");
+        if git_dir.is_dir() {
+            debouncer
+                .watcher()
+                .watch(&git_dir, RecursiveMode::NonRecursive)?;
+            let refs = git_dir.join("refs");
+            if refs.is_dir() {
+                debouncer.watcher().watch(&refs, RecursiveMode::Recursive)?;
+            }
+        }
+        {
+            let mut plan = plan
+                .lock()
+                .map_err(|_| anyhow::anyhow!("File watcher plan is poisoned"))?;
+            plan.debouncer = Some(debouncer);
+            plan.replan(&er_git::CliGit, &[])?;
+        }
 
-        Ok(Self {
-            _watcher: debouncer,
-        })
+        Ok(Self { _plan: plan })
     }
+
+    #[cfg(test)]
+    fn trees(&self) -> Vec<PathBuf> {
+        let mut trees: Vec<PathBuf> = self._plan.lock().unwrap().trees.iter().cloned().collect();
+        trees.sort();
+        trees
+    }
+}
+
+// ADR 0217
+struct WatchPlan {
+    debouncer: Option<notify_debouncer_mini::Debouncer<RecommendedWatcher>>,
+    root: PathBuf,
+    trees: HashSet<PathBuf>,
+}
+
+impl WatchPlan {
+    fn follow(&mut self, git: &dyn er_git::Git, touched: &[String]) {
+        let replans = touched.iter().any(|name| {
+            name == ".gitignore"
+                || self.root.join(name).is_dir()
+                || self.trees.contains(&self.root.join(name))
+        });
+        if replans {
+            let _ = self.replan(git, touched);
+        }
+    }
+
+    fn replan(&mut self, git: &dyn er_git::Git, touched: &[String]) -> Result<()> {
+        let wanted = planned_trees(git, &self.root);
+        let Some(debouncer) = self.debouncer.as_mut() else {
+            return Ok(());
+        };
+        let watcher = debouncer.watcher();
+        for gone in self.trees.difference(&wanted) {
+            let _ = watcher.unwatch(gone);
+        }
+        let mut trees = HashSet::new();
+        for dir in wanted {
+            let rewatch = touched.iter().any(|name| self.root.join(name) == dir);
+            if self.trees.contains(&dir) && !rewatch {
+                trees.insert(dir);
+                continue;
+            }
+            match watcher.watch(&dir, RecursiveMode::Recursive) {
+                Ok(()) => {
+                    trees.insert(dir);
+                }
+                Err(error) if vanished(&error) => {}
+                Err(error) => {
+                    self.trees = trees;
+                    return Err(error.into());
+                }
+            }
+        }
+        self.trees = trees;
+        Ok(())
+    }
+}
+
+fn vanished(error: &notify::Error) -> bool {
+    match &error.kind {
+        notify::ErrorKind::PathNotFound => true,
+        notify::ErrorKind::Io(io) => io.kind() == std::io::ErrorKind::NotFound,
+        _ => false,
+    }
+}
+
+fn planned_trees(git: &dyn er_git::Git, root: &Path) -> HashSet<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return HashSet::new();
+    };
+    let names: Vec<String> = entries
+        .flatten()
+        .filter(|entry| entry.path().is_dir())
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|name| name != ".git")
+        .collect();
+    let ignored = git.gitignored_paths(&root.to_string_lossy(), &names);
+    names
+        .into_iter()
+        .filter(|name| !ignored.contains(name))
+        .map(|name| root.join(name))
+        .collect()
 }
 
 struct WatchedRepo {
@@ -73,6 +187,17 @@ impl WatchedRepo {
             .find_map(|prefix| path.strip_prefix(prefix).ok())
             .filter(|rel| !rel.as_os_str().is_empty())
             .map(|rel| rel.to_string_lossy().into_owned())
+    }
+
+    fn touched_top_level(&self, paths: &[String]) -> Vec<String> {
+        let mut names: Vec<String> = paths
+            .iter()
+            .filter_map(|path| self.relative(path))
+            .filter(|rel| !rel.contains('/') && rel != ".git")
+            .collect();
+        names.sort();
+        names.dedup();
+        names
     }
 
     // ADR 0198
@@ -196,7 +321,95 @@ mod tests {
 
     use er_store::{ArtifactStore, BranchView, Pattern, Registry, RelPath, Scope, Slug};
 
-    use super::{collect_store_events, is_reported, StoreWatcher, WatchedRepo};
+    use super::{
+        collect_store_events, is_reported, planned_trees, FileWatcher, StoreWatcher, WatchEvent,
+        WatchedRepo,
+    };
+
+    fn git_repo() -> tempfile::TempDir {
+        let root = tempfile::TempDir::new().unwrap();
+        let status = std::process::Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(root.path())
+            .status()
+            .unwrap();
+        assert!(status.success());
+        root
+    }
+
+    fn wait_for(rx: &mpsc::Receiver<WatchEvent>, wanted: &Path) -> Vec<String> {
+        let wanted = wanted.to_string_lossy().into_owned();
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        let mut seen = Vec::new();
+        while let Some(left) = deadline.checked_duration_since(std::time::Instant::now()) {
+            let Ok(WatchEvent::FilesChanged(paths)) = rx.recv_timeout(left) else {
+                break;
+            };
+            seen.extend(paths);
+            if seen.iter().any(|path| path == &wanted) {
+                return seen;
+            }
+        }
+        panic!("{wanted} was not reported; saw {seen:?}");
+    }
+
+    #[test]
+    fn the_plan_watches_top_level_trees_the_repo_does_not_ignore() {
+        let root = git_repo();
+        std::fs::write(root.path().join(".gitignore"), "node_modules/\ntarget\n").unwrap();
+        for dir in ["src", "docs", "node_modules/left-pad", "target/debug"] {
+            std::fs::create_dir_all(root.path().join(dir)).unwrap();
+        }
+        std::fs::write(root.path().join("README.md"), "ledger\n").unwrap();
+
+        let mut planned: Vec<_> = planned_trees(&er_git::CliGit, root.path())
+            .into_iter()
+            .collect();
+        planned.sort();
+
+        assert_eq!(planned, [root.path().join("docs"), root.path().join("src")]);
+    }
+
+    #[test]
+    fn a_tree_that_appears_later_is_watched_unless_it_is_ignored() {
+        let root = git_repo();
+        std::fs::write(root.path().join(".gitignore"), "node_modules/\n").unwrap();
+        std::fs::create_dir_all(root.path().join("src")).unwrap();
+        let (tx, rx) = mpsc::channel();
+        let watcher = FileWatcher::new(root.path(), 50, tx).unwrap();
+        assert_eq!(watcher.trees(), [root.path().join("src")]);
+
+        std::fs::create_dir_all(root.path().join("node_modules/left-pad")).unwrap();
+        std::fs::create_dir_all(root.path().join("lib")).unwrap();
+        wait_for(&rx, &root.path().join("lib"));
+        assert_eq!(
+            watcher.trees(),
+            [root.path().join("lib"), root.path().join("src")]
+        );
+
+        let written = root.path().join("lib/ledger.rs");
+        std::fs::write(&written, "fn main() {}\n").unwrap();
+        let seen = wait_for(&rx, &written);
+        assert!(
+            !seen.iter().any(|path| path.contains("node_modules")),
+            "{seen:?}"
+        );
+    }
+
+    #[test]
+    fn a_tree_the_repo_starts_ignoring_is_no_longer_watched() {
+        let root = git_repo();
+        std::fs::create_dir_all(root.path().join("vendor")).unwrap();
+        let (tx, rx) = mpsc::channel();
+        let watcher = FileWatcher::new(root.path(), 50, tx).unwrap();
+        assert_eq!(watcher.trees(), [root.path().join("vendor")]);
+
+        let ignore = root.path().join(".gitignore");
+        std::fs::write(&ignore, "vendor/\n").unwrap();
+        wait_for(&rx, &ignore);
+
+        assert!(watcher.trees().is_empty(), "{:?}", watcher.trees());
+    }
 
     #[test]
     fn store_watcher_reports_a_bucket_write() {
