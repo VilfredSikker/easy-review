@@ -347,13 +347,15 @@ fn detect_dev_url_from_cargo(text: &str) -> Option<String> {
     first_server(&RUST_SERVERS, &names)
 }
 
+type ManifestReader = fn(&str) -> Option<String>;
+
 #[tauri::command]
 pub fn detect_dev_url(repo_root: String) -> Result<Option<String>, ErError> {
     if repo_root.is_empty() {
         return Ok(None);
     }
     let root = std::path::Path::new(&repo_root);
-    let readers: [(&str, fn(&str) -> Option<String>); 3] = [
+    let readers: [(&str, ManifestReader); 3] = [
         ("package.json", detect_dev_url_from_package_json),
         ("pyproject.toml", detect_dev_url_from_pyproject),
         ("Cargo.toml", detect_dev_url_from_cargo),
