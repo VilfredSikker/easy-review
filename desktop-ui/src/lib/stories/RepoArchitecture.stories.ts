@@ -1,55 +1,57 @@
 import type { Meta, StoryObj } from "@storybook/svelte";
-import ArchitecturePage from "$lib/components/repoHome/architecture/ArchitecturePage.svelte";
-import { ArchView } from "$lib/components/repoHome/architecture/archView.svelte";
-import { LEDGER_ROOT, ledgerCompare, ledgerMap, ledgerOverlay } from "$lib/components/repoHome/architecture/archFixture";
+import ArchitectureHarness from "./ArchitectureHarness.svelte";
+import { ledgerCompare, ledgerLargeMap, ledgerMap, ledgerOverlay } from "$lib/components/repoHome/architecture/archFixture";
+import type { ArchBackend } from "$lib/components/repoHome/architecture/archView.svelte";
 import type { ArchMap } from "$lib/protocol/generated/ArchMap";
 import type { Resource } from "$lib/protocol/generated/Resource";
 import type { ResourceKey } from "$lib/protocol/generated/ResourceKey";
 
 const meta = {
   title: "Pages/RepoArchitecture",
-  component: ArchitecturePage,
+  component: ArchitectureHarness,
   parameters: { layout: "fullscreen", backgrounds: { default: "app" } },
-} satisfies Meta<typeof ArchitecturePage>;
+} satisfies Meta<typeof ArchitectureHarness>;
 
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-function view(map: ArchMap, choose: (view: ArchView) => void = () => {}): ArchView {
-  const resources = {
-    read(key: ResourceKey) {
-      const value: Resource | undefined =
-        key.kind === "arch_map" ? { kind: "arch_map", ...map } : key.kind === "arch_overlay" ? { kind: "arch_overlay", ...ledgerOverlay } : undefined;
-      return value ? { key, version: 1, value } : undefined;
+function backend(map: ArchMap): ArchBackend {
+  return {
+    resources: {
+      read(key: ResourceKey) {
+        const value: Resource | undefined =
+          key.kind === "arch_map" ? { kind: "arch_map", ...map } : key.kind === "arch_overlay" ? { kind: "arch_overlay", ...ledgerOverlay } : undefined;
+        return value ? { key, version: 1, value } : undefined;
+      },
+      send: () => Promise.resolve({ changed: [], created: "0" }),
     },
-    send: () => Promise.resolve({ changed: [], created: "0" }),
   };
-  const built = new ArchView({ resources }, () => ({ remote: "northwind/ledger", root: LEDGER_ROOT }));
-  choose(built);
-  return built;
 }
 
-export const Ledger: Story = { args: { view: view(ledgerMap) } };
+export const Ledger: Story = { args: { backend: backend(ledgerMap) } };
 
-export const PrOverlayWithDocs: Story = {
-  args: {
-    view: view(ledgerMap, (built) => {
-      built.choosePr(421);
-      built.toggleDocs();
-    }),
-  },
-};
+export const PartSelected: Story = { args: { backend: backend(ledgerMap), start: { part: "api" } } };
 
-export const MainVsRelease: Story = {
-  args: {
-    view: view({ ...ledgerMap, compare: ledgerCompare }, (built) => {
-      built.compareOn = true;
-    }),
-  },
-};
+export const WhatItReaches: Story = { args: { backend: backend(ledgerMap), start: { part: "api", trace: "down" } } };
+
+export const BypassSelected: Story = { args: { backend: backend(ledgerMap), start: { edge: { from: "mobile", to: "x-svc-stripe" } } } };
+
+export const OnlyPortBypasses: Story = { args: { backend: backend(ledgerMap), start: { only: ["port_bypass"], hide: ["Front ends"] } } };
+
+export const FullScreen: Story = { args: { backend: backend(ledgerLargeMap), start: { full: true, part: "reconciliation" } } };
+
+export const FullScreenNothingSelected: Story = { args: { backend: backend(ledgerMap), start: { full: true } } };
+
+export const LargeMap: Story = { args: { backend: backend(ledgerLargeMap), start: { q: "recon" } } };
+
+export const PrLens: Story = { args: { backend: backend(ledgerMap), start: { lens: "pr", pr: 421, part: "payments" } } };
+
+export const DocFreshness: Story = { args: { backend: backend(ledgerMap), start: { lens: "docs" } } };
+
+export const SinceRelease: Story = { args: { backend: backend({ ...ledgerMap, compare: ledgerCompare }), start: { lens: "release" } } };
 
 export const RuntimeMissing: Story = {
-  args: { view: view({ ...ledgerMap, commit: null, runtime: "missing", parts: [], edges: [], findings: [], prs: [], release: null }) },
+  args: { backend: backend({ ...ledgerMap, commit: null, runtime: "missing", parts: [], edges: [], findings: [], prs: [], release: null }) },
 };
 
-export const Extracting: Story = { args: { view: view({ ...ledgerMap, extracting: true }) } };
+export const Extracting: Story = { args: { backend: backend({ ...ledgerMap, extracting: true }) } };

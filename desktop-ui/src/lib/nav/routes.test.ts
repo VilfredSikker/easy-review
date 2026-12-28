@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { exec, parse_route_id, resolve_route } from "../../../node_modules/@sveltejs/kit/src/utils/routing.js";
 import { decode_pathname } from "../../../node_modules/@sveltejs/kit/src/utils/url.js";
-import { href, parseRoute, reviewPageAvailable, routeIdOf, routeShowsBrowser, type AppRoute, type RepoPage, type TabPage } from "./routes";
+import { href, parseRoute, reviewPageAvailable, routeIdOf, routeIsFullScreen, routeShowsBrowser, type AppRoute, type RepoPage, type TabPage } from "./routes";
 
 const TAB_PAGES: TabPage[] = ["overview", "tour", "diff", "log", "export", "agent-output"];
 const REPO_PAGES: RepoPage[] = ["overview", "architecture", "knowledge", "memory", "analytics", "activity", "setup"];
@@ -26,6 +26,20 @@ const variants: AppRoute[] = [
   { to: "repo", project: PROJECT, page: "activity", trigger: "automatic", area: "map", run: "run-1" },
   { to: "repo", project: PROJECT, page: "knowledge", doc: "storage-layer", filter: "aging" },
   { to: "repo", project: PROJECT, page: "memory", show: "rejected" },
+  {
+    to: "repo",
+    project: PROJECT,
+    page: "architecture",
+    part: "x-svc-stripe",
+    edge: "mobile>x-svc-stripe",
+    trace: "down",
+    lens: "pr",
+    pr: "421",
+    hide: "Front ends,Outside systems",
+    only: "port_bypass",
+    q: "ledger & #2",
+    full: "1",
+  },
 ];
 
 function visit(path: string, routeId: string) {
@@ -57,6 +71,13 @@ describe("route round trip", () => {
     expect(href({ to: "repo", project: "ledger", page: "memory", filter: "aging" }, resolve_route)).toBe("/repo/ledger/memory");
   });
 
+  it("writes the map's params for the architecture page only", () => {
+    expect(href({ to: "repo", project: "ledger", page: "knowledge", lens: "pr", q: "web" }, resolve_route)).toBe("/repo/ledger/knowledge");
+    expect(href({ to: "repo", project: "ledger", page: "architecture", part: "api", lens: "pr", pr: "421" }, resolve_route)).toBe(
+      "/repo/ledger/architecture/api?lens=pr&pr=421",
+    );
+  });
+
   it("is null for a route the app does not know and for a bad tab", () => {
     const url = new URL("http://app.test/");
     expect(parseRoute({ routeId: null, params: {}, url })).toBeNull();
@@ -75,6 +96,16 @@ describe("reviewPageAvailable", () => {
 
   it("always offers the Overview, which is a page of its own", () => {
     expect(reviewPageAvailable("overview", null)).toBe(true);
+  });
+});
+
+describe("routeIsFullScreen", () => {
+  it("holds only for the architecture page with full=1", () => {
+    expect(routeIsFullScreen({ to: "repo", project: "ledger", page: "architecture", full: "1" })).toBe(true);
+    expect(routeIsFullScreen({ to: "repo", project: "ledger", page: "architecture" })).toBe(false);
+    expect(routeIsFullScreen({ to: "repo", project: "ledger", page: "knowledge", full: "1" })).toBe(false);
+    expect(routeIsFullScreen({ to: "inbox" })).toBe(false);
+    expect(routeIsFullScreen(null)).toBe(false);
   });
 });
 

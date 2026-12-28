@@ -1,123 +1,411 @@
 <script lang="ts">
-  import Button from "$lib/components/ui/Button.svelte";
+  import type { Attachment } from "svelte/attachments";
+  import type { ArchFindingKind } from "$lib/protocol/generated/ArchFindingKind";
+  import { repoHomeTitle } from "$lib/repoHomeModel";
+  import { projectColorVar, projectMonogram, projectTileInk } from "$lib/sidebarModel";
+  import { registerRepoEscape } from "$lib/stores/keyboard";
+  import { sessionResource } from "$lib/stores/sessionResource.svelte";
+  import { themeByName } from "$lib/themes";
   import ArchFindings from "./ArchFindings.svelte";
-  import CompareSummary from "./CompareSummary.svelte";
-  import PartsGraph from "./PartsGraph.svelte";
+  import CallPanel from "./CallPanel.svelte";
+  import MapCanvas, { type MapTarget } from "./MapCanvas.svelte";
+  import PartPanel from "./PartPanel.svelte";
+  import { focusOf, type Link } from "./archFocus";
   import { layoutMap } from "./archLayout";
-  import { compareNote, mapStatus, overlayNote, runtimeHint } from "./archText";
+  import { lineKey } from "./archRoute";
+  import { matches, marked, searchParts } from "./archSearch";
+  import { CLEAR, escapePatch, select, selectEdge, toggled, type ArchLens, type ArchState, type Patch } from "./archState";
+  import { BUTTON } from "./archStyle";
+  import { compareNote, FINDING_CHIP, FINDING_TONE, legendItems, metaRowCount, overlayNote, runtimeHint } from "./archText";
   import type { ArchView } from "./archView.svelte";
 
-  const { view }: { view: ArchView } = $props();
+  interface Props {
+    view: ArchView;
+    state: ArchState;
+    onchange: (patch: Patch) => void;
+    docHref?: (id: string) => string;
+    project?: { name: string; remote?: string | null } | null;
+  }
+  const { view, state: at, onchange, docHref = () => "#", project = null }: Props = $props();
+
+  const KINDS: readonly ArchFindingKind[] = ["port_bypass", "layering", "unreferenced_folder", "central_part"];
+  const PANEL_RESERVE = 352;
+  const DOT = { error: "var(--color-error)", warning: "var(--color-warning)", info: "var(--color-fg-3)" } as const;
 
   const map = $derived(view.map);
   const overlay = $derived(view.overlay);
   const compare = $derived(view.compare);
   const drawn = $derived(overlay?.available && !overlay.extracting && !overlay.error ? overlay : null);
-  const layout = $derived(
-    map ? layoutMap({ parts: map.parts, edges: map.edges, findings: map.findings, addedEdges: drawn?.newEdges, addedBypasses: drawn?.newBypasses }) : null,
-  );
   const overlays = $derived({ overlay: drawn, docs: view.docs, compare });
+  const layout = $derived(
+    map
+      ? layoutMap({
+          parts: map.parts,
+          edges: map.edges,
+          findings: map.findings,
+          addedEdges: drawn?.newEdges,
+          addedBypasses: drawn?.newBypasses,
+          metaRows: metaRowCount(overlays),
+          hide: at.hide,
+        })
+      : null,
+  );
   const shownCompare = $derived(compare && !compare.extracting && !compare.error ? compare : null);
+  const bypassed = $derived(new Map<string, Link>((layout?.calls ?? []).filter((call) => call.bypass).map((call) => [call.key, call])));
+  const tiles = $derived(layout ? layout.bands.flatMap((band) => band.tiles) : []);
+  const hits = $derived(new Set(at.q.trim() === "" ? [] : tiles.filter((tile) => matches(tile, at.q)).map((tile) => tile.id)));
+  const selectedCall = $derived.by(() => {
+    const edge = at.edge;
+    if (!edge || !layout) return null;
+    return layout.calls.find((call) => call.key === lineKey(edge.from, edge.to)) ?? null;
+  });
+  const selectedPart = $derived.by(() => {
+    const id = at.part;
+    if (id === null || !map) return null;
+    const known = map.parts.some((part) => part.id === id) || (layout?.calls.some((call) => call.to === id || call.from === id) ?? false);
+    return known ? id : null;
+  });
+  const focus = $derived(
+    map && layout ? focusOf({ ...at, part: selectedPart, edge: selectedCall ? at.edge : null }, layout.calls, map.findings, bypassed) : null,
+  );
+  const chips = $derived(
+    map
+      ? KINDS.map((kind) => ({ kind, count: map.findings.filter((finding) => finding.kind === kind && finding.parts.length > 0).length })).filter(
+          (chip) => chip.count > 0,
+        )
+      : [],
+  );
+  const lenses = $derived.by(() => {
+    if (!map) return [];
+    const out: { lens: ArchLens; label: string }[] = [{ lens: "map", label: "Map" }];
+    if (map.prs.length > 0) out.push({ lens: "pr", label: "Compare to a PR" });
+    if (map.release) out.push({ lens: "release", label: `Since ${map.release}` });
+    out.push({ lens: "docs", label: "Doc freshness" });
+    return out;
+  });
+  const lens = $derived(lenses.some((item) => item.lens === at.lens) ? at.lens : "map");
+  const chosenPr = $derived(at.pr !== null && map?.prs.some((choice) => choice.number === at.pr) ? String(at.pr) : "");
   const notes = $derived(
-    [overlayNote(overlay), view.compareOn && map?.release ? compareNote(compare, map.release, view.compareAsked) : null, view.failure].filter(
-      (note): note is string => note !== null,
-    ),
+    [
+      overlayNote(overlay),
+      lens === "pr" && view.pr === null && map && map.prs.length > 0 ? "Choose a PR whose head is in this clone." : null,
+      view.compareOn && map?.release ? compareNote(compare, map.release, view.compareAsked) : null,
+      view.failure,
+    ].filter((note): note is string => note !== null),
   );
 
-  let picker: HTMLInputElement | undefined = $state();
+  let search: HTMLInputElement | undefined = $state();
+  let draft = $state<string | null>(null);
+  let searching = $state(false);
+  let active = $state(0);
+  const query = $derived(draft ?? at.q);
+  const searchable = $derived([...tiles, ...(map?.parts ?? []).filter((part) => !tiles.some((tile) => tile.id === part.id))]);
+  const found = $derived(searchParts(searchable, query));
+  const listed = $derived(searching && query.trim() !== "");
 
-  async function picked(event: Event & { currentTarget: HTMLInputElement }) {
-    const file = event.currentTarget.files?.[0];
-    event.currentTarget.value = "";
-    if (file) await view.importJson(await file.text());
+  const theme = $derived(themeByName(sessionResource.theme));
+  const panelShown = $derived(!at.full || selectedCall !== null || selectedPart !== null);
+
+  function choose(next: ArchLens) {
+    if (next === lens) return;
+    onchange({ ...CLEAR, lens: next, pr: next === "pr" ? (at.pr ?? view.firstPr()) : null });
+    if (next === "release") void view.askCompare();
   }
 
-  function choose(event: Event & { currentTarget: HTMLSelectElement }) {
+  function choosePr(event: Event & { currentTarget: HTMLSelectElement }) {
     const value = event.currentTarget.value;
-    view.choosePr(value === "" ? null : Number(value));
+    onchange({ ...CLEAR, pr: value === "" ? null : Number(value) });
   }
 
-  const toggleClass = (on: boolean) =>
-    `rounded-md border px-3 py-1.5 text-[12px] ${on ? "border-accent-border bg-accent-soft text-fg" : "border-border text-fg-2 hover:bg-hover"}`;
+  function selected(target: MapTarget) {
+    if (target === null) onchange(CLEAR);
+    else if ("part" in target) onchange(select(target.part));
+    else onchange(selectEdge(target.edge));
+  }
+
+  function typed(event: Event & { currentTarget: HTMLInputElement }) {
+    draft = event.currentTarget.value;
+    active = 0;
+    onchange({ q: draft });
+  }
+
+  function picked(id: string) {
+    draft = null;
+    searching = false;
+    search?.blur();
+    const layer = map?.parts.find((part) => part.id === id)?.layer;
+    onchange({ ...select(id), q: "", ...(layer !== undefined && at.hide.includes(layer) ? { hide: at.hide.filter((held) => held !== layer) } : {}) });
+  }
+
+  function searchKey(event: KeyboardEvent) {
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      if (found.length > 0) active = (active + (event.key === "ArrowDown" ? 1 : found.length - 1)) % found.length;
+    } else if (event.key === "Enter" && found[active]) {
+      event.preventDefault();
+      picked(found[active].id);
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      draft = null;
+      searching = false;
+      search?.blur();
+      if (at.q !== "") onchange({ q: "" });
+    }
+  }
+
+  function typing(target: EventTarget | null): boolean {
+    if (!(target instanceof HTMLElement)) return false;
+    return ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName) || target.isContentEditable;
+  }
+
+  function keyed(event: KeyboardEvent) {
+    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || typing(event.target)) return;
+    if (event.key !== "/" && event.key !== "f" && event.key !== "F") return;
+    if (document.querySelector("[data-modal]")) return;
+    event.preventDefault();
+    if (event.key === "/") search?.focus();
+    else onchange({ full: !at.full });
+  }
+
+  const escapes: Attachment = () => {
+    registerRepoEscape(() => {
+      const patch = escapePatch(at);
+      if (patch === null) return false;
+      onchange(patch);
+      return true;
+    });
+    return () => registerRepoEscape(null);
+  };
+
+  const lensClass = (on: boolean) =>
+    `rounded-[5px] px-2.5 py-[3px] text-[12.5px] font-medium whitespace-nowrap ${on ? "bg-surface text-fg shadow-[0_0_0_1px_var(--color-border)]" : "text-fg-3 hover:text-fg-2"}`;
+  const chipClass = "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-px text-[12px]";
+  const hitPlace = (id: string) => {
+    const part = map?.parts.find((held) => held.id === id);
+    if (!part) return "Outside system";
+    return at.hide.includes(part.layer) ? `${part.layer}, hidden` : part.layer;
+  };
 </script>
 
-<div
-  class="flex min-h-0 flex-1 flex-col gap-4 overflow-auto p-6"
-  role="tabpanel"
-  aria-label="Architecture"
-  data-testid="repo-home-panel-architecture"
->
+<svelte:window onkeydown={keyed} />
+
+<div class="flex min-h-0 flex-1 flex-col" role="tabpanel" aria-label="Architecture" data-testid="repo-home-panel-architecture" {@attach escapes}>
   {#if !view.ready}
-    <p class="m-0 text-[13px] text-muted">er Map needs a GitHub remote and a local clone of this project.</p>
+    <p class="m-0 p-6 text-[13px] text-muted">er Map needs a GitHub remote and a local clone of this project.</p>
   {:else if !map}
-    <p class="m-0 text-[13px] text-muted">Loading the er Map…</p>
+    <p class="m-0 p-6 text-[13px] text-muted">Loading the er Map…</p>
   {:else}
-    <div class="flex flex-wrap items-center gap-3">
-      <span class="flex-1 text-[13px] text-fg-3" data-testid="arch-status">{mapStatus(map)}</span>
-      <input bind:this={picker} class="hidden" type="file" accept=".json,application/json" onchange={picked} data-testid="arch-import-file" />
-      <Button onclick={() => picker?.click()}>Import architecture.json</Button>
-      <Button variant="primary" disabled={map.extracting} onclick={() => view.extract()}>{map.commit ? "Extract again" : "Extract"}</Button>
+    <div class="flex min-h-11 flex-wrap items-center gap-2 border-b border-line px-3.5 py-1.5">
+      {#if at.full && project}
+        <span class="mr-1 flex items-center gap-2 text-[13px] font-semibold text-fg" data-testid="arch-full-title">
+          <span
+            class="grid h-[18px] w-[18px] shrink-0 place-items-center rounded-[5px] text-[10px] font-bold"
+            style="background:{projectColorVar(project.name)};color:{projectTileInk(theme, project.name)}"
+            aria-hidden="true">{projectMonogram(project.name)}</span
+          >
+          {repoHomeTitle(project)}
+        </span>
+      {/if}
+      <div class="flex gap-0.5 rounded-[7px] bg-card p-0.5" role="group" aria-label="Lens" data-testid="arch-lenses">
+        {#each lenses as item (item.lens)}
+          <button type="button" class={lensClass(lens === item.lens)} aria-pressed={lens === item.lens} onclick={() => choose(item.lens)}
+            >{item.label}</button
+          >
+        {/each}
+      </div>
+      {#if lens === "pr"}
+        <select
+          class="max-w-72 rounded-md border border-border bg-bg px-2 py-[3px] text-[12.5px] text-fg"
+          value={chosenPr}
+          onchange={choosePr}
+          aria-label="PR"
+          data-testid="arch-pr-overlay"
+        >
+          <option value="">Choose a PR</option>
+          {#each map.prs as choice (choice.number)}
+            <option value={String(choice.number)} disabled={!choice.available}
+              >#{choice.number} {choice.title}{choice.available ? "" : ", open the PR to fetch it"}</option
+            >
+          {/each}
+        </select>
+      {/if}
+      <div class="relative">
+        <svg class="pointer-events-none absolute top-[7px] left-2" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+          <circle cx="5" cy="5" r="3.8" stroke="var(--color-muted)" stroke-width="1.4" fill="none" />
+          <path d="M8 8l3 3" stroke="var(--color-muted)" stroke-width="1.4" />
+        </svg>
+        <input
+          bind:this={search}
+          class="w-52 rounded-md border border-border bg-bg py-1 pr-7 pl-6 text-[12.5px] text-fg outline-none focus:border-accent-border"
+          placeholder="Find a part"
+          autocomplete="off"
+          aria-label="Find a part"
+          value={query}
+          oninput={typed}
+          onfocus={() => (searching = true)}
+          onblur={() => {
+            searching = false;
+            draft = null;
+          }}
+          onkeydown={searchKey}
+          data-testid="arch-search"
+        />
+        <kbd class="pointer-events-none absolute top-[5px] right-[7px] rounded border border-border bg-surface px-1 font-mono text-[10.5px] text-muted">/</kbd>
+        {#if listed}
+          <div class="absolute top-[30px] left-0 z-30 w-[340px] rounded-lg border border-border bg-card p-1 text-[12.5px] shadow-xl" role="listbox" data-testid="arch-search-list">
+            {#if found.length === 0}
+              <div class="px-2 pt-1.5 pb-0.5 text-[11.5px] text-muted">No part matches.</div>
+            {:else}
+              <div class="px-2 pt-1.5 pb-0.5 text-[11.5px] text-muted">Parts</div>
+              {#each found as hit, index (hit.id)}
+                {@const mark = marked(hit.field === "label" ? hit.label : hit.id, query)}
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={index === active}
+                  class="flex w-full items-baseline gap-2 rounded-[5px] px-2 py-1 text-left {index === active ? 'bg-hover' : ''}"
+                  onmousedown={(event) => {
+                    event.preventDefault();
+                    picked(hit.id);
+                  }}
+                  data-testid="arch-search-hit"
+                >
+                  <span class="truncate">{mark.before}<span class="text-accent">{mark.match}</span>{mark.after}</span>
+                  <span class="ml-auto shrink-0 text-[11.5px] text-muted">{hitPlace(hit.id)}</span>
+                </button>
+              {/each}
+            {/if}
+          </div>
+        {/if}
+      </div>
+      <span class="flex-1"></span>
+      {#if at.full}
+        <button type="button" class={BUTTON} title="Exit full screen (Esc)" onclick={() => onchange({ full: false })} data-testid="arch-full-exit"
+          >Exit full screen <kbd class="ml-1 rounded border border-border bg-surface px-1 font-mono text-[10.5px] text-muted">Esc</kbd></button
+        >
+      {:else}
+        <button type="button" class={BUTTON} title="Full screen (F)" onclick={() => onchange({ full: true })} data-testid="arch-full-enter">⤢ Full screen</button>
+      {/if}
     </div>
-    {#if runtimeHint(map)}
-      <p class="m-0 text-[13px] text-warning" data-testid="arch-runtime">{runtimeHint(map)}</p>
-    {/if}
-    {#if map.error}
-      <p class="m-0 text-[13px] text-error" data-testid="arch-error">{map.error}</p>
+
+    {#if layout && layout.layers.length > 0}
+      <div class="flex flex-wrap items-center gap-1.5 border-b border-line px-3.5 py-1.5 text-[12px] text-muted" data-testid="arch-chips">
+        <span>Layers</span>
+        {#each layout.layers as layer (layer)}
+          {@const shown = !at.hide.includes(layer)}
+          <button
+            type="button"
+            class="{chipClass} {shown ? 'border-border text-fg-3' : 'border-dashed border-border text-muted line-through'}"
+            aria-pressed={shown}
+            onclick={() => onchange({ hide: toggled(at.hide, layer) })}
+            data-testid="arch-layer-chip">{layer}</button
+          >
+        {/each}
+        {#if chips.length > 0}
+          <span class="ml-2.5">Findings</span>
+          {#each chips as chip (chip.kind)}
+            {@const on = at.only.includes(chip.kind)}
+            <button
+              type="button"
+              class="{chipClass} {on ? 'border-accent-border bg-accent-soft text-fg' : 'border-border text-fg-3'}"
+              aria-pressed={on}
+              onclick={() => onchange({ ...CLEAR, only: toggled(at.only, chip.kind) })}
+              data-testid="arch-finding-chip"
+            >
+              <span class="h-[7px] w-[7px] rounded-full" style:background={DOT[FINDING_TONE[chip.kind]]}></span>
+              {FINDING_CHIP[chip.kind]}
+              <span class="font-mono text-[11px] text-muted">{chip.count}</span>
+            </button>
+          {/each}
+        {/if}
+        {#if map.commit}
+          <span class="ml-auto text-fg-3">Map at <span class="font-mono">{map.commit.slice(0, 7)}</span></span>
+        {/if}
+      </div>
     {/if}
 
-    <section class="flex flex-col gap-3 rounded-lg border border-border bg-surface p-4" aria-labelledby="arch-parts">
-      <div class="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 id="arch-parts" class="m-0 text-[14px] font-semibold text-fg">Parts and how they call each other</h2>
-        <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Overlays">
-          {#if map.prs.length > 0}
-            <label class="flex items-center gap-1.5 text-[12px] text-fg-3">
-              PR overlay
-              <select
-                class="rounded-md border border-border bg-bg px-2 py-1 text-[12px] text-fg"
-                value={view.pr === null ? "" : String(view.pr)}
-                onchange={choose}
-                data-testid="arch-pr-overlay"
-              >
-                <option value="">None</option>
-                {#each map.prs as choice (choice.number)}
-                  <option value={String(choice.number)} disabled={!choice.available}
-                    >#{choice.number} {choice.title}{choice.available ? "" : " (open the PR to fetch it)"}</option
-                  >
-                {/each}
-              </select>
-            </label>
-          {/if}
-          <button type="button" class={toggleClass(view.docs)} aria-pressed={view.docs} onclick={() => view.toggleDocs()}>Doc freshness</button>
-          {#if map.release}
-            <button type="button" class={toggleClass(view.compareOn)} aria-pressed={view.compareOn} onclick={() => view.toggleCompare()}
-              >Main vs {map.release}</button
-            >
+    {#if runtimeHint(map) || map.error || notes.length > 0 || view.canCompare}
+      <div class="flex flex-col gap-1 border-b border-line bg-surface px-3.5 py-2 text-[12.5px]">
+        {#if runtimeHint(map)}
+          <p class="m-0 text-warning" data-testid="arch-runtime">{runtimeHint(map)}</p>
+        {/if}
+        {#if map.error}
+          <p class="m-0 text-error" data-testid="arch-error">{map.error}</p>
+        {/if}
+        {#each notes as note, index (index)}
+          <p class="m-0 text-fg-3" data-testid="arch-note">{note}</p>
+        {/each}
+        {#if view.canCompare && map.release}
+          <div><button type="button" class={BUTTON} onclick={() => view.compareAgain()}>Compare with {map.release}</button></div>
+        {/if}
+      </div>
+    {/if}
+
+    <div class="relative flex min-h-0 flex-1">
+      <div class="flex min-w-0 flex-1 flex-col">
+        <div class="relative min-h-[320px] min-w-0 flex-1">
+          {#if layout && layout.bands.length > 0}
+            <MapCanvas
+              {layout}
+              {overlays}
+              resetKey={`${lens}|${at.hide.join(",")}|${at.full}`}
+              reserveRight={at.full && panelShown ? PANEL_RESERVE : 0}
+              {focus}
+              part={selectedPart}
+              edge={selectedCall ? at.edge : null}
+              {hits}
+              onselect={selected}
+            />
+          {:else if layout && layout.layers.length > 0}
+            <p class="m-0 p-6 text-[13px] text-muted">Every layer is hidden. Turn one back on above.</p>
+          {:else if map.commit}
+            <p class="m-0 p-6 text-[13px] text-muted">The map has no parts.</p>
+          {:else}
+            <p class="m-0 p-6 text-[13px] text-muted">No map yet. Extract one from this repo, or import an architecture.json.</p>
           {/if}
         </div>
+        <div class="flex flex-none items-center gap-4 border-t border-line bg-bg px-3.5 py-1.5 text-[11.5px] text-fg-3" data-testid="arch-legend">
+          {#each legendItems(lens) as item (item.text)}
+            <span class="flex items-center gap-1.5 whitespace-nowrap">
+              {#if item.mark === "box"}
+                <span class="inline-block h-[9px] w-3 rounded-[3px] border-[1.5px]" style:border-color={item.color}></span>
+              {:else}
+                <span class="inline-block w-5 border-t-2 {item.mark === 'dash' ? 'border-dashed' : ''}" style:border-color={item.color}></span>
+              {/if}
+              {item.text}
+            </span>
+          {/each}
+          <span class="ml-auto truncate text-muted" title="Drag to pan, scroll to zoom, 0 fit, / find, F full screen"
+            >Drag to pan, scroll to zoom, <kbd>0</kbd> fit, <kbd>/</kbd> find, <kbd>F</kbd> full screen</span
+          >
+        </div>
       </div>
-      {#each notes as note, index (index)}
-        <p class="m-0 text-[12px] text-fg-3" data-testid="arch-note">{note}</p>
-      {/each}
-      {#if view.canCompare}
-        <div><Button onclick={() => view.compareAgain()}>Compare with {map.release}</Button></div>
-      {/if}
-      {#if layout && layout.rows.length > 0}
-        <PartsGraph {layout} {overlays} />
-        <p class="m-0 text-[12px] text-muted">
-          {#if drawn}Orange: parts PR #{drawn.pr} changes. {/if}Red dashed: a call that skips the declared port.
-        </p>
-      {:else if map.commit}
-        <p class="m-0 text-[13px] text-muted">The map has no parts.</p>
-      {:else}
-        <p class="m-0 text-[13px] text-muted">No map yet. Extract one from this repo, or import an architecture.json.</p>
-      {/if}
-      {#if shownCompare}
-        <CompareSummary {map} compare={shownCompare} />
-      {/if}
-    </section>
 
-    <div class="flex flex-wrap items-start gap-4">
-      <ArchFindings {map} overlay={drawn} />
+      <aside
+        class="flex w-[340px] flex-none flex-col gap-3.5 overflow-auto bg-surface px-4 py-3.5 {at.full
+          ? 'absolute top-3 right-3 bottom-10 z-20 rounded-[10px] border border-border shadow-[0_12px_40px_rgb(0_0_0/0.65)]'
+          : 'border-l border-line'}"
+        class:hidden={!panelShown}
+        aria-label="Details"
+        data-testid="arch-panel"
+        data-floating={at.full}
+      >
+        {#if selectedCall}
+          <CallPanel call={selectedCall} {map} overlay={drawn} {onchange} />
+        {:else if selectedPart !== null && layout}
+          <PartPanel id={selectedPart} {map} calls={layout.calls} overlay={drawn} trace={at.trace} {docHref} {onchange} />
+        {:else}
+          <ArchFindings
+            {map}
+            overlay={drawn}
+            compare={shownCompare}
+            calls={layout?.calls ?? []}
+            {onchange}
+            onextract={() => view.extract()}
+            onimport={(json) => view.importJson(json)}
+          />
+        {/if}
+      </aside>
     </div>
   {/if}
 </div>

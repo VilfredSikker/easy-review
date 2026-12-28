@@ -38,17 +38,21 @@ only a declared layer makes it break a rule, and only a declared port makes a
 call skip one.
 
 **A port bypass names its call and its port as fields.** The front end reads
-them, so the summary is free to change wording.
+them, so the summary is free to change wording. A bypass that the release
+compare or the PR overlay lists is that call itself: it reports the call's
+references, direction and sites, not the count the bypass finding made from
+the edges it judged, so a bypass and its call never disagree on the page.
 
 **The map sends every declared port**, as an outside system and the part that
 owns it, not only the git, disk and service ports the bypass finding judges:
 the page shows the port on any outside system the model names.
 
 **Commits since stamp are one `rev-list --count` per stamp and head.** They
-are the commits from a doc's stamped commit to the default branch head, held in the freshness cache and dropped with it when the
-repo's generation moves. Knowledge rows carry it, and a part with a doc
-carries its doc's. A stamp or head that is not a full commit id counts
-nothing, so it can never reach git as an option.
+are the commits from a doc's stamped commit to the default branch head, held
+in the freshness cache and dropped with it when the repo's generation moves.
+Knowledge rows carry it, and a part with a doc carries its doc's. A stamp or
+head that is not a full commit id counts nothing, so it can never reach git
+as an option.
 
 **Finding a file is a resource keyed by its query, `arch_files`, not a list
 sent with the map and not a command.** A repo's map can name tens of

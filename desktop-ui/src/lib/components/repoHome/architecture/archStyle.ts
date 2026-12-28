@@ -1,0 +1,6 @@
+export const BUTTON = "rounded-md border border-border bg-surface px-2.5 py-1 text-[12.5px] whitespace-nowrap text-fg-2 hover:bg-hover disabled:opacity-50";
+export const BUTTON_ON = "rounded-md border border-accent bg-accent px-2.5 py-1 text-[12.5px] font-semibold whitespace-nowrap text-on-accent";
+export const LINK = "self-start text-[12px] text-fg-3 underline decoration-border underline-offset-2 hover:text-fg";
+export const ROW = "flex w-full items-baseline gap-2 rounded px-1.5 py-[3px] text-left text-[12.5px] text-fg-2 hover:bg-hover";
+export const HEADING = "m-0 mb-1 text-[12.5px] font-semibold text-fg-2";
+export const FINDING_BORDER = { error: "border-error", warning: "border-warning", info: "border-fg-3" } as const;
