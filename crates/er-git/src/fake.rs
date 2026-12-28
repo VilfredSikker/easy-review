@@ -52,6 +52,7 @@ struct FakeState {
     regular_files_at: Option<Result<Vec<TreeFile>, GitError>>,
     line_counts_at: Option<Result<HashMap<String, u64>, GitError>>,
     diff_numstat: Option<Result<Vec<NumStat>, GitError>>,
+    diff_numstat_hook: Hook,
     is_ancestor: Option<Result<bool, GitError>>,
     gitignored_paths: Option<HashSet<String>>,
     blame_range: Option<Result<LineAttribution, GitError>>,
@@ -321,6 +322,12 @@ impl FakeGit {
     #[must_use]
     pub fn with_diff_numstat(self, value: Result<Vec<NumStat>, GitError>) -> Self {
         self.lock().diff_numstat = Some(value);
+        self
+    }
+
+    #[must_use]
+    pub fn with_diff_numstat_hook(self, hook: impl Fn() + Send + Sync + 'static) -> Self {
+        self.lock().diff_numstat_hook = Hook(Some(Arc::new(hook)));
         self
     }
 
@@ -791,12 +798,16 @@ impl Git for FakeGit {
         to: &str,
         pathspecs: &[String],
     ) -> Result<Vec<NumStat>, GitError> {
-        self.record(format!(
-            "diff_numstat(root={root:?}, from={from:?}, to={to:?}, pathspecs={pathspecs:?})"
-        ))
-        .diff_numstat
-        .clone()
-        .unwrap_or_else(|| Err(unscripted("diff_numstat")))
+        let (answer, hook) = {
+            let state = self.record(format!(
+                "diff_numstat(root={root:?}, from={from:?}, to={to:?}, pathspecs={pathspecs:?})"
+            ));
+            (state.diff_numstat.clone(), state.diff_numstat_hook.clone())
+        };
+        if let Some(hook) = hook.0 {
+            hook();
+        }
+        answer.unwrap_or_else(|| Err(unscripted("diff_numstat")))
     }
 
     fn is_ancestor(&self, root: &str, a: &str, b: &str) -> Result<bool, GitError> {

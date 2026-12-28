@@ -391,44 +391,74 @@ pub struct FileHits {
     pub more: bool,
 }
 
-#[must_use]
-pub fn find_files(facts: &ArchFacts, query: &str, limit: usize) -> FileHits {
-    let needle = query.trim().to_lowercase();
-    if needle.is_empty() || limit == 0 {
-        return FileHits::default();
-    }
-    let graph = Graph::new(facts);
-    let mut found: Vec<(u8, usize, &str, usize)> = facts
-        .files
-        .iter()
-        .enumerate()
-        .filter(|(_, file)| !file.path.is_empty() && !file.part.is_empty())
-        .filter_map(|(i, file)| {
-            let path = file.path.to_lowercase();
-            let at = path.find(&needle)?;
-            let name_at = path.rfind('/').map_or(0, |slash| slash + 1);
-            let rank = match at.cmp(&name_at) {
-                std::cmp::Ordering::Equal => 0,
-                std::cmp::Ordering::Greater => 1,
-                std::cmp::Ordering::Less => 2,
-            };
-            Some((rank, file.path.len(), file.path.as_str(), i))
-        })
-        .collect();
-    found.sort_unstable();
-    let more = found.len() > limit;
-    FileHits {
-        files: found
-            .into_iter()
-            .take(limit)
-            .filter_map(|(.., i)| {
-                Some(FileHit {
-                    path: facts.files[i].path.clone(),
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct IndexedFile {
+    path: String,
+    lower: String,
+    name_at: usize,
+    part: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FileIndex {
+    files: Vec<IndexedFile>,
+}
+
+impl FileIndex {
+    #[must_use]
+    pub fn new(facts: &ArchFacts) -> Self {
+        let graph = Graph::new(facts);
+        let files = facts
+            .files
+            .iter()
+            .enumerate()
+            .filter(|(_, file)| !file.path.is_empty() && !file.part.is_empty())
+            .filter_map(|(i, file)| {
+                let lower = file.path.to_lowercase();
+                Some(IndexedFile {
+                    path: file.path.clone(),
+                    name_at: lower.rfind('/').map_or(0, |slash| slash + 1),
+                    lower,
                     part: graph.part_of_file(i)?,
                 })
             })
-            .collect(),
-        more,
+            .collect();
+        Self { files }
+    }
+
+    #[must_use]
+    pub fn find(&self, query: &str, limit: usize) -> FileHits {
+        let needle = query.trim().to_lowercase();
+        if needle.is_empty() || limit == 0 {
+            return FileHits::default();
+        }
+        let mut found: Vec<(u8, usize, &str, usize)> = self
+            .files
+            .iter()
+            .enumerate()
+            .filter_map(|(i, file)| {
+                let at = file.lower.find(&needle)?;
+                let rank = match at.cmp(&file.name_at) {
+                    std::cmp::Ordering::Equal => 0,
+                    std::cmp::Ordering::Greater => 1,
+                    std::cmp::Ordering::Less => 2,
+                };
+                Some((rank, file.path.len(), file.path.as_str(), i))
+            })
+            .collect();
+        found.sort_unstable();
+        let more = found.len() > limit;
+        FileHits {
+            files: found
+                .into_iter()
+                .take(limit)
+                .map(|(.., i)| FileHit {
+                    path: self.files[i].path.clone(),
+                    part: self.files[i].part.clone(),
+                })
+                .collect(),
+            more,
+        }
     }
 }
 

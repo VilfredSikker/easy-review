@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use er_agent::script_run::RuntimeKind;
 use er_core::agent_text::shown;
 use er_core::arch::{
-    self, ArchFacts, Direction, Findings, LayeringStatus, PartLink, UnreferencedFolder,
+    self, ArchFacts, Direction, FileIndex, Findings, LayeringStatus, PartLink, UnreferencedFolder,
 };
 use er_core::knowledge::is_commit;
 use er_git::Git;
@@ -28,6 +28,8 @@ pub const FETCH_IT: &str = "Open the PR to fetch it";
 pub const NOT_LISTED: &str = "This pull request is not in the list";
 pub const NO_RUNTIME: &str = "er Map needs Node 18 or later, or Bun, on PATH";
 pub const MAX_FILE_HITS: usize = 20;
+pub const MAX_HELD_PARTS: usize = 8;
+pub const BUILD_PANICKED: &str = "The overlay could not be built";
 const MODELS: [&str; 2] = ["architecture.json", ".architecture.json"];
 const MAX_MODEL_BYTES: usize = 1_000_000;
 const EMPTY_MODEL: &[u8] = b"{}";
@@ -239,23 +241,25 @@ pub fn inside_in(store: &ArtifactStore, remote: &str, root: &str, part: &str) ->
     found
 }
 
-pub fn file_hits(remote: &str, query: &str) -> wire::ArchFiles {
-    file_hits_in(&er_store::layout::store(), remote, query)
+fn file_index(store: &ArtifactStore, remote: &str) -> Option<FileIndex> {
+    let slug = er_github::RepoSlug::parse(remote.trim())?;
+    let run = load_arch_map(&slug.owner, &slug.repo, store)?
+        .latest()
+        .cloned()?;
+    ArchFacts::parse(&run.map)
+        .ok()
+        .map(|facts| FileIndex::new(&facts))
 }
 
-pub fn file_hits_in(store: &ArtifactStore, remote: &str, query: &str) -> wire::ArchFiles {
+fn hits_in(index: Option<&FileIndex>, query: &str) -> wire::ArchFiles {
     let mut found = wire::ArchFiles {
         query: query.to_string(),
         ..wire::ArchFiles::default()
     };
-    let Some(facts) = er_github::RepoSlug::parse(remote.trim())
-        .and_then(|slug| load_arch_map(&slug.owner, &slug.repo, store))
-        .and_then(|cache| cache.latest().cloned())
-        .and_then(|run| ArchFacts::parse(&run.map).ok())
-    else {
+    let Some(index) = index else {
         return found;
     };
-    let hits = arch::find_files(&facts, query, MAX_FILE_HITS);
+    let hits = index.find(query, MAX_FILE_HITS);
     found.more = hits.more;
     found.files = hits
         .files
@@ -544,8 +548,10 @@ struct Held {
     overlays: BTreeMap<OverlayKey, OverlayEntry>,
     heads: BTreeMap<String, HeadsSeen>,
     compares: BTreeMap<String, compare::CompareState>,
-    parts: BTreeSet<PartKey>,
+    parts: Vec<PartKey>,
 }
+
+type FileIndexAt = ((u64, u64), Option<Arc<FileIndex>>);
 
 impl Held {
     fn bump(&mut self) -> u64 {
@@ -608,6 +614,7 @@ pub struct ArchResources {
     store: Option<ArtifactStore>,
     held: Mutex<Held>,
     bases: Mutex<Vec<change::HeldBase>>,
+    files: Mutex<BTreeMap<String, FileIndexAt>>,
     marking: Mutex<()>,
 }
 
@@ -618,6 +625,7 @@ impl ArchResources {
             store: None,
             held: Mutex::default(),
             bases: Mutex::default(),
+            files: Mutex::default(),
             marking: Mutex::default(),
         }
     }
@@ -628,6 +636,7 @@ impl ArchResources {
             store: Some(store),
             held: Mutex::default(),
             bases: Mutex::default(),
+            files: Mutex::default(),
             marking: Mutex::default(),
         }
     }
@@ -644,6 +653,10 @@ impl ArchResources {
         self.held.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    fn files(&self) -> MutexGuard<'_, BTreeMap<String, FileIndexAt>> {
+        self.files.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     pub fn hold_root(&self, remote: &str, root: &str) {
         self.held()
             .roots
@@ -651,13 +664,29 @@ impl ArchResources {
     }
 
     pub fn hold_part(&self, remote: &str, root: &str, part: &str) {
-        self.held()
-            .parts
-            .insert((remote.to_string(), root.to_string(), part.to_string()));
+        let key = (remote.to_string(), root.to_string(), part.to_string());
+        let parts = &mut self.held().parts;
+        parts.retain(|held| *held != key);
+        parts.insert(0, key);
+        parts.truncate(MAX_HELD_PARTS);
     }
 
     pub fn held_parts(&self) -> Vec<PartKey> {
-        self.held().parts.iter().cloned().collect()
+        self.held().parts.clone()
+    }
+
+    pub fn file_hits(&self, remote: &str, stored: u64, query: &str) -> wire::ArchFiles {
+        let at = (stored, self.held().runs(remote));
+        let held = match self.files().get(remote) {
+            Some((held_at, index)) if *held_at == at => Some(index.clone()),
+            _ => None,
+        };
+        let index = held.unwrap_or_else(|| {
+            let index = file_index(&self.store(), remote).map(Arc::new);
+            self.files().insert(remote.to_string(), (at, index.clone()));
+            index
+        });
+        hits_in(index.as_deref(), query)
     }
 
     pub fn remote_of(&self, root: &str) -> Option<String> {
@@ -1052,7 +1081,10 @@ impl ArchResources {
     ) {
         let this = Arc::clone(self);
         std::thread::spawn(move || {
-            let built = this.build_overlay(&*git, &key, &at);
+            let built = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                this.build_overlay(&*git, &key, &at)
+            }))
+            .unwrap_or_else(|_| Err(BUILD_PANICKED.to_string()));
             let failed = built.is_err();
             let value = match built {
                 Ok(value) => wire::ArchOverlay {
