@@ -93,10 +93,6 @@ fn a_settings_write_through_er_send_has_the_actor_as_its_one_writer() {
     });
 }
 
-/// A save the file refuses rolls the view back, and the rollback publishes
-/// past the version the refused write was shown at. A page that fetched the
-/// refused value refetches only on a higher version, so a rollback at the
-/// same version would leave it on the refused value.
 #[test]
 fn a_refused_save_rolls_back_at_a_higher_version() {
     with_storage(|dir| {
@@ -112,8 +108,6 @@ fn a_refused_save_rolls_back_at_a_higher_version() {
         );
         let (version, settings) = fetch_settings(&state);
         assert_eq!(theme_row(&settings).as_deref(), Some("first-theme"));
-        // The refused write was published at the next version before its
-        // save failed; the rollback must move past it.
         assert!(
             version.0 > saved.0 + 1,
             "rolled back at {version:?}, the refused write was shown at {}",

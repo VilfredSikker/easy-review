@@ -1,4 +1,5 @@
 import HighlightWorker from "./highlightWorker?worker";
+import { highlightRequest } from "./highlightPlan";
 import type { SyntaxTheme } from "./syntaxThemes";
 import type { SpanView } from "./pageTypes";
 import type {
@@ -56,14 +57,12 @@ function postRequest(
   });
 }
 
-/** Prime Shiki in the worker so the first visible file highlights faster. */
 export function warmHighlightWorker(theme: SyntaxTheme): void {
   const id = nextId++;
   const request: HighlightWorkerRequest = {
     kind: "init",
     id,
     themeName: theme.shikiName,
-    themeJson: theme.customJson,
   };
   void postRequest(request, "init").catch(() => {});
 }
@@ -75,15 +74,5 @@ export function highlightLines(
 ): Promise<SpanView[][]> {
   if (lines.length === 0) return Promise.resolve([]);
 
-  const id = nextId++;
-  const request: HighlightWorkerRequest = {
-    kind: "highlight",
-    id,
-    lang,
-    themeName: theme.shikiName,
-    themeJson: theme.customJson,
-    lines,
-  };
-
-  return postRequest(request, "highlight") as Promise<SpanView[][]>;
+  return postRequest(highlightRequest(nextId++, lines, lang, theme.shikiName), "highlight") as Promise<SpanView[][]>;
 }

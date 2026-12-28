@@ -1,25 +1,13 @@
-//! The context-line steps and the automatic pick, shared by the service and
-//! the TUI so both choose the same count.
-
 use super::DiffFile;
 use crate::status::FileStatus;
 
 pub const DEFAULT_CONTEXT_LINES: usize = 10;
 
-/// Sentinel value passed as `--unified=N` to mean "show the entire file".
-/// Git accepts arbitrarily large values; any value larger than the file's
-/// line count yields the full file as a single hunk.
 pub const FULL_CONTEXT: usize = 99999;
 
-/// `+`/`-` ladder for per-file context expansion. First entry is the default;
-/// last entry is `FULL_CONTEXT`. Pressing `+` walks forward, `-` walks back.
+// ADR 0169
 pub const CONTEXT_STEPS: &[usize] = &[DEFAULT_CONTEXT_LINES, 20, 40, 80, FULL_CONTEXT];
 
-/// Auto-expand size ladder: `(max_diff_lines, context_value)`. A file whose
-///
-/// total diff line count is `<= max_diff_lines` is auto-expanded to the
-/// matching `context_value`. Files larger than the last tier fall back to
-/// `DEFAULT_CONTEXT_LINES`. Ordered small → large.
 pub const SIZE_LADDER: &[(usize, usize)] = &[(60, FULL_CONTEXT), (180, 80), (500, 40), (1500, 20)];
 
 pub fn next_context_step(current: usize) -> Option<usize> {
@@ -65,8 +53,8 @@ pub fn pick_context_for_size(total_lines: usize, hunks: usize) -> usize {
     else {
         return DEFAULT_CONTEXT_LINES;
     };
-    // Many scattered small hunks read better with more context.
-    let nudged = if hunks >= 4 && tier > 0 {
+    let scattered = hunks >= 4;
+    let nudged = if scattered && tier > 0 {
         tier - 1
     } else {
         tier

@@ -219,6 +219,19 @@ else
   echo "skip: no python3 for the terminal tests"
 fi
 
+if command -v node >/dev/null 2>&1; then
+  npm_version="$(node -p "require('$root/npm/er-mcp/package.json').version")"
+  check "the npm versions check passes on the packages' own version" \
+    "$root/scripts/npm-versions-check.sh" "$npm_version"
+  if "$root/scripts/npm-versions-check.sh" "0.0.0-mismatch" >/dev/null; then
+    flunk "the npm versions check passed a tag the packages do not carry"
+  else
+    pass "the npm versions check fails a tag the packages do not carry"
+  fi
+else
+  echo "skip: no node for the npm versions test"
+fi
+
 if [ -x /usr/libexec/PlistBuddy ]; then
   APP_PATH="$work/Easy Review.app"
   plist="$APP_PATH/Contents/Info.plist"
@@ -235,6 +248,53 @@ if [ -x /usr/libexec/PlistBuddy ]; then
   fi
 else
   echo "skip: no PlistBuddy for the plist test"
+fi
+
+mkdir -p "$work/notary/bin"
+cat >"$work/notary/bin/xcrun" <<'SH'
+#!/usr/bin/env bash
+printf '%s\n' "$@" >"$ER_TEST_ARGV"
+SH
+chmod +x "$work/notary/bin/xcrun"
+printf 'key' >"$work/notary/key.p8"
+for name in resolve_team_id choose_notarization_credentials notarytool_submit; do
+  sed -n "/^$name() {\$/,/^}\$/p" "$root/scripts/tauri-sign-release.sh"
+done >"$work/notary/functions.sh"
+
+notarize_with() {
+  env -i PATH="$work/notary/bin:/usr/bin:/bin" ER_TEST_ARGV="$work/notary/argv" \
+    ER_SKIP_NOTARIZE=0 APPLE_TEAM_ID=TEAM0000 "$@" "$shell" -c '
+      set -euo pipefail
+      source "$1"
+      choose_notarization_credentials
+      notarytool_submit /tmp/app.zip
+      printf "%s|%s|%s\n" "$NOTARIZE_WITH" "${APPLE_PASSWORD-unset}" "${APPLE_ID-unset}" >>"$ER_TEST_ARGV"
+    ' _ "$work/notary/functions.sh" 2>/dev/null
+}
+argv_has() { grep -qxF -- "$1" "$work/notary/argv"; }
+argv_lacks() { ! grep -qF -- "$1" "$work/notary/argv"; }
+
+check "a keychain profile notarizes" notarize_with APPLE_KEYCHAIN_PROFILE=er-notary \
+  APPLE_ID=dev@northwind.test APPLE_PASSWORD=app-specific-secret
+check "a keychain profile is passed by name" argv_has er-notary
+check "a keychain profile keeps the password off argv" argv_lacks app-specific-secret
+check "a keychain profile hides the Apple ID from the build" argv_has "keychain-profile|unset|unset"
+
+check "an API key notarizes" notarize_with APPLE_API_KEY=KEY0000 APPLE_API_ISSUER=issuer-0 \
+  APPLE_API_KEY_PATH="$work/notary/key.p8" APPLE_ID=dev@northwind.test APPLE_PASSWORD=app-specific-secret
+check "an API key is passed as its file" argv_has "$work/notary/key.p8"
+check "an API key keeps the password off argv" argv_lacks app-specific-secret
+check "an API key hides the Apple ID from the build" argv_has "api-key|unset|unset"
+
+if notarize_with APPLE_API_KEY=KEY0000 APPLE_API_ISSUER=issuer-0 APPLE_API_KEY_PATH="$work/notary/empty.p8"; then
+  flunk "an API key with no key file notarized"
+else
+  pass "an API key with no key file is refused"
+fi
+if notarize_with; then
+  flunk "a build with no notarization credentials went ahead"
+else
+  pass "a build with no notarization credentials is refused"
 fi
 
 if command -v ruby >/dev/null 2>&1; then
@@ -263,10 +323,23 @@ workflow["jobs"].each do |name, job|
     faults << "#{name} gives #{step["uses"]} a secret" if step.to_s.include?("secrets.")
   end
 end
+workflow["jobs"]["build-desktop"].fetch("steps", []).each do |step|
+  faults << "build-desktop hands #{step["name"]} the Apple ID password" if step.fetch("env", {}).key?("APPLE_PASSWORD")
+end
 { "release" => "contents", "npm" => "id-token" }.each do |job, scope|
   given = workflow["jobs"][job].fetch("permissions", workflow.fetch("permissions", {}))
   faults << "#{job} lacks #{scope}: write" unless given[scope] == "write"
   faults << "#{job} cannot check out" unless %w[read write].include?(given["contents"])
+end
+checker, _ = workflow["jobs"].find do |_, job|
+  job.fetch("steps", []).any? { |step| step["run"].to_s.include?("scripts/npm-versions-check.sh") }
+end
+if checker.nil? || checker == "npm"
+  faults << "no job before the build checks the npm versions"
+else
+  %w[build build-desktop].each do |name|
+    faults << "#{name} does not wait for #{checker}" unless Array(workflow["jobs"][name]["needs"]).include?(checker)
+  end
 end
 puts faults
 exit faults.empty? ? 0 : 1
@@ -278,7 +351,7 @@ RB
 require "yaml"
 jobs = YAML.load_file(ARGV[0])["jobs"]
 faults = []
-inputs = %w[install.sh scripts/release-tests.sh scripts/tauri-sign-release.sh .github/workflows/release.yml]
+inputs = %w[install.sh scripts/release-tests.sh scripts/npm-versions-check.sh scripts/tauri-sign-release.sh .github/workflows/release.yml]
 steps = jobs["changes"]["steps"]
 filters = YAML.safe_load(steps.find { |step| step["id"] == "filter" }["with"]["filters"], aliases: true)
 name, job = jobs.find do |_, each|
@@ -301,6 +374,25 @@ exit faults.empty? ? 0 : 1
 RB
   check "CI runs these tests when a file they read changes" \
     ruby "$work/ci.rb" "$root/.github/workflows/ci.yml"
+
+  cat >"$work/ci-pins.rb" <<'RB'
+require "yaml"
+workflow = YAML.load_file(ARGV[0])
+composite = YAML.load_file(ARGV[1])
+faults = []
+faults << "ci.yml does not default every job to contents: read" unless workflow["permissions"] == { "contents" => "read" }
+pushed = workflow.dig(true, "push", "branches") || workflow.dig("on", "push", "branches") || []
+faults << "a push to staging does not run the full CI" unless pushed.include?("staging")
+steps = workflow["jobs"].flat_map { |_, job| job.fetch("steps", []) } + composite.dig("runs", "steps")
+steps.map { |step| step["uses"] }.compact.each do |action|
+  pinned = action.start_with?("./") || action.match?(/@\h{40}\z/)
+  faults << "#{action} is not pinned to a commit" unless pinned
+end
+puts faults
+exit faults.empty? ? 0 : 1
+RB
+  check "CI pins its actions, reads only, and runs in full on a push to staging" \
+    ruby "$work/ci-pins.rb" "$root/.github/workflows/ci.yml" "$root/.github/actions/tauri-linux-deps/action.yml"
 else
   echo "skip: no ruby for the workflow test"
 fi

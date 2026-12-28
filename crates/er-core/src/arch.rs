@@ -2,7 +2,7 @@ mod central;
 mod compare;
 mod exception;
 mod facts;
-mod glob;
+pub(crate) mod glob;
 mod graph;
 mod inside;
 mod layering;

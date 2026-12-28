@@ -19,7 +19,6 @@
     wordSpans: WordSpan[] | null;
     syntaxSpans: SpanView[] | undefined;
     changedBgClass: string;
-    /** Diff background this line renders on — drives syntax contrast correction. */
     kind: DiffBgKind;
   }
   const { text, lineKey, path, wordSpans, syntaxSpans, changedBgClass, kind }: Props = $props();
@@ -51,10 +50,6 @@
     return [{ text, changed: false }];
   });
 
-  // Reference highlight: when an identifier is selected, split
-  // segments at matches and mark them. The store's matchOptions select
-  // word-boundary (identifier click) vs substring/smart-case (Cmd+F search)
-  // semantics. No-op (same array back) for lines without a match.
   const segments = $derived.by((): RefSegment[] => {
     const ident = refHighlight.identifier;
     return ident && !(long && expanded)

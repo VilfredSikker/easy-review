@@ -1,14 +1,9 @@
-//! The diff an ask puts in its prompt, read from a tab's published content,
-//! so an ask never waits on the tab's actor.
-
 use crate::review_flow::driver::cached_diff_matches_scope;
 use er_core::tab_identity::DiffMode;
 use er_github::ports::Ports;
 
 use crate::content::TabContent;
 
-/// The review scope an ask on a view reads: the view's own for the three
-/// git views, the branch for every other.
 pub fn ask_scope(mode: DiffMode) -> &'static str {
     match mode {
         DiffMode::Branch | DiffMode::Unstaged | DiffMode::Staged => mode.git_mode(),
@@ -16,10 +11,6 @@ pub fn ask_scope(mode: DiffMode) -> &'static str {
     }
 }
 
-/// The raw diff an ask on `content`'s tab reads: the diff the content holds
-/// when it is the one the ask's scope reviews and it was hashed, else a fresh
-/// fetch of that scope. History reads the selected commit's. Called off the
-/// actor, since the fetch runs git.
 pub fn ask_raw_diff(ports: &Ports, content: &TabContent) -> Option<String> {
     let id = content.tab.identity();
     let scope = ask_scope(id.mode);

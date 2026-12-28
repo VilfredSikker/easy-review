@@ -1,9 +1,3 @@
-//! The PR card's branch actions: merge, update branch, close and reopen,
-//! ready and draft, and delete and restore branch. Each runs as an actor
-//! effect through the workspace's GitHub port, so the actor never waits on
-//! `gh`. Every call names the repository, a merge pins the head the page
-//! showed, and fork PRs keep their branch (ADR 0040).
-
 use er_github::actions::PrAction;
 use er_github::{GhError, GitHub};
 
@@ -18,8 +12,7 @@ fn matches(pr: &PrRef, owner: &str, repo: &str, number: u64) -> bool {
         && pr.repo.eq_ignore_ascii_case(repo)
 }
 
-/// Refuses an action built for another PR than the one the tab shows now, so
-/// a confirm left open across a tab switch never lands on another PR.
+// ADR 0040
 pub fn still_shown(pr: &PrRef, owner: &str, repo: &str, number: u64) -> Result<(), String> {
     if matches(pr, owner, repo, number) {
         return Ok(());
@@ -42,6 +35,7 @@ pub(crate) fn run(
         .map_err(WorkspaceError::Failed)
 }
 
+// ADR 0192
 fn perform(
     github: &dyn GitHub,
     action: &PrActionRequest,
@@ -58,6 +52,7 @@ fn perform(
     perform_with(github, action, owner, repo, number, cached, &run)
 }
 
+// ADR 0040
 fn perform_with(
     github: &dyn GitHub,
     action: &PrActionRequest,
@@ -75,10 +70,7 @@ fn perform_with(
             expected_head,
             delete_branch,
         } => {
-            // An auto-merge has not happened yet, so there is nothing to
-            // delete now; the box offers Delete once it has merged.
             let delete = *delete_branch && !*auto;
-            // Check before merging, so a refusal never follows a merge.
             let status = if delete {
                 Some(same_repo_status(cached)?)
             } else {
@@ -93,8 +85,6 @@ fn perform_with(
             if let Some(status) = status {
                 let merged = merged_now(pr_state(github, owner, repo, number))?;
                 if merged {
-                    // The merge was pinned to `expected_head`, so that is the
-                    // tip the branch must still have to be safe to delete.
                     delete_branch_at(github, owner, repo, &status.head_ref, expected_head)
                         .map_err(|e| format!("Merged, but deleting the branch failed: {e}"))?;
                 }
@@ -109,8 +99,7 @@ fn perform_with(
         PrActionRequest::ConvertToDraft => run(PrAction::ConvertToDraft),
         PrActionRequest::DeleteBranch => {
             let status = same_repo_status(cached)?;
-            // The cached state can be 30s old; a PR reopened on GitHub since
-            // would be closed again by deleting its branch, so ask live too.
+            // ADR 0040
             not_open(&status.state)?;
             not_open(&pr_state(github, owner, repo, number).map_err(|e| {
                 format!("Could not confirm the PR is closed, so the branch was kept: {e}")
@@ -162,7 +151,6 @@ fn restore_branch_at(
         })
 }
 
-/// Deleting an open PR's head branch closes the PR on GitHub.
 fn not_open(state: &str) -> Result<(), String> {
     if state == "OPEN" {
         Err("Close or merge the PR before deleting its branch.".to_string())
@@ -171,10 +159,7 @@ fn not_open(state: &str) -> Result<(), String> {
     }
 }
 
-/// Whether a merge that `gh` accepted has actually landed. On a repo with a
-/// merge queue, `gh pr merge` only enqueues the PR, and deleting its branch
-/// then would drop it from the queue. A queued PR keeps its branch; the box
-/// offers Delete once GitHub reports it merged.
+// ADR 0040
 fn merged_now(state: anyhow::Result<String>) -> Result<bool, String> {
     match state {
         Ok(s) => Ok(s == "MERGED"),
@@ -184,9 +169,7 @@ fn merged_now(state: anyhow::Result<String>) -> Result<bool, String> {
     }
 }
 
-/// The cached status, for an action on the head branch. Refuses fork PRs: the
-/// branch lives in the fork, and the base repo may hold an unrelated branch of
-/// the same name, which a delete there would destroy (ADR 0040).
+// ADR 0040
 fn same_repo_status(cached: Option<&GithubStatusRecord>) -> Result<&GithubStatusRecord, String> {
     let status = cached
         .filter(|s| !s.head_ref.is_empty())

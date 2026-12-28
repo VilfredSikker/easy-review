@@ -1,8 +1,3 @@
-//! The metadata refresh: each project's branches from git, and the
-//! worktree rows the tick lists for an open root. Only the owner writes the
-//! metadata cache, through `AppOwner::refresh_meta` and
-//! `AppOwner::refresh_project_meta`.
-
 use std::collections::HashMap;
 use std::hash::Hasher;
 use std::sync::Mutex;
@@ -10,8 +5,6 @@ use std::sync::Mutex;
 use crate::app_records::projects;
 use crate::app_records::sidebar::{BranchInfo, ChangeHook, MetaCache, ProjectMeta, WorktreeRecord};
 
-/// Refresh the per-project metadata cache by shelling out to git for each
-/// known project. MUST NOT hold `AppState.app` — runs on a background thread.
 pub(crate) fn refresh_meta_cache(
     git: &dyn er_git::Git,
     active_root: &str,
@@ -21,11 +14,6 @@ pub(crate) fn refresh_meta_cache(
     refresh_meta_cache_filtered(git, active_root, cache, None, on_change)
 }
 
-/// Variant that refreshes a single project (by id), leaving entries for other
-///
-/// projects untouched. Used at startup so the active project's branches show
-/// up immediately without paying for `git branch / worktree list / base
-/// detection` on every other registered project first.
 pub(crate) fn refresh_meta_cache_for_project(
     git: &dyn er_git::Git,
     project_id: &str,
@@ -99,14 +87,13 @@ fn refresh_meta_cache_filtered(
             )
         })
         .collect();
-    let _ = active_root; // active_root is unused now that ProjectMeta drops worktrees.
+    let _ = active_root;
     if let Ok(mut g) = cache.lock() {
         if only_project_id.is_some() {
             for (id, meta) in updates {
                 g.insert(id, meta);
             }
         } else {
-            // Full sweep — replace, so deleted projects drop out.
             let mut next: HashMap<String, ProjectMeta> = HashMap::new();
             for (id, meta) in updates {
                 next.insert(id, meta);
@@ -156,42 +143,14 @@ struct WorktreesMetaKey {
 
 type WorktreeMetaMap = HashMap<String, (bool, Option<u64>, bool, Option<String>)>;
 
-/// Cached per-worktree PR metadata `(is_pr, pr_number, is_merged, remote)` keyed
-/// by path.
-///
-/// `build_worktrees` runs on every snapshot build that carries content. The
-/// cheap `list_worktrees` call stays live so add/remove/branch-switch is
-/// reflected within one poll, while the per-worktree metadata is cached keyed on
-/// a fingerprint of the worktree set: add/remove/switch changes the fingerprint
-/// → cache miss → recompute, and a TTL backstops `is_merged` drift when the set
-/// is unchanged.
-///
-/// A miss costs four git processes for the whole list — `list_worktrees`, the
-/// remote, the branch merges, and `git branch --merged` — and no network. What
-/// the builder must not do is move any of those inside the per-worktree loop:
-/// every worktree of a repository shares its config and refs, so per-row
-/// lookups ask the same question N times. See `build_worktrees`.
-///
-/// More than one entry, because reviewing a few PRs at once means alternating
-/// between tabs whose `base_branch` differs, and `base_branch` is part of the
-/// key: with a single slot, every switch drops the entry the other tab needs and
-/// rebuilds it on the way back. Entries are about a kilobyte for a nine-worktree
-/// repo, so the cap costs nothing worth measuring.
 static WORKTREES_META_CACHE: Mutex<Vec<(WorktreesMetaKey, std::time::Instant, WorktreeMetaMap)>> =
     Mutex::new(Vec::new());
 
 const WORKTREES_META_CACHE_CAP: usize = 8;
 
-/// How long an entry may go unrefreshed before the next use rebuilds it.
-///
-/// Generous on purpose, because the fingerprint carries each worktree's tip: a
-/// commit, a rebase, or a branch switch invalidates the exact key immediately,
-/// with no help from this timer. All the TTL still covers is drift the
-/// fingerprint cannot see — the base branch advancing from somewhere other than
-/// this machine — and a few minutes of staleness in a merged-branch colouring
-/// costs far less than a rebuild on every tab switch.
 const WORKTREES_META_TTL: std::time::Duration = std::time::Duration::from_secs(300);
 
+// ADR 0199
 fn worktrees_meta_cached(
     key: WorktreesMetaKey,
     compute: impl FnOnce() -> WorktreeMetaMap,
@@ -200,8 +159,6 @@ fn worktrees_meta_cached(
         if let Some(idx) = guard.iter().position(|(cached_key, computed_at, _)| {
             *cached_key == key && computed_at.elapsed() < WORKTREES_META_TTL
         }) {
-            // Move to the back so the cap drops the least recently used entry,
-            // not merely the oldest.
             let entry = guard.remove(idx);
             let value = entry.2.clone();
             guard.push(entry);
@@ -232,16 +189,6 @@ fn worktrees_list_and_key(
         for wt in &wts {
             wt.path.hash(&mut h);
             wt.branch.hash(&mut h);
-            // The tip, not only the branch name. `is_merged` compares tips, so
-            // without this a commit or a rebase moves the answer while path and
-            // branch stay put, and nothing in the key changes.
-            //
-            // Free: the oid arrives in the same `git worktree list --porcelain`
-            // output this function already runs. The base branch's own tip is
-            // deliberately NOT probed here — that would need a `rev-parse` on
-            // every build (this block runs before the cache check, so per build
-            // and not per miss) to save a miss that costs less than the probe.
-            // Base drift stays on the TTL floor.
             wt.head.hash(&mut h);
         }
         h.finish()
@@ -254,13 +201,6 @@ fn worktrees_list_and_key(
     (wts, key)
 }
 
-/// Per-worktree metadata for a worktree list, from repository-wide lookups.
-///
-/// Every worktree `git worktree list` reports belongs to this repository and
-/// reads the same `.git/config` and the same refs, so the remote and the branch
-/// lookups are all per-repo values: each is read once here and shared across the
-/// rows, rather than asked once per row. A per-worktree loop over these is N
-/// identical subprocesses for one answer.
 fn compute_worktrees_meta(
     github: &dyn er_github::GitHub,
     git: &dyn er_git::Git,
@@ -283,6 +223,7 @@ fn compute_worktrees_meta(
         .collect()
 }
 
+// ADR 0199
 pub fn build_worktrees(
     github: &dyn er_github::GitHub,
     git: &dyn er_git::Git,
@@ -315,13 +256,6 @@ pub fn build_worktrees(
         .collect()
 }
 
-/// Local branches merged into `base_branch`, from one `git branch --merged`.
-///
-/// Replaces a `merge-base --is-ancestor` per branch, which spawned a git
-/// process for every local branch on every meta refresh — 100+ on a repo with
-/// 100 branches — all asking the same question of the same base. Empty when the
-/// answer cannot be established, which callers read as "nothing is merged",
-/// matching the per-branch form's `.unwrap_or(false)`.
 fn merged_into_base(
     git: &dyn er_git::Git,
     repo_root: &str,
@@ -330,8 +264,6 @@ fn merged_into_base(
     if base_branch.is_empty() {
         return std::collections::HashSet::new();
     }
-    // `--format` drops the `* `/`+ ` prefixes `git branch` adds for the current
-    // and worktree branches, so the output is bare names.
     git.branch_merged(repo_root, base_branch)
         .map(|stdout| {
             stdout
@@ -343,19 +275,9 @@ fn merged_into_base(
         .unwrap_or_default()
 }
 
-/// How many worktrees a repo may have before the merged-branch check is skipped.
-///
-/// `git branch --merged` lists every local branch, so on a repo with many
-/// worktrees the check costs more than the colouring it drives is worth. Above
-/// this, callers see "nothing merged" and render every branch uncoloured.
 const MAX_WORKTREES_FOR_MERGED_CHECK: usize = 10;
 
-/// Branches merged into `base_branch`, for the callers that colour a branch
-/// list.
-///
-/// Empty when the check is skipped (too many worktrees) or the answer cannot be
-/// established (no base branch, git failed) — callers treat all three alike, so
-/// they only need `contains`.
+// ADR 0199
 fn merged_branches(
     git: &dyn er_git::Git,
     repo_root: &str,
@@ -424,8 +346,6 @@ fn build_tracked_branches(
     let dismissed_set: std::collections::HashSet<&str> =
         dismissed.iter().map(|s| s.as_str()).collect();
 
-    // Visibility set: {current} ∪ tracked ∪ {branches with an active worktree},
-    // minus dismissed (current branch is always shown).
     let mut visible: Vec<BranchInfo> = Vec::new();
     let mut seen = std::collections::HashSet::<String>::new();
 
@@ -540,10 +460,6 @@ fn detect_base_branch(git: &dyn er_git::Git, repo_root: &str) -> String {
     String::new()
 }
 
-/// Every `branch.<name>.merge` value in the repository, in one git call.
-///
-/// Branch config is repository-wide, so this answers for every worktree at once
-/// and belongs outside any per-worktree loop.
 fn pr_branch_merges(git: &dyn er_git::Git, repo_root: &str) -> HashMap<String, String> {
     let Ok(stdout) = git.config_get_regexp(repo_root, r"^branch\..*\.merge$") else {
         return HashMap::new();
@@ -558,13 +474,6 @@ fn pr_branch_merges(git: &dyn er_git::Git, repo_root: &str) -> HashMap<String, S
         .collect()
 }
 
-/// Per-worktree PR metadata, from repository-wide lookups.
-///
-/// `merges` and `merged` are read once for the repository rather than per
-/// worktree: refs and branch config both live in the shared `.git`, so every
-/// worktree would get the same answer anyway. The per-worktree form spawned two
-/// git processes per row — eighteen on a nine-worktree repo — on the snapshot
-/// path.
 fn detect_pr_meta(
     merges: &HashMap<String, String>,
     merged: &std::collections::HashSet<String>,
@@ -577,8 +486,6 @@ fn detect_pr_meta(
         .and_then(|rest| rest.strip_suffix("/head"))
         .and_then(|n| n.parse::<u64>().ok());
 
-    // `merged` is already empty when the check is skipped or the base is
-    // unknown — see `merged_branches` — so only the self-compare needs a guard.
     let is_merged = !base.is_empty() && branch != base && merged.contains(branch);
 
     (pr_number.is_some(), pr_number, is_merged)
@@ -617,8 +524,6 @@ mod tests {
         let key = || WorktreesMetaKey {
             repo_root: "/repo".to_string(),
             base_branch: "main".to_string(),
-            // Unique fingerprint so this test never collides with cached state
-            // left by other suites touching the shared static.
             fingerprint: 0xDEAD_BEEF,
         };
 
@@ -651,16 +556,10 @@ mod tests {
     fn worktrees_meta_cache_holds_entries_for_different_base_branches() {
         use std::cell::Cell;
 
-        // The workflow this cap exists for: a few PRs open at once, alternating
-        // between tabs whose base branch differs. `base_branch` is part of the
-        // key, so a single-slot cache evicted the other tab on every switch and
-        // rebuilt it on the way back.
         let calls = Cell::new(0u32);
         let key_for = |base: &str| WorktreesMetaKey {
             repo_root: "/two-base-repo".to_string(),
             base_branch: base.to_string(),
-            // Distinct fingerprints so this test never collides with cached
-            // state other suites left in the shared static.
             fingerprint: 0x0BAD_F00D,
         };
 
@@ -730,8 +629,6 @@ mod tests {
             "an unmerged branch must not be listed: {merged:?}"
         );
 
-        // An unresolvable base yields nothing rather than a wrong answer —
-        // the same outcome the per-branch form's `.unwrap_or(false)` gave.
         let git = &*er_github::ports::Ports::cli().git;
         assert!(merged_into_base(git, &root, "no-such-base").is_empty());
         assert!(merged_into_base(git, &root, "").is_empty());
@@ -739,9 +636,6 @@ mod tests {
 
     #[test]
     fn merged_branches_skips_the_check_above_the_worktree_threshold() {
-        // Above the threshold every branch renders uncoloured, which is the
-        // same outcome as "nothing is merged" — the guard belongs where it is
-        // now, not duplicated at both call sites.
         let dir = init_repo_with_a_merged_and_an_open_branch();
         let root = dir.path().to_string_lossy().to_string();
 

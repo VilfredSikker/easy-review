@@ -1,4 +1,4 @@
-// ADR 0048
+// ADR 0048, 0185
 import type { RiskFileView, RiskRuleView, RiskRuleSource, RiskTier } from "$lib/pageTypes";
 
 export type { RiskRuleSource, RiskTier };
@@ -24,12 +24,6 @@ export interface RiskRuleDraft {
   label: string;
 }
 
-/**
- * Why a draft cannot be sent, or null. The engine refuses an invalid edit
- * without saying so on the patch wire, so the page checks what it can first;
- * a glob that does not compile is caught after the write, by the rule not
- * appearing.
- */
 export function draftProblem(draft: RiskRuleDraft, repo: string, rules: RiskRuleRow[], replaces?: string): string | null {
   const pattern = draft.pattern.trim();
   if (!pattern) return "A rule needs a pattern.";
@@ -61,8 +55,6 @@ export function ruleLanded(rules: RiskRuleRow[], draft: RiskRuleDraft): boolean 
   return rules.some((r) => r.source === draft.source && r.pattern === pattern && r.tier === draft.tier);
 }
 
-/** Changed-file rows past this are counted, not listed, so a large diff
- * cannot push the rules table off the page. */
 export const RISK_FILE_LIMIT = 40;
 
 export function fileWindow<T>(files: T[], limit: number = RISK_FILE_LIMIT): { shown: T[]; hidden: number } {
@@ -70,8 +62,6 @@ export function fileWindow<T>(files: T[], limit: number = RISK_FILE_LIMIT): { sh
   return { shown: files.slice(0, limit), hidden: files.length - limit };
 }
 
-/** What the file list names as the source of a file's tier. A file no rule
- * claimed needs words of its own: an empty cell reads as missing data. */
 export function claimedBy(file: RiskFileRow): string {
   return file.rule?.key ?? "no rule";
 }

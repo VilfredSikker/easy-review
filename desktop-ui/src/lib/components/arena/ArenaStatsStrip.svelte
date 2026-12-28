@@ -1,10 +1,10 @@
 <script lang="ts">
+  // ADR 0080
   import type { ArenaRunView } from "$lib/types/arena";
   import { ARBITER_COLOR, pageStats, panelLine, panelMeasurement, reviewerColorVar, roundsRun, runDuration } from "$lib/arena/arenaView";
 
   interface Props {
     snapshot: ArenaRunView;
-    /** Effort the run used, already labelled; null hides it. */
     effort: string | null;
   }
 
@@ -21,7 +21,6 @@
   ]);
   const rounds = $derived(roundsRun(snapshot.run.findings));
   const duration = $derived(runDuration(snapshot.run.created_at, snapshot.run.completed_at));
-  // The engine records an estimate, not the spend, so the figure carries "≈".
   const cost = $derived(snapshot.run.cost_estimate?.usd ?? 0);
   const meta = $derived(
     [

@@ -93,7 +93,7 @@ cargo check -p er-service
 cargo test -p er-service
 ./scripts/er-tui.sh test -p er-service
 
-# Debug logging (agent runs)
+# Debug logging (agent runs). On only when ER_DEBUG is 1 or true.
 ER_DEBUG=1 ./scripts/er-tui.sh run -p er-tui   # keeps each agent run's full transcript in <er dir>/debug-agent.log
 ```
 
@@ -170,6 +170,8 @@ CI installs the Bun version named in `.bun-version`. Bump it on purpose and run 
 `just test-er-map` runs the er Map tests in `tools/er-arch-map/test` with `node --test` (Node 22). The page tests launch a local Chrome through the Playwright package that `desktop-ui` pins, so the script installs `desktop-ui` first if it has no `node_modules/playwright`; `ER_PLAYWRIGHT_FROM` points them at another folder that has it. CI runs them in the `er Map` job when `tools/er-arch-map` changes.
 
 With Storybook running, `just check-overview-overflow` loads the Overview stories at five widths and fails on horizontal overflow. Set `CHROMIUM_PATH` to a Chromium binary; `OVERVIEW_STORYBOOK_URL` overrides the default `http://127.0.0.1:6006`.
+
+With Storybook running, `just check-document-previews` drives the Document Preview stories and fails if a preview does not span the diff column, grow when its image loads or switch back to the raw diff. It uses the Chromium that Playwright installs (`just test-ui-browser` fetches the headless shell); `DOCUMENT_STORYBOOK_URL` overrides the same default address.
 
 ## Desktop UI pages
 
@@ -271,13 +273,26 @@ Use this when shipping a desktop `.dmg` others can open without right-click → 
    # expect: "Developer ID Application: … (TEAMID)"
    ```
 
-4. Create an [app-specific password](https://appleid.apple.com) for notarization.
+4. Create an [app-specific password](https://appleid.apple.com) for notarization,
+   and save it in a notarytool keychain profile. notarytool prompts for the
+   password, so it never reaches a command line:
+
+   ```bash
+   xcrun notarytool store-credentials easy-review-notary \
+     --apple-id you@example.com --team-id TEAMID
+   ```
+
 5. Credentials file (gitignored — never commit):
 
    ```bash
    cp .env.signing.example .env.signing
-   # edit: APPLE_ID, APPLE_PASSWORD, APPLE_TEAM_ID
+   # edit: APPLE_KEYCHAIN_PROFILE (the profile name above)
    ```
+
+   The script notarizes with, in order: `APPLE_KEYCHAIN_PROFILE`, an App Store
+   Connect API key (`APPLE_API_KEY`, `APPLE_API_ISSUER`, `APPLE_API_KEY_PATH`),
+   or `APPLE_ID` + `APPLE_PASSWORD` + `APPLE_TEAM_ID`. Only the last puts a
+   secret on notarytool's command line. Why: ADR 0207.
 
    `APPLE_SIGNING_IDENTITY` is optional if only one Developer ID Application identity exists.
 
@@ -314,8 +329,17 @@ Repository secrets (Settings → Secrets and variables → Actions):
 | --- | --- |
 | `APPLE_CERTIFICATE` | base64 of the exported `.p12` |
 | `APPLE_CERTIFICATE_PASSWORD` | the export password you set |
-| `APPLE_ID`, `APPLE_PASSWORD`, `APPLE_TEAM_ID` | as in `.env.signing` |
+| `APPLE_API_KEY` | the App Store Connect API key's id |
+| `APPLE_API_ISSUER` | the key's issuer id |
+| `APPLE_API_KEY_P8` | the contents of the downloaded `AuthKey_<id>.p8` |
+| `APPLE_TEAM_ID` | optional, as locally |
 | `APPLE_SIGNING_IDENTITY` | optional, as locally |
+
+CI notarizes only with the API key, which the job writes to a file in the
+runner's temp directory; it takes no Apple ID password (ADR 0207). Create the
+key in App Store Connect → Users and Access → Integrations, with the Developer
+role. With the certificate set but no API key, the DMG job fails and the release
+still ships the TUI (ADR 0203).
 
 Without `APPLE_CERTIFICATE` the job skips the build and the release publishes
 the TUI binaries with no DMG — upload a locally signed one with
@@ -356,6 +380,20 @@ codesign -dv --verbose=4 "target/desktop/release/bundle/macos/Easy Review.app"
 spctl -a -vv "target/desktop/release/bundle/macos/Easy Review.app"
 ```
 
+### Check on a Mac before a release
+
+The main webview's Content Security Policy allows only the hosts ADR 0207
+lists, so a flow that reached another host fails without an error page. In a
+signed build, check that:
+
+- the review browser opens a local dev server and a remote preview, and
+  navigates, parks and shows annotations;
+- the sidebar's update pill finds, downloads and installs an update;
+- a PR description with a GitHub screenshot and a private attachment shows
+  both images, and an image from another host shows its placeholder;
+- avatars load, and sign-in from the empty state opens GitHub in the system
+  browser.
+
 ### Notarization stuck on “In Progress”
 
 First submissions (especially on a new Developer ID) can sit in Apple’s queue for **hours to a few days**. That is normal.
@@ -365,9 +403,8 @@ First submissions (especially on a new Developer ID) can sit in Apple’s queue 
 
    ```bash
    set -a && source .env.signing && set +a
-   xcrun notarytool history --apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID"
-   xcrun notarytool info <submission-id> \
-     --apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID"
+   xcrun notarytool history --keychain-profile "$APPLE_KEYCHAIN_PROFILE"
+   xcrun notarytool info <submission-id> --keychain-profile "$APPLE_KEYCHAIN_PROFILE"
    ```
 
 3. When status is **Accepted**:
@@ -381,8 +418,7 @@ First submissions (especially on a new Developer ID) can sit in Apple’s queue 
 4. If **Invalid**, fetch the log:
 
    ```bash
-   xcrun notarytool log <submission-id> \
-     --apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID"
+   xcrun notarytool log <submission-id> --keychain-profile "$APPLE_KEYCHAIN_PROFILE"
    ```
 
 5. Still In Progress after ~7 days → Apple Developer Forums (Notarization) with the submission id.
@@ -617,16 +653,4 @@ Run from a **git repo** (or repo root for path-relative tools):
 | [`scripts/er-tui.sh`](../scripts/er-tui.sh) | TUI-scoped `cargo` wrapper (`target/tui`, auto GC) |
 | [`scripts/tauri-dev.sh`](../scripts/tauri-dev.sh) | Desktop dev launcher (`target/desktop`, `ER_LOG`) |
 | [`scripts/cargo-gc.sh`](../scripts/cargo-gc.sh) | Prune bloated Cargo `target/` artifacts |
-| [`scripts/generate-test-fixtures.sh`](../scripts/generate-test-fixtures.sh) | Create sample `.er/` AI files from the current diff (for testing overlays) |
-| [`scripts/er-hash-files.sh`](../scripts/er-hash-files.sh) | Per-file SHA-256 hashes from a `git diff` (writes `.er/diff-tmp`) |
-| [`scripts/er-freshness-check.sh`](../scripts/er-freshness-check.sh) | Validate base branch + diff hash (used by skills) |
-| [`scripts/er-cleanup-reviews.sh`](../scripts/er-cleanup-reviews.sh) | Remove `.er/review.json`, checklist, summary, etc. |
-| [`scripts/er-cleanup-questions.sh`](../scripts/er-cleanup-questions.sh) | Remove `.er/questions.json` |
 | [`scripts/atomic-tmp-check.sh`](../scripts/atomic-tmp-check.sh) | Fail on a fixed atomic-write temporary name |
-
-Example:
-
-```bash
-cd your-repo
-bash /path/to/easy-review/scripts/generate-test-fixtures.sh
-```

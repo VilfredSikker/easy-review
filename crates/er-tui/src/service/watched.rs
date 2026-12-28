@@ -1,10 +1,5 @@
-//! The watched files (P69.2). The list and the selected file's snapshot diff
-//! and text are read on one worker thread through the service's watched-file
-//! reads, so neither a key nor a frame waits on the disk. A snapshot save or a
-//! delete is a service command; this module writes nothing.
-
 use std::collections::HashMap;
-use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
@@ -33,6 +28,7 @@ enum Request {
 }
 
 pub enum Landed {
+    Stopped,
     Scanned {
         key: TabKey,
         generation: u64,
@@ -46,15 +42,14 @@ pub enum Landed {
     },
 }
 
+// ADR 0073
 pub struct Reader {
     requests: Sender<Request>,
     landed: Receiver<Landed>,
     scanned: Option<(TabKey, u64, Instant)>,
-    /// Raised when the tab or the settings revision moves, or the list is
-    /// cleared, so a scan sent before lands as stale. The five-second rescan
-    /// and the rescan after a write leave it: the worker answers in order,
-    /// so a scan still in flight then is as current as the next one.
     generation: u64,
+    scanning: Option<u64>,
+    stopped: bool,
     pub rescan: bool,
 }
 
@@ -74,19 +69,31 @@ impl Reader {
             landed,
             scanned: None,
             generation: 0,
+            scanning: None,
+            stopped: false,
             rescan: false,
         }
     }
 
-    /// The next landed read. A scan sent before a newer one was due is
-    /// dropped: its patterns or its tab are no longer the ones shown, and
-    /// applied after a clear it would put back a list the config emptied.
-    pub fn try_landed(&self) -> Option<Landed> {
+    pub fn try_landed(&mut self) -> Option<Landed> {
         loop {
-            match self.landed.try_recv().ok()? {
-                Landed::Scanned { generation, .. } if generation != self.generation => {}
-                landed => return Some(landed),
+            let landed = match self.landed.try_recv() {
+                Ok(landed) => landed,
+                Err(TryRecvError::Disconnected) if !self.stopped => {
+                    self.stopped = true;
+                    return Some(Landed::Stopped);
+                }
+                Err(_) => return None,
+            };
+            if let Landed::Scanned { generation, .. } = &landed {
+                if self.scanning == Some(*generation) {
+                    self.scanning = None;
+                }
+                if *generation != self.generation {
+                    continue;
+                }
             }
+            return Some(landed);
         }
     }
 
@@ -94,26 +101,29 @@ impl Reader {
         let moved = self
             .scanned
             .is_none_or(|(tab, revision, _)| tab != key || revision != settings_revision);
+        if moved {
+            self.generation += 1;
+        }
+        if self.scanning == Some(self.generation) {
+            return false;
+        }
         let due = std::mem::take(&mut self.rescan)
             || moved
             || self
                 .scanned
                 .is_some_and(|(_, _, at)| now.saturating_duration_since(at) >= RESCAN_INTERVAL);
-        if moved {
-            self.generation += 1;
-        }
         if due {
             self.scanned = Some((key, settings_revision, now));
         }
         due
     }
 
-    /// The list was cleared, so no scan in flight may fill it again.
     pub fn forget_scans(&mut self) {
         self.generation += 1;
     }
 
-    pub fn scan(&self, key: TabKey, root: &str, config: &WatchedConfig) {
+    pub fn scan(&mut self, key: TabKey, root: &str, config: &WatchedConfig) {
+        self.scanning = Some(self.generation);
         let _ = self.requests.send(Request::Scan {
             key,
             generation: self.generation,
@@ -157,7 +167,6 @@ fn read(git: &dyn Git, request: Request) -> Landed {
             snapshots,
         } => {
             let diff = snapshots.map(|snapshots| snapshot_diff(&root, &path, &snapshots));
-            // A diff that read draws alone; the view shows the text otherwise.
             let shows_text = !matches!(
                 diff,
                 Some(SnapshotDiff::Unchanged | SnapshotDiff::Changed(_))
@@ -185,9 +194,6 @@ pub struct TabWatched {
     pub selected: Option<usize>,
     pub deleting: Option<String>,
     last: Option<(String, FileRead)>,
-    /// Paths whose delete was sent, with when, while a listing still shows
-    /// the file as it was then. A read sent before the delete can land after
-    /// it, and a first snapshot saved then would fail on the missing file.
     deleted: HashMap<String, SystemTime>,
     reading: bool,
     stale: bool,
@@ -255,7 +261,6 @@ impl TabWatched {
         if self.shown == Some(false) {
             return;
         }
-        // A file listed as modified since its delete was sent is a new one.
         self.deleted.retain(|path, sent| {
             (files.iter()).any(|file| file.path == *path && file.modified <= *sent)
         });
@@ -280,9 +285,6 @@ impl TabWatched {
         self.deleted.insert(path, SystemTime::now());
     }
 
-    /// A delete was refused and may have left its file in place, so that
-    /// file's first snapshot saves again. The refusal does not name its
-    /// path, so every record goes.
     pub fn delete_refused(&mut self) {
         self.deleted.clear();
     }
@@ -305,5 +307,55 @@ impl TabWatched {
         self.reading = true;
         self.stale = false;
         Some(file)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn reader() -> (Reader, Receiver<Request>, Sender<Landed>) {
+        let (requests, inbox) = mpsc::channel();
+        let (outbox, landed) = mpsc::channel();
+        let reader = Reader {
+            requests,
+            landed,
+            scanned: None,
+            generation: 0,
+            scanning: None,
+            stopped: false,
+            rescan: false,
+        };
+        (reader, inbox, outbox)
+    }
+
+    #[test]
+    fn a_scan_in_flight_is_not_sent_again() {
+        let (mut reader, inbox, outbox) = reader();
+        let config = WatchedConfig::default();
+        let (key, now) = (TabKey::next(), Instant::now());
+        assert!(reader.scan_due(key, 1, now));
+        reader.scan(key, "/northwind/ledger", &config);
+        let later = now + RESCAN_INTERVAL * 3;
+        reader.rescan = true;
+        assert!(!reader.scan_due(key, 1, later));
+        assert!(inbox.try_recv().is_ok() && inbox.try_recv().is_err());
+        let landed = Landed::Scanned {
+            key,
+            generation: reader.generation,
+            files: Vec::new(),
+            not_ignored: Vec::new(),
+        };
+        assert!(outbox.send(landed).is_ok());
+        assert!(reader.try_landed().is_some());
+        assert!(reader.scan_due(key, 1, later), "the rescan asked for waits");
+    }
+
+    #[test]
+    fn a_dead_reader_is_said_once() {
+        let (mut reader, _inbox, outbox) = reader();
+        drop(outbox);
+        assert!(matches!(reader.try_landed(), Some(Landed::Stopped)));
+        assert!(reader.try_landed().is_none());
     }
 }

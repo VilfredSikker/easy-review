@@ -12,6 +12,7 @@ fn overview(title: &str) -> er_github::PrOverviewData {
         head_branch: "feature".to_string(),
         checks: Vec::new(),
         reviewers: Vec::new(),
+        checks_error: None,
     }
 }
 
@@ -19,8 +20,6 @@ fn title(content: &crate::TabContent) -> Option<String> {
     content.pr.overview.as_ref().map(|pr| pr.title.clone())
 }
 
-/// The read runs off the actor (ADR 0067): one made on the actor thread
-/// trips the guard, and the reply never arrives.
 #[test]
 fn a_branch_pr_fills_the_pr_section_and_keeps_the_working_modes() -> anyhow::Result<()> {
     with_root(|repo| {
@@ -42,7 +41,6 @@ fn a_branch_pr_fills_the_pr_section_and_keeps_the_working_modes() -> anyhow::Res
         assert_eq!(content.tab.pr_number, None, "the tab became a PR tab");
         assert_eq!(content.tab.mode, DiffMode::Branch);
 
-        // A refresh carries the section; a second read moves it.
         send(refresh(key))?;
         let content = content_of(&handle.view(), key)?;
         assert_eq!(title(&content).as_deref(), Some("One"), "a load dropped it");

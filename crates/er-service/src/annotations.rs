@@ -1,10 +1,3 @@
-//! The annotation use cases, run as actor effects.
-//!
-//! Each effect fetches the diff it needs through the ports, resolves the
-//! anchor with the shared writer, and writes the store. The actor applies
-//! nothing here: the sidecars are the state, and the reply tells the caller
-//! which row landed.
-
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -26,8 +19,6 @@ use crate::headless::pr_review_feedback::{
 };
 use crate::protocol::{AnnotationKind, AnnotationTarget, TabContext};
 
-/// A write's answer and what it stored, for the actor to patch the tabs that
-/// read the same bucket.
 pub(crate) type Written<T> = Result<(T, ContentPatch), WorkspaceError>;
 
 fn sidecar(dir: &str, payload: WrittenPayload) -> ContentPatch {
@@ -36,8 +27,7 @@ fn sidecar(dir: &str, payload: WrittenPayload) -> ContentPatch {
 
 static MARKS_SEQ: AtomicU64 = AtomicU64::new(0);
 
-/// `session::update_reviewed`, with a sequence taken while the bucket's
-/// lock is held, so the sequences follow the order the writes saved in.
+// ADR 0193
 pub(crate) fn update_marks(
     store: &ArtifactStore,
     scope: &Scope,
@@ -79,12 +69,7 @@ pub(crate) fn bucket_scope(dir: &str) -> Result<Scope, WorkspaceError> {
     Scope::dir(dir).map_err(|error| failed("open the bucket", error))
 }
 
-/// Fetch the tab's raw diff through the ports. Runs on an effect thread, never
-/// on the actor.
-///
-/// The engine helper covers branch-view and remote tabs only. A plain repo tab,
-/// the one `er` opens by default, has neither and falls through to
-/// `diff_raw`.
+// ADR 0192
 pub(crate) fn fetch_raw(deps: &WorkspaceDeps, ctx: &TabContext) -> Result<String, WorkspaceError> {
     fetch_raw_with(deps.ports(), ctx)
 }
@@ -124,9 +109,7 @@ fn kind_to_comment_type(kind: AnnotationKind) -> CommentType {
     }
 }
 
-/// The branch diff hash a question or note is stored against. The tab usually
-/// has one; a tab that never loaded branch scope hashes the diff this effect
-/// fetched instead of running a second git call.
+// ADR 0193
 fn branch_diff_hash(ctx: &TabContext, raw: &str) -> String {
     if !ctx.branch_diff_hash.is_empty() {
         return ctx.branch_diff_hash.clone();
@@ -172,8 +155,6 @@ const fn thread_kind(kind: CommentType) -> Option<ThreadKind> {
     }
 }
 
-/// A question or note reply, anchored on the diff this effect fetched and
-/// written by the thread writer MCP shares (ADR 0075).
 fn write_reply(
     ctx: &TabContext,
     input: &AnnotationInput<'_>,
@@ -789,6 +770,7 @@ pub(crate) fn promote_to_note(
     ))
 }
 
+// ADR 0193
 pub(crate) fn reply_to_finding(
     deps: &WorkspaceDeps,
     ctx: &TabContext,
@@ -859,8 +841,6 @@ pub(crate) fn reply_to_finding(
         return ai_follow_up_thread(deps, ctx, &state, &target, finding_id, client_id);
     }
     if let Some(root_id) = er_core::ai_state::find_finding_thread_root(&state, finding_id) {
-        // A retry after the root landed and its reply did not carries the
-        // root's own id; the reply then takes a fresh one.
         let client_id = client_id.filter(|id| *id != root_id);
         let (reply_id, patch) = add_private(
             deps,
@@ -909,10 +889,7 @@ pub(crate) fn reply_to_finding(
     ))
 }
 
-/// The tab's AI state with the GitHub comments read from `comments_dir`,
-/// where [`add_private`] writes a finding's thread root. A tab whose PR
-/// bucket differs from its private one (a local PR tab in Branch view) would
-/// otherwise miss the root and write another one on every reply.
+// ADR 0193
 fn finding_thread_state(ctx: &TabContext) -> er_core::ai_state::AiState {
     let mut state = er_store::kinds::loader::load_ai_state(&ctx.er_dir, &ctx.diff_hash, None);
     if ctx.comments_dir != ctx.er_dir {
@@ -929,9 +906,7 @@ fn finding_thread_state(ctx: &TabContext) -> er_core::ai_state::AiState {
     state
 }
 
-/// The thread an AI-assisted finding reply asks in: the finding's own, or a
-/// new one whose root says a follow-up was asked for. It writes no reply: the
-/// answer is the ask's, which lands later through [`submit_ai_reply`].
+// ADR 0193
 fn ai_follow_up_thread(
     deps: &WorkspaceDeps,
     ctx: &TabContext,
@@ -959,8 +934,7 @@ fn ai_follow_up_thread(
     Ok(((root_id, String::new()), patch))
 }
 
-/// Writes an ask's answer into the thread it asked about, in the buckets of
-/// `ctx`, the context the ask captured when it started, signed by the AI.
+// ADR 0193
 pub(crate) fn submit_ai_reply(
     deps: &WorkspaceDeps,
     ctx: &TabContext,

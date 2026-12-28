@@ -16,7 +16,7 @@ Two facts made that the wrong choice here.
 
 **`review.json` already has three writers.** The general review writes it wholesale.
 Finding validation reads, modifies and rewrites it
-(`crates/er-engine/src/ai/prompts.rs:1248-1260`, `:1292-1302`). Scoped runs overwrite
+(the validate prompt in `crates/er-agent/src/prompts.rs`). Scoped runs overwrite
 it with findings for a subset of paths, which needed a snapshot-and-merge workaround.
 The arena import also overwrites
 `review.diff_hash` with its run's hash, so importing into a fresher review silently
@@ -27,7 +27,7 @@ Both of the first two have since moved out of `review.json` into their own
 artifacts — `docs/adr/0059-validation-and-scoped-overlays.md`.
 
 **Expert findings use positional ids.** The expert prompt assigns `sec-1`, `sec-2`
-and so on (`ai/prompts.rs:381`). Re-run the security expert and `sec-1` is a
+and so on (`crates/er-agent/src/prompts.rs`). Re-run the security expert and `sec-1` is a
 different finding wearing the same name. Any store of verdicts keyed on those ids
 would attach a stale judgement to a new claim — silently, and in the direction of
 false confidence.
@@ -36,10 +36,10 @@ false confidence.
 
 Arbiter verdicts are written to their own `arbiter.json` sidecar in the active view
 bucket, and merged into the review at **load** time — the same overlay pattern
-`build_findings_projection` (`ai/projection.rs`) applies to expert sidecars.
+`build_findings_projection` (`crates/er-core/src/projection.rs`) applies to expert sidecars.
 Nothing but the arbiter writes that file, and the arbiter writes nothing else.
 
-Findings are content-addressed for the purpose of matching. `arena/identity.rs`
+Findings are content-addressed for the purpose of matching. `crates/er-core/src/arena/identity.rs`
 already provides `finding_id` as `sha1(file + nearest_function + canonical_finding_text)`,
 stable across runs and tested for it; a `Finding` carries no `nearest_function`, so
 the variant used here is `finding_key` — `sha1(file + anchor + canonical(title))` over

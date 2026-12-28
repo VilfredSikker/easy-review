@@ -7,10 +7,7 @@ export function worktreesKey(root: string): ResourceKey {
   return { kind: "worktrees", root };
 }
 
-/**
- * The rows with `is_current` derived as the snapshot did: the worktree at
- * the root the tab shows (`build_worktrees` compares each path with it).
- */
+// ADR 0181
 export function worktreesFromResource(wire: Worktrees, root: string): WorktreeRecord[] {
   return wire.worktrees.map((w) => ({
     path: w.path,

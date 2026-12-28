@@ -1,8 +1,3 @@
-//! The review hub (P68.2, D3, ADR 0049): the viewer's pending review
-//! on the tab's PR, its comments, a decision and a summary, submitted
-//! through the actor. GitHub holds the draft, so the hub shows what the last
-//! reply read back, and reads again when another write changes it.
-
 use er_service::front_end::github::PendingReview;
 use er_service::front_end::TabKey;
 use er_service::{Command, ReviewEvent, TabContent, TabContext};
@@ -203,8 +198,6 @@ impl ReviewHub {
         done
     }
 
-    /// One submit covers both cases: the service submits the draft when one
-    /// exists, and otherwise posts the decision with the summary.
     pub fn submit(&self, content: &TabContent, expected_head: String) -> Command {
         Command::SubmitPendingReview {
             context: content.context.clone(),

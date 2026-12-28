@@ -11,7 +11,6 @@ pub(crate) const BACKGROUND_PROGRESS_CAPACITY: usize = 256;
 
 // ADR 0143
 const TAB_TOOLS: &[&str] = &[
-    "Read",
     "Write",
     "Edit",
     "Grep",
@@ -22,12 +21,39 @@ const TAB_TOOLS: &[&str] = &[
     "Bash(mkdir*)",
 ];
 
-fn tab_tools(name: &str, pr_number: Option<u64>) -> Vec<String> {
+// ADR 0204
+fn scoped_read_rule(dir: &str) -> Option<String> {
+    let dir = dir.replace('\\', "/");
+    let dir = dir.trim_end_matches('/');
+    let posix = match dir.as_bytes() {
+        [drive, b':', b'/', ..] if drive.is_ascii_alphabetic() => format!(
+            "/{}{}",
+            char::from(drive.to_ascii_lowercase()),
+            dir.get(2..).unwrap_or_default()
+        ),
+        [b'/', ..] => dir.to_string(),
+        _ => return None,
+    };
+    let plain = !posix
+        .chars()
+        .any(|c| matches!(c, '*' | '?' | '[' | ']' | '{' | '}' | '(' | ')' | ','));
+    (plain && posix.len() > 1).then(|| format!("Read(/{posix}/**)"))
+}
+
+fn tab_tools(name: &str, pr_number: Option<u64>, readable: &[&str]) -> Vec<String> {
     let fetch = match name {
         "validate-accepted" => pr_fetch_rule(pr_number),
         _ => None,
     };
-    (TAB_TOOLS.iter().map(|rule| (*rule).to_string()))
+    let read: Vec<String> = match name {
+        "summary" => readable
+            .iter()
+            .filter_map(|dir| scoped_read_rule(dir))
+            .collect(),
+        _ => vec!["Read".to_string()],
+    };
+    read.into_iter()
+        .chain(TAB_TOOLS.iter().map(|rule| (*rule).to_string()))
         .chain(fetch)
         .collect()
 }
@@ -58,6 +84,52 @@ pub fn stored_text(er_dir: &str, file: &str) -> Result<er_store::Loaded<String>>
     Ok(store.read_text(&scope, &file)?)
 }
 
+const SECRET_PREFIXES: &[(&str, &str)] = &[
+    ("sk-", "an API key"),
+    ("xoxb-", "a Slack token"),
+    ("xoxp-", "a Slack token"),
+];
+
+fn is_aws_access_key(word: &str) -> bool {
+    word.len() == 20
+        && (word.starts_with("AKIA") || word.starts_with("ASIA"))
+        && word
+            .chars()
+            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
+}
+
+fn private_text_in(text: &str, home: Option<&str>) -> Option<&'static str> {
+    if text.contains("PRIVATE KEY-----") {
+        return Some("a private key");
+    }
+    let words = text.split(|c: char| !c.is_ascii_alphanumeric() && c != '_' && c != '-');
+    for word in words.filter(|word| word.len() >= 20) {
+        if er_core::pr_bot::GITHUB_TOKEN_PREFIXES
+            .iter()
+            .any(|prefix| word.starts_with(prefix))
+        {
+            return Some("a GitHub token");
+        }
+        if let Some((_, what)) = SECRET_PREFIXES
+            .iter()
+            .find(|(prefix, _)| word.starts_with(prefix))
+        {
+            return Some(what);
+        }
+        if is_aws_access_key(word) {
+            return Some("an AWS access key");
+        }
+    }
+    let home = home
+        .map(|home| home.trim_end_matches('/'))
+        .filter(|home| home.len() > 1);
+    if home.is_some_and(|home| text.contains(&format!("{home}/"))) {
+        return Some("a path in your home directory");
+    }
+    None
+}
+
+// ADR 0201
 fn push_summary_to_pr(
     github: &dyn er_github::GitHub,
     er_dir: &str,
@@ -69,6 +141,12 @@ fn push_summary_to_pr(
     };
     if summary.trim().is_empty() {
         return Ok(());
+    }
+    let home = dirs::home_dir().map(|home| home.to_string_lossy().into_owned());
+    if let Some(found) = private_text_in(&summary, home.as_deref()) {
+        anyhow::bail!(
+            "Did not update the PR body: the summary holds {found}. It is kept in summary.md"
+        );
     }
     github
         .edit_body(&pr.owner, &pr.repo, pr.pr, &summary)
@@ -286,8 +364,24 @@ pub fn launch_agent_prompt(request: AgentPromptRequest<'_>) -> Result<AgentPromp
                 }
             }
 
+            let remote_checkout = if is_remote {
+                remote_repo
+                    .as_deref()
+                    .and_then(|slug| github.local_checkout_for_repo(&*git, &repo_root, slug))
+            } else {
+                None
+            };
+            let work_dir = if let Some(checkout) = &remote_checkout {
+                checkout
+            } else if is_remote {
+                &er_dir_path
+            } else {
+                &repo_root
+            };
+
             if is_claude_compatible {
-                for rule in tab_tools(&name_owned, post_context.pr_number)
+                let readable = [work_dir.as_str(), storage_dir.as_str()];
+                for rule in tab_tools(&name_owned, post_context.pr_number, &readable)
                     .into_iter()
                     .rev()
                 {
@@ -311,20 +405,6 @@ pub fn launch_agent_prompt(request: AgentPromptRequest<'_>) -> Result<AgentPromp
                 args
             });
 
-            let remote_checkout = if is_remote {
-                remote_repo
-                    .as_deref()
-                    .and_then(|slug| github.local_checkout_for_repo(&*git, &repo_root, slug))
-            } else {
-                None
-            };
-            let work_dir = if let Some(checkout) = &remote_checkout {
-                checkout
-            } else if is_remote {
-                &er_dir_path
-            } else {
-                &repo_root
-            };
             let spec = JobSpec {
                 kind: er_agent::agent_runtime::AgentTaskKind::from_command_name(
                     name_owned.as_ref(),
@@ -483,6 +563,39 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_summary_holding_a_secret_or_a_home_path_is_not_pushed() {
+        let home = Some("/home/ana");
+        let token = format!("ghp_{}", "a".repeat(36));
+        let cases = [
+            (format!("Token: {token}"), "a GitHub token"),
+            (
+                "key sk-ant-0123456789abcdefghijkl".to_string(),
+                "an API key",
+            ),
+            ("id AKIAIOSFODNN7EXAMPLE".to_string(), "an AWS access key"),
+            (
+                "-----BEGIN OPENSSH PRIVATE KEY-----\nabc".to_string(),
+                "a private key",
+            ),
+            (
+                "see /home/ana/.aws/credentials".to_string(),
+                "a path in your home directory",
+            ),
+        ];
+        for (text, found) in cases {
+            assert_eq!(private_text_in(&text, home), Some(found), "{text}");
+        }
+    }
+
+    #[test]
+    fn an_ordinary_summary_is_pushed() {
+        let text = "## Summary\nRenames `ledger::post` and moves /home/anabel-other aside. \
+                    Task-ledger-posting-refactor-2026 lands in ASIA-PACIFIC-LEDGER-REGION.";
+        assert_eq!(private_text_in(text, Some("/home/ana")), None);
+        assert_eq!(private_text_in("/ is root", Some("/")), None);
+    }
+
+    #[test]
     fn a_tab_job_strips_the_github_token() {
         let spec = tab_job_provider(
             "claude".into(),
@@ -497,11 +610,48 @@ mod tests {
     #[test]
     fn only_a_recheck_of_accepted_findings_may_fetch_its_own_pr() {
         let fetch = "Bash(git fetch origin pull/7/head:refs/er/pr-7)";
-        let recheck = tab_tools("validate-accepted", Some(7));
+        let recheck = tab_tools("validate-accepted", Some(7), &[]);
         assert_eq!(recheck.last().map(String::as_str), Some(fetch));
-        assert_eq!(recheck.len(), TAB_TOOLS.len() + 1);
-        assert_eq!(tab_tools("validate-accepted", None), TAB_TOOLS);
-        assert_eq!(tab_tools("validate", Some(7)), TAB_TOOLS);
+        assert_eq!(recheck.len(), TAB_TOOLS.len() + 2);
+        let unscoped: Vec<&str> = std::iter::once("Read")
+            .chain(TAB_TOOLS.iter().copied())
+            .collect();
+        assert_eq!(tab_tools("validate-accepted", None, &[]), unscoped);
+        assert_eq!(tab_tools("validate", Some(7), &[]), unscoped);
+    }
+
+    #[test]
+    fn only_the_summary_job_reads_no_further_than_its_checkout_and_staging() {
+        let summary = tab_tools("summary", None, &["/work/ledger", "/tmp/er-stage-1/"]);
+        assert!(!summary.iter().any(|rule| rule == "Read"), "{summary:?}");
+        let reads: Vec<&str> = summary
+            .iter()
+            .map(String::as_str)
+            .filter(|rule| rule.starts_with("Read"))
+            .collect();
+        assert_eq!(
+            reads,
+            ["Read(//work/ledger/**)", "Read(//tmp/er-stage-1/**)"]
+        );
+        assert!(tab_tools("questions", None, &["/work/ledger"]).contains(&"Read".to_string()));
+    }
+
+    #[test]
+    fn a_scoped_read_rule_names_an_absolute_folder_and_nothing_broader() {
+        assert_eq!(
+            scoped_read_rule(r"C:\Users\dev\ledger\").as_deref(),
+            Some("Read(//c/Users/dev/ledger/**)")
+        );
+        for unsafe_dir in [
+            "",
+            "/",
+            "relative/ledger",
+            "/work/le*ger",
+            "/work/a(b)",
+            "/w/a,b",
+        ] {
+            assert_eq!(scoped_read_rule(unsafe_dir), None, "{unsafe_dir}");
+        }
     }
 
     #[cfg(unix)]
@@ -577,8 +727,16 @@ mod tests {
                 "pre-approved {rule}"
             );
         }
-        for tool in ["Read", "Write", "Edit", "Grep", "Glob", "Bash(cp *)"] {
+        for tool in ["Write", "Edit", "Grep", "Glob", "Bash(cp *)"] {
             assert!(args.iter().any(|arg| arg == tool), "{tool} is missing");
         }
+        assert!(!args.iter().any(|arg| arg == "Read"), "{args:?}");
+        let checkout = format!("Read(/{}/**)", tmp.path().display());
+        assert!(args.contains(&checkout), "{checkout} is missing: {args:?}");
+        assert!(
+            args.iter()
+                .any(|arg| arg.starts_with("Read(/") && *arg != checkout),
+            "the staging folder's read is missing: {args:?}"
+        );
     }
 }

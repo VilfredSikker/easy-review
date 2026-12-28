@@ -1,4 +1,5 @@
 <script lang="ts">
+  // ADR 0185
   import { tick, untrack } from "svelte";
   import { app } from "$lib/stores/app.svelte";
   import { pageView } from "$lib/stores/pageView.svelte";
@@ -74,9 +75,6 @@
     query.trim() && matchCounts[activeTab] === 0 ? SETTINGS_TABS.filter((t) => matchCounts[t.id] > 0) : [],
   );
 
-  // The rule table belongs to the active tab's repo and counts its changed
-  // files. Read untracked: the page loads it on open and after a rule edit,
-  // not on every snapshot.
   async function loadRisk(): Promise<RiskRuleRow[] | null> {
     const { target, paths } = untrack(() => ({
       target: riskTarget(pageView.current),
@@ -101,9 +99,6 @@
     }
   }
 
-  // `loading` starts true and is never set again: flipping it swaps the scroll
-  // container for the skeleton, and the new container mounts at the top, so
-  // every pick in the AI tab would scroll the page away from it.
   async function reload() {
     try {
       await Promise.all([settingsResource.open(), loadRisk()]);
@@ -153,10 +148,6 @@
     return loadRisk();
   }
 
-  // Hands off to the agent and returns as soon as the task is queued — it reads
-  // the whole repo, so the table lands minutes later and the tabs pick it up
-  // through the task poll. `app.cmd` ingests the returned snapshot; a raw
-  // `invoke` would discard it and swallow any failure with it.
   async function proposeRiskRules() {
     await app.cmd("run_importance_agent");
   }

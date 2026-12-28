@@ -213,8 +213,6 @@ fn the_tick_serves_the_active_tab_worktrees_as_build_worktrees_lists_them() {
             ..record("p", &root, Some("acme/widgets"))
         }]);
         tick::run(&state);
-        // The fake answers the merged list for any base, so the rows alone
-        // cannot show the tick asked with the loaded tab's base.
         let merged_asks: Vec<String> = git
             .calls()
             .into_iter()

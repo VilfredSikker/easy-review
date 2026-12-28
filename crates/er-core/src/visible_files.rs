@@ -1,7 +1,3 @@
-//! Which diff files a view lists. The filter rules run first, then the
-//! search, then the unreviewed-only toggle. The steps are pure, so every front
-//! end that reads published tab content lists the same files.
-
 use std::collections::HashMap;
 
 use crate::diff::DiffFile;
@@ -12,11 +8,9 @@ use crate::risk_rules::RiskRules;
 
 pub struct FileListView<'a> {
     pub rules: &'a [FilterRule],
-    /// The loaded review, which `risk:` rules read.
     pub review: Option<&'a ErReview>,
     pub risk_rules: &'a RiskRules,
     pub file_kinds: &'a FileKindRepoConfig,
-    /// The search query, already lowercased; empty for no search.
     pub search_lower: &'a str,
     pub unreviewed_only: bool,
     pub reviewed: &'a HashMap<String, String>,
@@ -34,6 +28,7 @@ impl FileListView<'_> {
     }
 }
 
+// ADR 0168
 pub fn visible_files<'f>(
     files: impl IntoIterator<Item = &'f DiffFile>,
     view: &FileListView<'_>,
@@ -51,8 +46,6 @@ pub fn visible_files<'f>(
     visible
 }
 
-/// Reviewed and total counts among the files the filter rules keep, ignoring
-/// the search and the toggle. `None` when no rule is set.
 pub fn filtered_reviewed_count<'f>(
     files: impl IntoIterator<Item = &'f DiffFile>,
     view: &FileListView<'_>,

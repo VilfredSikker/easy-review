@@ -1,9 +1,4 @@
-//! The review-flow commands. Each names a tab, or takes
-//! the registry's active one, and builds its context from that tab's
-//! published content and the settings actor's view, then sends the command to
-//! the workspace actor that runs the flow. A run read takes the published view
-//! and the store and never waits on the actor (ADR 0067). Every function
-//! takes `DesktopState`.
+//! ADR 0067
 
 use std::sync::atomic::Ordering;
 
@@ -20,7 +15,6 @@ use crate::service::actor_key;
 use crate::state::DesktopState;
 use er_service::ServiceHost;
 
-/// The actor a listed tab's flows run on.
 fn tab_key(entry: &TabEntry) -> String {
     actor_key(&entry.descriptor)
 }
@@ -36,8 +30,6 @@ fn failed(error: impl std::fmt::Display) -> ErError {
     self::error(ErErrorKind::Refused, error.to_string())
 }
 
-/// The listed tab `wire` names, else the registry's active one, loaded or
-/// not: a run is read and accepted by its bucket, not by the tab's content.
 pub fn entry(
     desktop: &DesktopState,
     wire: Option<er_protocol::TabKey>,
@@ -56,19 +48,12 @@ pub fn entry(
         .ok_or_else(|| error(ErErrorKind::NotFound, "no open tab has that key"))
 }
 
-/// The settings actor's config and the saved selection's effort (A18), and
-/// the view `scope` names on `tab` when the command reviews one, read from
-/// the tab's content by `er_service::flow_context`.
 pub fn context(desktop: &DesktopState, tab: &ArenaTab, scope: Option<&str>) -> FlowContext {
     let config = arena_service::config(desktop);
     er_service::flow_context(&desktop.ports, &tab.content, config, scope)
 }
 
-/// The actor that runs the flow on `er_dir`: the started actor whose view
-/// holds it, else the one for the listed tab on the bucket, else
-/// `fallback`'s. A run is read and accepted after the user may have switched
-/// tabs, and tabs of different projects map to different actors, so the
-/// active tab can name the wrong one.
+// ADR 0181
 pub fn flow_key(desktop: &DesktopState, er_dir: &str, fallback: &TabEntry) -> String {
     desktop
         .service
@@ -85,8 +70,6 @@ pub fn flow_key(desktop: &DesktopState, er_dir: &str, fallback: &TabEntry) -> St
         .unwrap_or_else(|| tab_key(fallback))
 }
 
-/// Sends one flow command and bumps the desktop revision, which the backend
-/// tick wakes on.
 fn send(desktop: &DesktopState, key: &str, command: FlowCommand) -> Result<Reply, ErError> {
     let reply = desktop
         .service
@@ -96,8 +79,6 @@ fn send(desktop: &DesktopState, key: &str, command: FlowCommand) -> Result<Reply
     Ok(reply)
 }
 
-/// A command that controls `tab`'s flow, refused when the page painted
-/// another bucket than the tab's content has now.
 fn control(
     desktop: &DesktopState,
     tab: &ArenaTab,
@@ -130,23 +111,15 @@ pub(crate) fn answered(answer: Result<Reply, WorkspaceError>) -> Result<Option<S
     }
 }
 
-/// The flow command a control names. Acceptance carries more and goes
-/// through [`accept`].
 #[derive(Debug, PartialEq, Eq)]
 pub enum Control {
-    /// `scope` as the page names it: `current`, `pr` or a git scope.
-    Start {
-        scope: String,
-        full: bool,
-    },
+    Start { scope: String, full: bool },
     Confirm,
     Decline,
     Rerun,
     Cancel,
     RunStandard,
-    SaveVerdicts {
-        run_id: String,
-    },
+    SaveVerdicts { run_id: String },
 }
 
 pub fn run(
@@ -196,10 +169,6 @@ pub fn run(
     self::control(desktop, tab, &er_dir, command)
 }
 
-/// Acceptance targets the bucket the run captured, in the actor that runs its
-/// flow, whichever tab is active. The actor checks the run against the diff
-/// the listed tab that shows the run's target has now, fetched fresh here.
-/// Answers how many findings it took.
 pub fn accept(
     desktop: &DesktopState,
     fallback: &TabEntry,
@@ -229,8 +198,6 @@ pub fn accept(
     }
 }
 
-/// The diff acceptance checks a run against: the first listed tab whose
-/// loaded content shows `target`, fetched fresh, or why there is none.
 pub(crate) fn acceptance_diff(
     desktop: &DesktopState,
     target: &BackgroundTaskTarget,
@@ -245,8 +212,6 @@ pub(crate) fn acceptance_diff(
         .map_err(|error| format!("{error:#}"))
 }
 
-/// A flow run from its captured bucket, checked against the flow and target
-/// the actor that runs the flow published, whichever tab is active.
 pub fn get_run(
     desktop: &DesktopState,
     fallback: &TabEntry,
@@ -264,11 +229,6 @@ pub fn get_run(
     .map_err(failed)
 }
 
-/// Recovers every listed tab's flow bucket in its workspace actor at
-/// startup, before any tab has loaded: each bucket is the one its descriptor
-/// resolves to, read with the git calls a restore makes. The commands are
-/// sent without waiting: recovery marks records and starts nothing, and the
-/// published view shows what it found.
 pub fn reconcile_on_load(tabs: &TabsView, ports: &Ports, service: &ServiceHost) {
     let mut buckets: std::collections::BTreeMap<String, Vec<String>> = Default::default();
     for entry in &tabs.tabs {

@@ -1166,6 +1166,7 @@ mod tests {
                     head_branch: "f".into(),
                     checks: Vec::new(),
                     reviewers: Vec::new(),
+                    checks_error: None,
                 }))),
         );
         let ctx = comment_sync_context(fake.clone());

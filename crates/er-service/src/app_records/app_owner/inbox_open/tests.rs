@@ -17,8 +17,6 @@ fn cached_pr(number: u64) -> PrInfo {
     pr
 }
 
-/// Inbox targets carry the lowercased slug; the cache keeps the project's
-/// spelling. A miss drops the hint and the open takes the slow path.
 #[test]
 fn inbox_pr_hint_matches_mixed_case_cache_key() {
     let mut cache = HashMap::new();
@@ -60,8 +58,6 @@ fn pr_target(remote: &str, pr_number: u64) -> InboxTarget {
     }
 }
 
-/// A remote-only project has no clone for `open_pr_review` to run in, so
-/// its PR must open the way the sidebar opens it, via `open_remote_pr`.
 #[test]
 fn inbox_open_routes_remote_only_project_to_remote_pr() {
     let file = ProjectsFile {
@@ -114,8 +110,6 @@ fn item(id: &str, read_at_ms: Option<u64>) -> InboxItem {
     }
 }
 
-/// Each typed inbox command moves `inbox` before it answers and saves what
-/// it wrote, so a reload reads it back.
 #[test]
 fn each_inbox_command_moves_and_saves_the_inbox() {
     let tmp = tempfile::tempdir().unwrap();

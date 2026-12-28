@@ -1,8 +1,6 @@
 use super::{CommentAction, Edit};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
-/// The one-line fields (search, filter, commit message, remote URL and base
-/// branch) take characters and Backspace; Enter submits and Esc cancels.
 pub fn edit(key: KeyEvent) -> Option<Edit> {
     match key.code {
         KeyCode::Enter => Some(Edit::Submit),

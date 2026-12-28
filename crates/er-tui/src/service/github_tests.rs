@@ -185,8 +185,6 @@ fn a_pull_with_no_pr_marks_the_tab_absent() {
     });
 }
 
-/// A local PR tab on #7 of acme/widgets, its refs fetched. Answers the repo
-/// and its origin, which must outlive the shell.
 pub(super) fn pr_tab(
     script: FakeGitHub,
     config: &Path,
@@ -246,6 +244,7 @@ pub(super) fn overview(author: &str) -> PrOverviewData {
         head_branch: "feature".into(),
         checks: Vec::new(),
         reviewers: Vec::new(),
+        checks_error: None,
     }
 }
 
@@ -599,8 +598,6 @@ fn x_on_a_posted_comment_deletes_it_on_github_first() {
     });
 }
 
-/// A refusal that adopted an earlier post drops the draft's client id, so
-/// the next send is a new comment; any other refusal keeps it.
 #[test]
 fn an_adopted_earlier_version_drops_the_client_id() {
     let mut state = TabViewState::default();
@@ -613,9 +610,6 @@ fn an_adopted_earlier_version_drops_the_client_id() {
     }
 }
 
-/// Every GitHub write goes through the service: no TUI module calls the
-/// port's writes or an approve of its own, and the PR probe is the one GitHub
-/// read a module makes, in its own module, which calls nothing else.
 #[test]
 fn github_writes_reach_github_only_through_the_service() {
     let banned = [

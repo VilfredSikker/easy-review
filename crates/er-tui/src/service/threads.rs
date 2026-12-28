@@ -1,9 +1,3 @@
-//! The threads: J and K over the published AI state's hints, and the
-//! composer, whose creates, replies and edits go to the actor of the tab they
-//! were written on, as the delete does. The threads, their order and their
-//! counts come from the engine's `AiState` methods; nothing here orders
-//! them.
-
 use er_service::front_end::ai::{annotation_store, CommentRef, CommentType, HintType};
 use er_service::front_end::git::{DiffFile, DiffLine};
 use er_service::{AnnotationTarget, Command, TabContent};
@@ -42,7 +36,6 @@ pub fn start(
     });
     draft.reply_to = None;
     draft.finding_ref = None;
-    // A paused or emptied edit must not turn this new draft into its edit.
     draft.edit_id = None;
     draft.kind = kind;
     draft.review = false;
@@ -99,7 +92,6 @@ pub fn start_edit(state: &mut TabViewState, content: &TabContent) -> Focus {
     let Some(comment) = own else {
         return Focus::Editor;
     };
-    // The draft's write is in flight: an edit draft would replace it.
     if state.sent.is_some() {
         return Focus::Nothing;
     }
@@ -145,7 +137,6 @@ fn cursor_line<'f>(state: &TabViewState, file: &'f DiffFile) -> Option<&'f DiffL
 pub enum Composed {
     Stay,
     Send(Box<Command>),
-    /// A GitHub post, whose reply the GitHub writes take.
     Posted(Box<Command>),
 }
 
@@ -171,7 +162,6 @@ pub fn key(
                 }
                 (CommentType::GitHubComment, _) => (CommentType::Question, false),
             };
-            // The painted id names its kind, so a new kind paints a new one.
             draft.client_id = None;
         }
         CommentAction::Cancel => {
@@ -200,8 +190,6 @@ fn submit(state: &mut TabViewState, mode: &mut Mode, content: &TabContent) -> Co
         *mode = Mode::Normal;
         return Composed::Stay;
     }
-    // A whitespace-only body goes too, and the service refuses it, so the
-    // composer keeps it (ruling 5 on #653).
     let body = text.trim().to_string();
     let context = content.context.clone();
     if let Some(id) = draft.edit_id.clone() {
@@ -209,9 +197,6 @@ fn submit(state: &mut TabViewState, mode: &mut Mode, content: &TabContent) -> Co
         let edit = er_service::edit_message(context, id, body);
         return Composed::Send(Box::new(edit));
     }
-    // A finding reply writes a thread on the finding: a root, then the reply
-    // (ruling 5 on #653). A GitHub comment, or a reply under a posted one,
-    // goes to GitHub.
     if let Some(finding_id) = draft.finding_ref.clone() {
         let client_id = draft
             .client_id

@@ -5,7 +5,9 @@ use super::supervisor_ctx::{
     record_reviewer_failure, Round1ParallelOutcome, Round2ParallelOutcome, SupervisorCtx,
 };
 use anyhow::{bail, Context, Result};
-use er_agent::prompts::{arena_arbiter_prompt, arena_cross_prompt, arena_propose_prompt};
+use er_agent::prompts::{
+    arena_arbiter_prompt, arena_cross_prompt, arena_propose_prompt, ReviewedRef,
+};
 use er_core::arena::agents::agent_meta;
 use er_core::arena::merge::findings_from_round1;
 use er_core::arena::progress::ProgressEvent;
@@ -29,6 +31,30 @@ use std::thread;
 
 pub const DEFAULT_COST_LIMIT_USD: f32 = 25.0;
 pub const MIN_QUORUM: usize = 2;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CostLimitExceeded {
+    pub estimate_usd: f32,
+    pub limit_usd: f32,
+    pub batch: bool,
+}
+
+impl std::fmt::Display for CostLimitExceeded {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let what = if self.batch {
+            "estimated batch cost"
+        } else {
+            "estimated cost"
+        };
+        write!(
+            f,
+            "{what} ${:.2} exceeds limit ${:.2}; pass confirm=true",
+            self.estimate_usd, self.limit_usd
+        )
+    }
+}
+
+impl std::error::Error for CostLimitExceeded {}
 
 pub fn min_survivors_required(reviewer_count: usize) -> usize {
     reviewer_count.clamp(1, MIN_QUORUM)
@@ -408,7 +434,7 @@ pub struct ArenaRunInputs {
     pub base_branch: String,
     pub raw_diff: String,
     pub view_diff_hash: String,
-    pub reviewed_ref_note: Option<String>,
+    pub reviewed_ref_note: Option<er_agent::prompts::ReviewedRef>,
     pub review_md: Option<String>,
 }
 
@@ -475,10 +501,6 @@ fn start_arena_run_with_kind(
     let mut rounds = effective_arena_rounds(params.rounds);
     if params.reviewers.len() == 1 {
         rounds = 1;
-    } else if params.reviewers.len() < MIN_QUORUM {
-        anyhow::bail!("arena requires at least {MIN_QUORUM} reviewers");
-    } else if rounds > 1 && params.reviewers.len() < MIN_QUORUM {
-        anyhow::bail!("arena requires at least {MIN_QUORUM} reviewers for {rounds} rounds");
     }
 
     if raw_diff.trim().is_empty() {
@@ -510,9 +532,12 @@ fn start_arena_run_with_kind(
         crate::dev_log::arena_line(format!(
             "start blocked: cost ${est:.2} > limit (confirm=false)"
         ));
-        anyhow::bail!(
-            "estimated cost ${est:.2} exceeds limit ${DEFAULT_COST_LIMIT_USD:.2}; pass confirm=true"
-        );
+        return Err(CostLimitExceeded {
+            estimate_usd: est,
+            limit_usd: DEFAULT_COST_LIMIT_USD,
+            batch: false,
+        }
+        .into());
     }
 
     let reviewers = resolve_reviewers(&config, &params.reviewers)?;
@@ -582,7 +607,7 @@ fn start_arena_run_with_kind(
             config: &config,
             repo_root: &repo_root,
             er_dir: &er_dir,
-            reviewed_ref_note: reviewed_ref_note.as_deref(),
+            reviewed_ref_note: reviewed_ref_note.as_ref(),
             paths: &paths_clone,
         };
         let result = run_supervisor(&ctx, &patch_path, run_id_thread.clone(), reviewers);
@@ -638,7 +663,7 @@ pub struct SeededStartParams {
     pub include_general: bool,
     pub source_lenses: Option<Vec<String>>,
     pub lens_providers: std::collections::BTreeMap<String, ReviewerRef>,
-    pub reviewed_ref_note: Option<String>,
+    pub reviewed_ref_note: Option<er_agent::prompts::ReviewedRef>,
     pub review_md: Option<String>,
     pub changes_only: Option<ChangesOnlyVerdicts>,
 }
@@ -758,7 +783,7 @@ pub fn start_seeded_run(
             config: &config,
             repo_root: &repo_root,
             er_dir: &er_dir,
-            reviewed_ref_note: reviewed_ref_note.as_deref(),
+            reviewed_ref_note: reviewed_ref_note.as_ref(),
             paths: &paths_clone,
         };
         let mut run = match load_run(&paths_clone) {
@@ -995,9 +1020,12 @@ pub fn start_arena_batch(
             &config.ai_hub,
         );
         if total_est > DEFAULT_COST_LIMIT_USD && !batch.confirm {
-            anyhow::bail!(
-                "estimated batch cost ${total_est:.2} exceeds limit ${DEFAULT_COST_LIMIT_USD:.2}; pass confirm=true"
-            );
+            return Err(CostLimitExceeded {
+                estimate_usd: total_est,
+                limit_usd: DEFAULT_COST_LIMIT_USD,
+                batch: true,
+            }
+            .into());
         }
         let title = group
             .title
@@ -1085,7 +1113,7 @@ pub(super) fn run_round1_parallel(
     let config = Arc::new(config.clone());
     let effort = effort.map(|s| s.to_string());
     let repo_root = repo_root.to_string();
-    let reviewed_ref_note = reviewed_ref_note.map(str::to_owned);
+    let reviewed_ref_note = reviewed_ref_note.cloned();
     let annotated_path = paths.diff_annotated().display().to_string();
     let review_md = std::fs::read_to_string(paths.review_md()).ok();
     let cancel = control.cancel_flag();
@@ -1136,20 +1164,23 @@ pub(super) fn run_round1_parallel(
                 &reviewer.name,
                 reviewer.agent_kind.as_deref(),
                 review_md.as_deref(),
-                reviewed_ref_note.as_deref(),
+                reviewed_ref_note.as_ref().map(ReviewedRef::note),
             );
             let spec = match super::jobs::arena_job(
                 &config,
                 &reviewer.provider_id,
                 &reviewer.model_id,
                 effort.as_deref(),
-                &storage_dir,
                 &prompt,
-                &repo_root,
+                &super::jobs::ArenaWorkspace {
+                    storage_dir: &storage_dir,
+                    work_dir: &repo_root,
+                    revision: reviewed_ref_note.as_ref().map(ReviewedRef::revision),
+                },
             ) {
                 Ok(spec) => spec,
                 Err(e) => {
-                    record_reviewer_failure(&control, &failed, &reviewer.id, 1, e.to_string());
+                    record_reviewer_failure(&control, &failed, &reviewer.id, 1, format!("{e:#}"));
                     continue;
                 }
             };
@@ -1185,11 +1216,7 @@ pub(super) fn run_round1_parallel(
         }));
     }
 
-    for handle in handles {
-        if handle.join().is_err() {
-            anyhow::bail!("round 1 reviewer thread panicked");
-        }
-    }
+    join_reviewers(handles, &control, 1)?;
 
     Ok(Round1ParallelOutcome {
         ok: Arc::try_unwrap(ok)
@@ -1228,7 +1255,7 @@ pub(super) fn run_round2_parallel(
     let config = Arc::new(config.clone());
     let effort = effort.map(|s| s.to_string());
     let repo_root = repo_root.to_string();
-    let reviewed_ref_note = reviewed_ref_note.map(str::to_owned);
+    let reviewed_ref_note = reviewed_ref_note.cloned();
     let patch_path = patch_path.to_string();
     let findings_json = Arc::new(findings_json.to_string());
     let cancel = control.cancel_flag();
@@ -1279,20 +1306,29 @@ pub(super) fn run_round2_parallel(
                 &reviewer.id,
                 round,
                 findings_json.as_str(),
-                reviewed_ref_note.as_deref(),
+                reviewed_ref_note.as_ref().map(ReviewedRef::note),
             );
             let spec = match super::jobs::arena_job(
                 &config,
                 &reviewer.provider_id,
                 &reviewer.model_id,
                 effort.as_deref(),
-                &storage_dir,
                 &prompt,
-                &repo_root,
+                &super::jobs::ArenaWorkspace {
+                    storage_dir: &storage_dir,
+                    work_dir: &repo_root,
+                    revision: reviewed_ref_note.as_ref().map(ReviewedRef::revision),
+                },
             ) {
                 Ok(spec) => spec,
                 Err(e) => {
-                    record_reviewer_failure(&control, &failed, &reviewer.id, round, e.to_string());
+                    record_reviewer_failure(
+                        &control,
+                        &failed,
+                        &reviewer.id,
+                        round,
+                        format!("{e:#}"),
+                    );
                     continue;
                 }
             };
@@ -1334,11 +1370,7 @@ pub(super) fn run_round2_parallel(
         }));
     }
 
-    for handle in handles {
-        if handle.join().is_err() {
-            anyhow::bail!("round {round} reviewer thread panicked");
-        }
-    }
+    join_reviewers(handles, &control, round)?;
 
     Ok(Round2ParallelOutcome {
         ok: Arc::try_unwrap(ok)
@@ -1634,7 +1666,7 @@ fn run_arbiter(
         &summary.to_string(),
         &anchored,
         review_md.as_deref(),
-        reviewed_ref_note,
+        reviewed_ref_note.map(ReviewedRef::note),
     );
     let storage_dir = paths.root.to_string_lossy().into_owned();
     let spec = match super::jobs::arena_job(
@@ -1642,9 +1674,12 @@ fn run_arbiter(
         &arbiter_ref.provider_id,
         &arbiter_ref.model_id,
         run_effort,
-        &storage_dir,
         &prompt,
-        repo_root,
+        &super::jobs::ArenaWorkspace {
+            storage_dir: &storage_dir,
+            work_dir: repo_root,
+            revision: reviewed_ref_note.map(ReviewedRef::revision),
+        },
     ) {
         Ok(spec) => spec,
         Err(e) => {
@@ -1653,7 +1688,7 @@ fn run_arbiter(
                 &ProgressEvent::ReviewerFailed {
                     reviewer_id: ARBITER_REVIEWER_ID.to_string(),
                     round,
-                    reason: e.to_string(),
+                    reason: format!("{e:#}"),
                 },
             );
             return Err(e);
@@ -1792,6 +1827,24 @@ fn active_reviewers<'a>(run: &'a ArenaRun, all: &'a [Reviewer]) -> Vec<&'a Revie
                 .unwrap_or(false)
         })
         .collect()
+}
+
+fn join_reviewers(
+    handles: Vec<thread::JoinHandle<()>>,
+    control: &ArenaRunControl,
+    round: impl std::fmt::Display,
+) -> Result<()> {
+    let mut panicked = false;
+    for handle in handles {
+        if handle.join().is_err() && !panicked {
+            panicked = true;
+            control.cancel();
+        }
+    }
+    if panicked {
+        bail!("round {round} reviewer thread panicked");
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -2288,5 +2341,21 @@ mod tests {
         assert_eq!(arbiter.provider_id, "alpha");
         assert_eq!(arbiter.model_id, "a");
         assert!(cross_model_arbiter(&hub, &[], &finders).is_err());
+    }
+
+    #[test]
+    fn a_panicked_reviewer_cancels_the_others() {
+        let controls = super::super::control::ArenaRunControls::default();
+        let control = controls.new_control("run-1", "/tmp/er-test.test");
+        let cancel = control.cancel_flag();
+        let waiter = thread::spawn(move || {
+            while !cancel.load(Ordering::SeqCst) {
+                thread::sleep(std::time::Duration::from_millis(5));
+            }
+        });
+        let panicked = thread::spawn(|| panic!("reviewer failed"));
+        let joined = join_reviewers(vec![panicked, waiter], &control, 1);
+        assert!(joined.is_err());
+        assert!(control.is_cancelled());
     }
 }

@@ -1,10 +1,4 @@
-//! Per-line commit attribution ("Mark lines") for the active view's diff.
-//!
-//! This is a lazy command rather than resource data: blame is a git shell-out
-//! per file, so it runs only for files the user asks about, on the blocking
-//! pool (ADR 0015), and is kept out of the diff resource and its version. Results are cached per file `cache_key` (ADR 0013) plus the
-//! resolved range oids, so a rebase that keeps a file's hunks byte-identical
-//! still re-attributes it.
+//! ADR 0013, 0015
 
 use er_protocol::{ErError, LineCommits};
 use er_service::front_end::git::{
@@ -16,20 +10,21 @@ use tauri::State;
 use crate::line_commits_cache::CacheKey;
 pub use crate::line_commits_cache::LineCommitsCache;
 
-/// Where the diff's lines come from, resolved from the tab's content before
-/// any git work.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Source {
-    /// `git diff <base>...<head>`.
     Range {
         root: String,
         base: String,
         head: String,
     },
-    /// A checked-out branch diffed with its working tree against the base.
-    WorkingTree { root: String, base: String },
-    /// One commit (History).
-    Commit { root: String, sha: String },
+    WorkingTree {
+        root: String,
+        base: String,
+    },
+    Commit {
+        root: String,
+        sha: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -42,19 +37,16 @@ const REMOTE_REASON: &str = "Remote PR tabs have no local commits to attribute l
 const UNCOMMITTED_REASON: &str =
     "Unstaged and staged changes are not committed yet. Switch to the branch view.";
 
-/// What blame reads of a tab's published content.
 struct ShownTab<'a> {
     remote: bool,
     repo_root: &'a str,
     mode: DiffMode,
-    /// The commit History shows.
     history_sha: Option<&'a str>,
     base_branch: &'a str,
     local_branch_view: Option<&'a str>,
     checkout_root: Option<&'a str>,
     pr_number: Option<u64>,
     pr_head_ref: Option<&'a str>,
-    /// The file's rename or copy source in the diff the view shows.
     old_path: Option<String>,
 }
 
@@ -68,8 +60,6 @@ fn rename_source<'a>(files: impl IntoIterator<Item = &'a DiffFile>, path: &str) 
         })
 }
 
-/// A tab's published content, as blame reads it. In History its diff section
-/// holds the selected commit's diff.
 fn resolve_content(content: &er_service::TabContent, path: &str) -> Result<Target, String> {
     let tab = &content.tab;
     resolve_view(ShownTab {
@@ -86,9 +76,6 @@ fn resolve_content(content: &er_service::TabContent, path: &str) -> Result<Targe
     })
 }
 
-/// Mirror of how each view fetches its diff (`TabState::fetch_tab_raw_diff`
-/// and the branch-scope preload), so blame reads the same two trees the diff
-/// compared. `Err` is a reason to show the user, not a failure.
 fn resolve_view(view: ShownTab<'_>) -> Result<Target, String> {
     if view.remote {
         return Err(REMOTE_REASON.into());
@@ -129,8 +116,6 @@ fn branch_source(view: &ShownTab<'_>) -> Result<Source, String> {
         });
     };
     let is_pr = view.pr_number.is_some();
-    // A PR tab compares refs (PR parity) in PR Diff and Tour, and whenever its
-    // head is not checked out; a checked-out branch view diffs its working tree.
     let parity = is_pr && matches!(view.mode, DiffMode::PrDiff | DiffMode::Tour);
     if let (false, Some(checkout)) = (parity, view.checkout_root) {
         return Ok(Source::WorkingTree {
@@ -151,7 +136,6 @@ fn branch_source(view: &ShownTab<'_>) -> Result<Source, String> {
     })
 }
 
-/// The git half: resolve oids, then hit the cache or blame.
 fn attribute(
     git: &dyn er_service::front_end::Git,
     cache: &LineCommitsCache,
@@ -173,7 +157,6 @@ fn attribute(
         }
         Source::Commit { root, sha } => {
             let end = git.rev_parse_commit(root, sha).map_err(err)?;
-            // A root commit has no parent: every line of it is its own.
             let start = git.rev_parse_commit(root, &format!("{end}^")).ok();
             (root, start, end, false)
         }
@@ -209,8 +192,6 @@ fn attribute(
     Ok(attribution)
 }
 
-/// The attribution of `path` in the tab `wire` names, resolved from its
-/// published content.
 pub(crate) fn keyed_line_commits(
     desktop: &crate::state::DesktopState,
     wire: er_protocol::TabKey,
@@ -223,7 +204,6 @@ pub(crate) fn keyed_line_commits(
     Ok(answer(&*desktop.ports.git, cache, target, path, cache_key))
 }
 
-/// The reply for `target`: its attribution, or the reason it has none.
 fn answer(
     git: &dyn er_service::front_end::Git,
     cache: &LineCommitsCache,
@@ -258,8 +238,7 @@ fn wire_spans(spans: Vec<BlameSpan>) -> Vec<er_protocol::BlameSpan> {
         .collect()
 }
 
-/// Which commit introduced (or removed) each changed line of `path` in the
-/// view the tab `tab` shows. `cache_key` is the file row's `cache_key`.
+// ADR 0179
 #[tauri::command]
 pub async fn line_commits(
     tab: er_protocol::TabKey,
@@ -294,7 +273,6 @@ mod tests {
         String::from_utf8_lossy(&out.stdout).trim().to_owned()
     }
 
-    /// The fields of a tab that blame reads.
     struct Tab {
         remote: bool,
         repo_root: String,
@@ -338,7 +316,6 @@ mod tests {
         })
     }
 
-    /// `keyed_line_commits` after its content lookup.
     fn line_commits_for(
         git: &dyn er_git::Git,
         tab: &Tab,

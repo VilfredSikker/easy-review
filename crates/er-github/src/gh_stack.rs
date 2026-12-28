@@ -1,15 +1,3 @@
-//! GitHub stacked-PR support via the `gh stack` extension (`github/gh-stack`).
-//!
-//! A stack is an ordered chain of branches rooted on a trunk, where each layer
-//! carries one PR based on the layer below it, so a reviewer only sees that
-//! layer's diff. `gh stack view --json` describes the stack containing the
-//! checked-out branch.
-//!
-//! This module is always-on (no `ui` feature) and holds no UI types: it parses
-//! the extension's JSON into a [`Stack`] and turns it into plain
-//! [`StackRow`]s that the TUI maps onto hub items. The `gh` invocation itself
-//! lives in the `GitHub` port with the rest of the CLI wrappers.
-
 use anyhow::{anyhow, Result};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -17,7 +5,6 @@ pub struct StackEntry {
     pub branch: String,
     pub pr_number: Option<u64>,
     pub pr_url: Option<String>,
-    /// `OPEN` | `MERGED` | `QUEUED`, straight from GitHub.
     pub pr_state: Option<String>,
     pub is_current: bool,
     pub is_merged: bool,
@@ -30,7 +17,6 @@ impl StackEntry {
         self.pr_number.is_some() && self.pr_url.as_deref().is_some_and(|u| !u.is_empty())
     }
 
-    /// `#42` for the PR number column, empty when the layer has no PR yet.
     pub fn pr_label(&self) -> String {
         match self.pr_number {
             Some(n) => format!("#{n}"),
@@ -47,19 +33,12 @@ impl StackEntry {
         }
     }
 
-    /// State without the `current` marker: `open`, `merged · needs rebase`, …
-    ///
-    /// Used where the current branch is highlighted by other means — the desktop
-    /// stack control marks the selected row instead of repeating it in the text.
     pub fn status_label(&self) -> String {
         if self.pr_number.is_none() {
             return "no PR yet".to_string();
         }
 
         let mut parts: Vec<String> = Vec::new();
-        // The flags win over the reported state: `gh` reports MERGED/QUEUED on
-        // the PR itself, but the per-branch booleans are what `gh stack`
-        // itself displays icons for.
         if self.is_merged || self.pr_state.as_deref() == Some("MERGED") {
             parts.push("merged".into());
         } else if self.is_queued || self.pr_state.as_deref() == Some("QUEUED") {
@@ -77,23 +56,13 @@ impl StackEntry {
     }
 }
 
-/// A branch stack, ordered the way a stack viewer reads: top of the stack
-/// (the newest PR, merging last) first, trunk at the bottom.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Stack {
     pub trunk: String,
     pub current_branch: Option<String>,
-    /// Top-of-stack first. `gh stack view --json` emits trunk-first, so this is
-    /// the reverse of the wire order.
     pub entries: Vec<StackEntry>,
 }
 
-/// Outcome of a stack lookup.
-///
-/// `Unavailable` is an expected steady state, not an error: the branch may
-/// simply not be in a stack, or the extension may not be installed. `Failed` is
-/// an unexpected failure (a `gh` that isn't there, auth, network, malformed
-/// output) — callers render it the same way but log it and may offer a retry.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StackInfo {
     Stack(Stack),
@@ -118,8 +87,6 @@ impl StackInfo {
 }
 
 impl Stack {
-    /// Rows for the hub, top-of-stack first, with the trunk as a final
-    /// non-selectable layer so the chain reads complete.
     pub fn rows(&self) -> Vec<StackRow> {
         let mut rows: Vec<StackRow> = self
             .entries
@@ -134,8 +101,6 @@ impl Stack {
             })
             .collect();
 
-        // The trunk is usually not part of `branches[]`, but don't duplicate it
-        // if the extension ever lists it as a layer.
         if !self.trunk.is_empty() && !self.entries.iter().any(|e| e.branch == self.trunk) {
             rows.push(StackRow {
                 label: self.trunk.clone(),
@@ -151,12 +116,9 @@ impl Stack {
     }
 }
 
-/// One row of the hub's stack section — plain data so the ordering and labels
-/// stay testable without a terminal.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StackRow {
     pub label: String,
-    /// `#42`, empty when the layer has no PR yet.
     pub hint: String,
     pub description: String,
     pub enabled: bool,
@@ -166,11 +128,7 @@ pub struct StackRow {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StackSource {
-    /// The viewed branch is checked out here: ask `gh stack view`, which owns
-    /// membership, order and per-layer state.
     Checkout(String),
-    /// No checkout to run `gh stack view` in (a remote PR, or a PR view whose
-    /// head isn't checked out): rebuild the chain from the repo's open PRs.
     PrChain { repo: String, head: String },
 }
 
@@ -183,9 +141,6 @@ impl StackSource {
     }
 }
 
-/// Look up a stack from either source. Blocking — run on a worker thread.
-///
-/// Compatibility wrapper for the front ends; removed when they take the handle.
 pub fn load_from(source: &StackSource) -> StackInfo {
     load_from_with(&*crate::default_handle(), source)
 }
@@ -221,19 +176,10 @@ pub fn parse_pr_refs_json(json: &str) -> Result<Vec<ChainPr>> {
     serde_json::from_str(json).map_err(|e| anyhow!("invalid PR list JSON: {e}"))
 }
 
-/// Trunk names a stack is based on. A PR *from* one (a main → production
-/// release PR) is not a stack layer, or every main-based PR would chain to it.
+// ADR 0180
 const TRUNK_BRANCHES: [&str; 4] = ["main", "master", "develop", "dev"];
 
-/// Rebuild the stack containing `head` from open PRs: a PR whose base is
-/// another PR's head sits directly above it. Walks down to the trunk and up
-/// to the top; where a layer has several PRs based on it, the oldest one
-/// continues the chain. `None` when `head` has no open PR or the chain is that
-/// one PR alone (not a stack).
-///
-/// Only open PRs are visible here, so merged lower layers don't appear and
-/// per-layer flags like `needs rebase` are unknown — `gh stack view` stays the
-/// source when the branch is checked out.
+// ADR 0180
 pub fn stack_from_pr_chain(prs: &[ChainPr], head: &str) -> Option<Stack> {
     let by_head = |branch: &str| {
         prs.iter()
@@ -243,7 +189,6 @@ pub fn stack_from_pr_chain(prs: &[ChainPr], head: &str) -> Option<Stack> {
     let current = by_head(head)?;
 
     let mut seen = vec![current.number];
-    // Trunk-first while walking down, then reversed.
     let mut below: Vec<&ChainPr> = Vec::new();
     let mut cursor = current;
     while let Some(parent) = by_head(&cursor.base).filter(|p| !seen.contains(&p.number)) {
@@ -279,7 +224,6 @@ pub fn stack_from_pr_chain(prs: &[ChainPr], head: &str) -> Option<Stack> {
         is_queued: false,
         needs_rebase: false,
     };
-    // Top of the stack first, matching `parse_view_json`.
     let entries = above
         .iter()
         .rev()
@@ -296,20 +240,12 @@ pub fn stack_from_pr_chain(prs: &[ChainPr], head: &str) -> Option<Stack> {
     })
 }
 
-/// Look up the stack that contains the checked-out branch in `repo_root`.
-///
-/// Blocking: shells out to `gh stack view --json`, which is why callers run it
-/// on a worker thread. Never fails — a missing extension or a branch outside
-/// any stack becomes [`StackInfo::Unavailable`], and anything else
-/// [`StackInfo::Failed`].
 pub fn load_with(github: &dyn crate::GitHub, repo_root: &str) -> StackInfo {
     match github.stack_view_json(repo_root) {
         Ok(json) => match parse_view_json(&json) {
             Ok(stack) => StackInfo::Stack(stack),
             Err(e) => StackInfo::Failed(compact_reason(&format!("unexpected stack output: {e}"))),
         },
-        // `gh` writes "not part of a stack" / "install the extension" to stderr,
-        // and `gh_stack_view_json` surfaces that as the error message.
         Err(e) => {
             let raw = e.to_string();
             if is_expected_unavailable(&raw) {
@@ -321,16 +257,11 @@ pub fn load_with(github: &dyn crate::GitHub, repo_root: &str) -> StackInfo {
     }
 }
 
-/// Whether a raw `gh stack view` diagnostic is one of the documented steady
-/// states rather than a failure: the branch isn't in a stack (the extension's
-/// own wording), or the extension isn't installed (its install hint).
 fn is_expected_unavailable(raw: &str) -> bool {
     raw.contains("is not part of a stack") || raw.contains("gh extension install")
 }
 
 fn compact_reason(raw: &str) -> String {
-    // The extension prints a multi-line "run `gh extension install …`" hint; the
-    // install command is the useful part and is far too long for a hub row.
     if raw.contains("gh extension install") {
         return "gh stack extension not installed".into();
     }
@@ -349,25 +280,6 @@ fn compact_reason(raw: &str) -> String {
     }
 }
 
-/// Parse `gh stack view --json`.
-///
-/// The wire shape (gh-stack `cmd/view.go`) is:
-///
-/// ```json
-/// {
-///   "trunk": "main",
-///   "currentBranch": "feat/api",
-///   "branches": [
-///     { "name": "feat/auth", "head": "…", "base": "…", "isCurrent": false,
-///       "isMerged": false, "isQueued": false, "needsRebase": false,
-///       "pr": { "number": 42, "url": "https://…", "state": "OPEN" } }
-///   ]
-/// }
-/// ```
-///
-/// `branches[]` is trunk-first (the trunk itself is `trunk`, not a branch);
-/// the returned [`Stack`] is top-of-stack first. Unknown fields are ignored so a
-/// newer extension can add some without breaking the parse.
 pub fn parse_view_json(json: &str) -> Result<Stack> {
     let view: ViewJson =
         serde_json::from_str(json).map_err(|e| anyhow!("invalid stack JSON: {e}"))?;
@@ -393,7 +305,6 @@ pub fn parse_view_json(json: &str) -> Result<Stack> {
         })
         .collect();
 
-    // Wire order is trunk-first; a stack viewer reads top-down.
     entries.reverse();
 
     Ok(Stack {
@@ -648,7 +559,6 @@ mod tests {
         assert!(is_expected_unavailable(
             "To install it, run:\n  gh extension install github/gh-stack"
         ));
-        // A missing `gh`, an auth failure, or a network blip is not.
         assert!(!is_expected_unavailable("Failed to run `gh stack view`"));
         assert!(!is_expected_unavailable(
             "gh: Not logged in to any GitHub hosts"
@@ -727,7 +637,6 @@ mod tests {
 
     #[test]
     fn pr_chain_for_a_lone_pr_is_not_a_stack() {
-        // Based on main, where a release PR *from* main must not count as its parent.
         assert!(stack_from_pr_chain(&discovery_prs(), "data-export").is_none());
         assert!(stack_from_pr_chain(&discovery_prs(), "no-such-branch").is_none());
     }

@@ -313,10 +313,7 @@ pub(crate) fn delete_finding_response(
     .map_err(|error| failed("Failed to delete the response", error))
 }
 
-/// Flips one checklist item's flag from the stored value, so the store's
-/// lock orders two toggles sent close together. An item the checklist no
-/// longer holds writes nothing: the generator rewrote it since the page
-/// read it.
+// ADR 0193
 pub(crate) fn toggle_checklist_item(ctx: &TabContext, item_id: &str) -> Result<(), WorkspaceError> {
     let store = er_store::layout::store();
     let scope =
@@ -329,9 +326,7 @@ pub(crate) fn toggle_checklist_item(ctx: &TabContext, item_id: &str) -> Result<(
     }
 }
 
-/// Deletes the triage, or every review artifact, while it holds the bucket's
-/// admission: refused while a review flow holds it, and no flow takes it
-/// until the delete is done.
+// ADR 0193
 pub(crate) fn delete_review_artifact(
     ctx: &TabContext,
     artifact: ReviewArtifact,
@@ -346,8 +341,7 @@ pub(crate) fn delete_review_artifact(
     deleted.map_err(|error| failed("Failed to delete the review", error))
 }
 
-/// Runs one of the draft clears on the view bucket, holding its admission as
-/// the review delete does.
+// ADR 0193
 pub(crate) fn clear_drafts(
     ctx: &TabContext,
     clear: fn(&str) -> Result<(), er_store::StoreError>,
@@ -361,6 +355,7 @@ fn admitted(ctx: &TabContext) -> Result<er_store::LeaseGuard, WorkspaceError> {
         .map_err(|error| WorkspaceError::Failed(format!("{error:#}")))
 }
 
+// ADR 0193
 pub(crate) fn delete_diagram(ctx: &TabContext, id: &str) -> Result<(), WorkspaceError> {
     if !er_core::diagram::is_safe_diagram_id(id) {
         return Err(WorkspaceError::Failed(format!("Invalid diagram id: {id}")));
@@ -372,8 +367,6 @@ pub(crate) fn delete_diagram(ctx: &TabContext, id: &str) -> Result<(), Workspace
     let key = er_store::ArtifactKey::<er_core::diagram::ErDiagram>::new(scope, slot)
         .map_err(delete_failed)?;
     let store = er_store::layout::store();
-    // An absent diagram has nothing to delete, and the lock would create the
-    // bucket it is taken in.
     if store.exists(&key) {
         store.delete(&key).map_err(delete_failed)?;
     }

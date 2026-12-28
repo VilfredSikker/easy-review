@@ -3,6 +3,8 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
+use anyhow::Context;
+
 use crate::ratchet::{Baseline, Count};
 
 pub const CODE: &str = "comment";
@@ -17,6 +19,10 @@ const ROOTS: &[&str] = &[
     "tools",
     "tests",
     "install.sh",
+    ".github",
+    "action.yml",
+    "Cargo.toml",
+    "justfile",
 ];
 
 const SKIP_DIRS: &[&str] = &[
@@ -31,8 +37,7 @@ const SKIP_DIRS: &[&str] = &[
     ".svelte-kit",
 ];
 
-const DIRECTIVES: &[&str] = &[
-    "SAFETY:",
+const SCRIPT_DIRECTIVES: &[&str] = &[
     "eslint-disable",
     "eslint-enable",
     "@ts-expect-error",
@@ -49,15 +54,18 @@ const DIRECTIVES: &[&str] = &[
     "biome-ignore",
     "# sourceMappingURL",
     "<reference ",
-    "shellcheck ",
-    "noqa",
-    "type: ignore",
     "@type ",
     "@type {",
     "@satisfies",
     "@typedef",
     "@import",
 ];
+
+const CSS_DIRECTIVES: &[&str] = &["prettier-ignore", "biome-ignore", "# sourceMappingURL"];
+
+const SHELL_DIRECTIVES: &[&str] = &["shellcheck "];
+
+const PYTHON_DIRECTIVES: &[&str] = &["noqa", "type: ignore"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Lang {
@@ -67,18 +75,38 @@ pub enum Lang {
     Css,
     Shell,
     Python,
+    Html,
+    Yaml,
+    Toml,
+    Just,
 }
 
 impl Lang {
     pub fn from_path(path: &Path) -> Option<Self> {
+        if path.file_name()?.to_str()?.eq_ignore_ascii_case("justfile") {
+            return Some(Self::Just);
+        }
         match path.extension()?.to_str()? {
             "rs" => Some(Self::Rust),
             "ts" | "mts" | "cts" | "js" | "mjs" | "cjs" => Some(Self::Script),
             "svelte" => Some(Self::Svelte),
+            "html" => Some(Self::Html),
             "css" => Some(Self::Css),
             "sh" | "bash" => Some(Self::Shell),
             "py" => Some(Self::Python),
+            "yml" | "yaml" => Some(Self::Yaml),
+            "toml" => Some(Self::Toml),
             _ => None,
+        }
+    }
+
+    fn directives(self) -> &'static [&'static str] {
+        match self {
+            Self::Script | Self::Svelte | Self::Html => SCRIPT_DIRECTIVES,
+            Self::Css => CSS_DIRECTIVES,
+            Self::Shell | Self::Yaml | Self::Just => SHELL_DIRECTIVES,
+            Self::Python => PYTHON_DIRECTIVES,
+            Self::Rust | Self::Toml => &[],
         }
     }
 }
@@ -93,14 +121,15 @@ pub struct Comment {
 
 pub fn comments(source: &str, lang: Lang) -> Vec<Comment> {
     match lang {
-        Lang::Shell => hash_comments(source, false),
-        Lang::Python => hash_comments(source, true),
-        _ => {
+        Lang::Shell | Lang::Just => hash_comments(source, HashDialect::Shell),
+        Lang::Yaml => hash_comments(source, HashDialect::Yaml),
+        Lang::Python | Lang::Toml => hash_comments(source, HashDialect::Python),
+        Lang::Rust | Lang::Script | Lang::Svelte | Lang::Html | Lang::Css => {
             let mut lexer = Lexer::new(source);
             match lang {
                 Lang::Rust => lexer.rust(),
                 Lang::Script => lexer.script(false),
-                Lang::Svelte => lexer.svelte(),
+                Lang::Svelte | Lang::Html => lexer.svelte(),
                 _ => lexer.css(),
             }
             lexer.comments
@@ -120,7 +149,7 @@ pub fn counted_lines(source: &str, lang: Lang) -> BTreeSet<usize> {
             continue;
         }
         safety_until = 0;
-        if is_exempt(&comment.text) {
+        if is_exempt(&comment.text, lang) {
             continue;
         }
         lines.extend(comment.start_line..=comment.end_line);
@@ -128,9 +157,17 @@ pub fn counted_lines(source: &str, lang: Lang) -> BTreeSet<usize> {
     lines
 }
 
-pub fn is_exempt(text: &str) -> bool {
+pub fn is_exempt(text: &str, lang: Lang) -> bool {
     let text = directive_text(text);
-    DIRECTIVES.iter().any(|d| text.starts_with(d)) || is_adr_pointer(text)
+    lang.directives().iter().any(|d| text.starts_with(d))
+        || is_adr_pointer(text)
+        || (lang == Lang::Yaml && is_pin_note(text))
+}
+
+fn is_pin_note(text: &str) -> bool {
+    let version = text.strip_prefix('v').unwrap_or(text);
+    version.starts_with(|c: char| c.is_ascii_digit())
+        && version.chars().all(|c| c.is_ascii_digit() || c == '.')
 }
 
 fn directive_text(text: &str) -> &str {
@@ -516,7 +553,15 @@ impl Lexer {
     }
 }
 
-fn hash_comments(source: &str, python: bool) -> Vec<Comment> {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum HashDialect {
+    Shell,
+    Yaml,
+    Python,
+}
+
+fn hash_comments(source: &str, dialect: HashDialect) -> Vec<Comment> {
+    let python = dialect == HashDialect::Python;
     let mut out = Vec::new();
     let mut quote: Option<&str> = None;
     let mut heredoc: Option<(String, bool)> = None;
@@ -534,6 +579,7 @@ fn hash_comments(source: &str, python: bool) -> Vec<Comment> {
         }
         let chars: Vec<char> = line.chars().collect();
         let mut i = 0;
+        let mut arithmetic = 0usize;
         let mut pending_heredoc = None;
         while let Some(&c) = chars.get(i) {
             if let Some(q) = quote {
@@ -552,6 +598,14 @@ fn hash_comments(source: &str, python: bool) -> Vec<Comment> {
             }
             match c {
                 '\\' => i += 2,
+                '(' if !python && chars.get(i + 1) == Some(&'(') => {
+                    arithmetic += 1;
+                    i += 2;
+                }
+                ')' if arithmetic > 0 && chars.get(i + 1) == Some(&')') => {
+                    arithmetic -= 1;
+                    i += 2;
+                }
                 '#' => {
                     let prev = if i == 0 {
                         None
@@ -577,6 +631,13 @@ fn hash_comments(source: &str, python: bool) -> Vec<Comment> {
                     }
                     i += 1;
                 }
+                '"' | '\''
+                    if dialect == HashDialect::Yaml
+                        && i > 0
+                        && chars.get(i - 1).is_some_and(|p| p.is_alphanumeric()) =>
+                {
+                    i += 1;
+                }
                 '"' | '\'' => {
                     let triple =
                         python && chars.get(i + 1) == Some(&c) && chars.get(i + 2) == Some(&c);
@@ -589,18 +650,23 @@ fn hash_comments(source: &str, python: bool) -> Vec<Comment> {
                     i += if triple { 3 } else { 1 };
                 }
                 '<' if !python
+                    && arithmetic == 0
                     && chars.get(i + 1) == Some(&'<')
                     && chars.get(i + 2) != Some(&'<') =>
                 {
                     let rest: String = chars.get(i + 2..).unwrap_or_default().iter().collect();
                     let strip = rest.starts_with('-');
                     let rest = rest.trim_start_matches('-').trim_start();
+                    let opens_word = rest
+                        .chars()
+                        .next()
+                        .is_some_and(|c| c.is_alphabetic() || "_'\"\\".contains(c));
                     let delim: String = rest
-                        .trim_start_matches(['\'', '"'])
+                        .trim_start_matches(['\'', '"', '\\'])
                         .chars()
                         .take_while(|c| c.is_alphanumeric() || *c == '_')
                         .collect();
-                    if !delim.is_empty() {
+                    if opens_word && !delim.is_empty() {
                         pending_heredoc = Some((delim, strip));
                     }
                     i += 2;
@@ -652,10 +718,12 @@ pub fn count(root: &Path) -> anyhow::Result<(Baseline, FileLines)> {
         let Some(lang) = Lang::from_path(&path) else {
             continue;
         };
-        let Ok(source) = std::fs::read_to_string(&path) else {
-            continue;
+        let bytes = match std::fs::read(&path) {
+            Ok(bytes) => bytes,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(err) => return Err(err).with_context(|| format!("reading {}", path.display())),
         };
-        let found = counted_lines(&source, lang);
+        let found = counted_lines(&String::from_utf8_lossy(&bytes), lang);
         if found.is_empty() {
             continue;
         }

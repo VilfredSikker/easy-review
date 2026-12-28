@@ -1,7 +1,3 @@
-//! The TUI's loop. It draws when something changed: a key, a reply, or an
-//! event from an actor or the registry. No key waits on an actor: commands
-//! go out with `post`, and their replies land here on the next tick.
-
 use std::collections::{HashMap, HashSet};
 use std::io;
 use std::sync::mpsc::{Receiver, TryRecvError};
@@ -28,7 +24,7 @@ use ratatui::text::Line;
 use ratatui::widgets::Paragraph;
 use ratatui::Terminal;
 
-use super::agent_log::{self, Jobs};
+use super::agent_log::{self, JobsCache};
 use super::ai_picker;
 use super::ai_runs::{self, Next, Rerun};
 use super::chrome::{self, HelpHub};
@@ -72,7 +68,6 @@ const NOTIFICATION_DWELL: Duration = Duration::from_secs(3);
 const NOTIFICATION_DWELL_LONG: Duration = Duration::from_secs(5);
 const RELOAD_INTERVAL: Duration = Duration::from_secs(1);
 const SESSION_SAVE_DELAY: Duration = Duration::from_secs(2);
-/// Resends of a reload refused as moved, as the service's worktree writes.
 const RELOAD_TRIES: u8 = 3;
 
 pub fn run(args: &Args, updates: Receiver<String>) -> anyhow::Result<()> {
@@ -87,6 +82,7 @@ pub fn run(args: &Args, updates: Receiver<String>) -> anyhow::Result<()> {
     shell.first_launch(er_service::front_end::first_launch::notice());
     let mut highlighter = Highlighter::new();
 
+    let screen = crate::panics::screen_up();
     enable_raw_mode()?;
     execute!(io::stdout(), EnterAlternateScreen)?;
     let mut terminal = Terminal::new(CrosstermBackend::new(io::stdout()))?;
@@ -94,6 +90,8 @@ pub fn run(args: &Args, updates: Receiver<String>) -> anyhow::Result<()> {
     disable_raw_mode()?;
     execute!(terminal.backend_mut(), LeaveAlternateScreen)?;
     terminal.show_cursor()?;
+    drop(screen);
+    crate::panics::print_recorded();
     if let Err(err) = result {
         eprintln!("Error: {err:?}");
     }
@@ -134,8 +132,6 @@ pub struct Shell {
     starts: HashMap<TabKey, StartTab>,
     pending: Vec<Pending>,
     settings: SettingsBridge,
-    /// The stubs already sent to parse, per tab and diff revision, so a
-    /// parse that fails is not sent again every tick.
     parses_sent: HashSet<(TabKey, u64, String)>,
     load_errors: HashMap<TabKey, String>,
     start_notice: Option<String>,
@@ -143,10 +139,6 @@ pub struct Shell {
     repaint: bool,
     notified_at: Option<Instant>,
     dwell: Duration,
-    /// The shown message is a refusal or an error, which an ordinary notice
-    /// does not replace until it has been drawn for its dwell. An ordinary
-    /// notice told meanwhile waits in `deferred`, with whether it takes the
-    /// long dwell once shown.
     holding: Option<Hold>,
     deferred: Option<(String, bool)>,
     reloads: Vec<ReplyReceiver>,
@@ -154,13 +146,11 @@ pub struct Shell {
     unsaved: HashSet<TabKey>,
     save_due: Option<Instant>,
     reviewed: ReviewedCache,
-    /// The watched files' reader, a worker thread that only reads.
+    jobs: JobsCache,
     watched: Reader,
     watch: Watch,
     probe: Option<Probe>,
     probed: Option<(TabKey, BranchPrProbe)>,
-    /// The GitHub port the PR probe and the browser open take, both off the
-    /// loop; every other GitHub call is a service command.
     github: Arc<dyn er_service::front_end::github::GitHub>,
     branch_prs: HashMap<TabKey, (u64, String)>,
     stacks_reading: HashSet<TabKey>,
@@ -237,6 +227,7 @@ impl Shell {
             unsaved: HashSet::new(),
             save_due: None,
             reviewed: ReviewedCache::default(),
+            jobs: JobsCache::default(),
             watched: Reader::spawn(git),
             watch: Watch::default(),
             probe,
@@ -377,6 +368,11 @@ impl Shell {
     }
 
     #[cfg(test)]
+    pub fn watch(&self) -> &Watch {
+        &self.watch
+    }
+
+    #[cfg(test)]
     pub fn watch_mut(&mut self) -> &mut Watch {
         &mut self.watch
     }
@@ -428,9 +424,6 @@ impl Shell {
         self.tell(message, false);
     }
 
-    /// Shows an ordinary notice, for the long dwell when `long`. Behind a
-    /// held refusal it waits and keeps its own dwell, so the refusal's is
-    /// not lengthened.
     fn tell(&mut self, message: String, long: bool) {
         #[cfg(test)]
         self.told.push(message.clone());
@@ -453,9 +446,6 @@ impl Shell {
         }
     }
 
-    /// Shows a refusal or an error, held until it has been drawn for its
-    /// dwell or a key is pressed, so a task's ordinary notice in the same
-    /// tick cannot hide it.
     fn refuse(&mut self, message: String) {
         #[cfg(test)]
         self.told.push(message.clone());
@@ -463,12 +453,26 @@ impl Shell {
         self.holding = Some(Hold::Unseen);
     }
 
+    // ADR 0188
     fn show(&mut self, message: String) {
         self.holding = None;
         self.view.notification = Some(message);
         self.notified_at = Some(Instant::now());
         self.dwell = NOTIFICATION_DWELL;
         self.redraw = true;
+    }
+
+    #[cfg(test)]
+    pub fn lose_reply(&mut self, key: TabKey, after: After) {
+        let (_, replies) = std::sync::mpsc::channel();
+        let workspace = self.workspace_of(key).expect("the tab is open");
+        self.pending.push(Pending {
+            key,
+            workspace,
+            replies,
+            after,
+            retry: None,
+        });
     }
 
     #[cfg(test)]
@@ -522,7 +526,6 @@ impl Shell {
     pub fn tick(&mut self, now: Instant) {
         loop {
             match self.events.try_recv() {
-                // A moved load is resent or its reply says so.
                 Ok(Event::CommandFailed { message }) if er_service::refused_as_moved(&message) => {}
                 Ok(Event::CommandFailed { message }) => self.failure(Side::Event, message),
                 Ok(Event::PendingReviewChanged { context }) => {
@@ -530,7 +533,6 @@ impl Shell {
                     self.review_changed(&context);
                 }
                 Ok(Event::TaskNotice { message, long }) => {
-                    // A task's failure is told as "<task> failed (<tab>): …".
                     if message.contains(" failed (") {
                         self.refuse(message);
                         if long {
@@ -558,6 +560,7 @@ impl Shell {
                 Err(TryRecvError::Empty | TryRecvError::Disconnected) => break,
             }
         }
+        self.drain_panics();
         self.drain_replies();
         self.drain_runs();
         self.drain_flows();
@@ -643,6 +646,13 @@ impl Shell {
             self.runs_started += 1;
         }
         self.runs.push(self.host.run(key, request));
+    }
+
+    fn drain_panics(&mut self) {
+        for panic in crate::panics::unsaid() {
+            let line = panic.lines().collect::<Vec<_>>().join(" ");
+            self.refuse(format!("A background task failed: {line}"));
+        }
     }
 
     fn drain_runs(&mut self) {
@@ -751,9 +761,6 @@ impl Shell {
         }
     }
 
-    /// Retires finished tasks and starts what the queue can, as the
-    /// desktop's tick does, and draws each tick while a command runs on the
-    /// tab whose Log panel is open, since an output line sends no event.
     fn sync_tasks(&mut self) {
         let tasks = self.host.tasks();
         if tasks.rows().is_empty() {
@@ -864,6 +871,7 @@ impl Shell {
         self.should_quit = true;
     }
 
+    // ADR 0188
     fn drain_replies(&mut self) {
         let mut landed = Vec::new();
         self.pending
@@ -873,37 +881,13 @@ impl Shell {
                     false
                 }
                 Err(TryRecvError::Empty) => true,
-                // A dead write or reload answers as a refusal.
-                Err(TryRecvError::Disconnected)
-                    if pending.after.follows()
-                        || matches!(
-                            pending.after,
-                            After::Composed
-                                | After::Push
-                                | After::Deleted
-                                | After::Closed
-                                | After::Dismissed { .. }
-                                | After::Remembered
-                                | After::Memory
-                                | After::FixApplied
-                                | After::Posted
-                                | After::ReviewRead
-                                | After::ReviewEdit
-                                | After::ReviewSubmit
-                                | After::Checklist { .. }
-                                | After::Cleared(_)
-                                | After::StackRead
-                                | After::PrRefreshed { .. }
-                                | After::Rerun(_)
-                        ) =>
-                {
+                Err(TryRecvError::Disconnected) => {
                     let lost = er_service::WorkspaceError::Failed(
                         "The write stopped before it answered".into(),
                     );
                     landed.push((Landing::of(pending), Err(lost)));
                     false
                 }
-                Err(TryRecvError::Disconnected) => false,
             });
         for (landing, reply) in landed {
             let Landing {
@@ -944,8 +928,6 @@ impl Shell {
                         local_count,
                     } = after
                     {
-                        // A branch PR dropped because the tab moved branch
-                        // meanwhile refreshed nothing.
                         let content = self.host.content(&workspace, key);
                         let held = content.is_some_and(|content| content.pr.pr_number.is_some());
                         let refreshed = reply.is_ok() && held;
@@ -1085,7 +1067,6 @@ impl Shell {
                     }
                 }
                 Err(error) if after == After::ReviewRead => {
-                    // A hub whose first read failed has nothing to show.
                     if self.view.review.as_ref().is_some_and(|hub| !hub.loaded()) {
                         self.close_review();
                     }
@@ -1165,13 +1146,8 @@ impl Shell {
         Some((entry.key, workspace, content))
     }
 
-    /// Picks the key's action from this frame's screen and runs it. A tab
-    /// with no content has no screen, so there only the tab keys and Ctrl+Q
-    /// run, the same keys the table binds: a tab that is loading or failed
-    /// never traps the user.
     pub fn handle_key(&mut self, key: KeyEvent) {
         self.redraw = true;
-        // A held refusal gives way to its waiting notice; the key's own replaces both.
         self.holding = None;
         self.show_deferred();
         let Some((tab, workspace, Some(content))) = self.active() else {
@@ -1228,7 +1204,9 @@ impl Shell {
         }
         let state = self.view.tab(key)?;
         let shows_log = state.panel == Some(er_service::front_end::ai::PanelContent::AgentLog);
-        let jobs: Jobs = agent_log::read(self.host.tasks(), &content.context.er_dir, shows_log);
+        let jobs = self
+            .jobs
+            .read(self.host.tasks(), &content.context.er_dir, shows_log);
         let frame = tui_view::Frame {
             tab_names,
             active_tab,
@@ -1238,7 +1216,7 @@ impl Shell {
             ai_selection_label,
             reviewed_count,
             watching: self.watch.watching(),
-            jobs: &jobs,
+            jobs,
         };
         Some(read(&tui_view::screen(&self.view, state, frame)))
     }
@@ -1791,8 +1769,6 @@ impl Shell {
                 state.mode_asked = Some(mode);
                 if let Some(command) = modes::switch(key, content, mode) {
                     state.follow = Some(Follow::of(state, content));
-                    // Queued commit moves would each move the tab under
-                    // the switch; the switch drops them.
                     state.history.queued.clear();
                     if mode == DiffMode::History && content.tab.mode != DiffMode::History {
                         state.history.left = Some(Follow::of(state, content));
@@ -1819,7 +1795,6 @@ impl Shell {
             }
             A::OpenOpenHub => {
                 let reading = self.read_stack(key, workspace, content, false);
-                // Asked again on each opening.
                 self.worktrees.remove(&key);
                 let list = Command::ListWorktrees { key };
                 self.post(key, workspace, list, After::Worktrees);
@@ -1864,7 +1839,6 @@ impl Shell {
                 let message = layers::cycle_gate(state, content);
                 return self.notify(message);
             }
-            // `filter::normal` took these above.
             A::StartSearch
             | A::StartFilter
             | A::OpenFilterHistory
@@ -1999,8 +1973,6 @@ impl Shell {
         }
     }
 
-    /// Whether `key`'s tab has a write of this kind in flight. The service
-    /// makes every write it is sent, so a second one waits for the first.
     fn writing(&self, key: TabKey, after: After) -> bool {
         self.pending
             .iter()
@@ -2013,8 +1985,6 @@ impl Shell {
         }
     }
 
-    /// A refused review write, in the review wording the desktop shows. The
-    /// actor's event carries the plain text, so the reply takes its twin.
     fn review_failure(&mut self, error: er_service::WorkspaceError) {
         let plain = error.to_string();
         let worded = er_service::review_write_message(error);
@@ -2046,8 +2016,6 @@ impl Shell {
         match probe {
             BranchPrProbe::Present { number, base } => {
                 self.view.learn_pr(key, PrKnown::Present);
-                // The PR panel reads the PR section, which the branch's PR
-                // fills without making the tab a PR tab.
                 if content.tab.pr_number.is_none() {
                     let branch = content.tab.current_branch.clone();
                     self.branch_prs.insert(key, (number, branch));
@@ -2188,7 +2156,6 @@ impl Shell {
     }
 
     fn refresh(&mut self, key: TabKey, workspace: &str, content: &TabContent, why: Refresh) {
-        // A refresh leaves History alone: its notice, and no reload.
         if content.tab.mode == DiffMode::History {
             let notice = match why {
                 Refresh::Key => Some("Refreshed".to_string()),
@@ -2232,8 +2199,6 @@ impl Shell {
                 .and_then(|follow| modes::refreshed(state, follow, &content)),
         };
         let sent = state.base_sent.take();
-        // A refresh may follow an edit to the selected watched file, which
-        // the reader reads again.
         if matches!(after, After::Refreshed(_)) {
             state.watched.reread();
         }
@@ -2674,9 +2639,12 @@ impl Shell {
         let shown = active
             .as_ref()
             .and_then(|(key, _, content)| Some((*key, &**content.as_ref()?)));
-        // Changes already queued belong to the tab watched when they came.
         self.watch.count(now);
         self.watch.follow(shown, now);
+        let failed = self.watch.built();
+        if let Some(message) = failed {
+            self.refuse(message);
+        }
         let Some((key, files)) = self.watch.ready(now) else {
             return;
         };
@@ -2743,8 +2711,6 @@ impl Shell {
         }
     }
 
-    /// Sends a write of the open hub's review on its own tab, unless one is
-    /// in flight there: GitHub holds one draft, so writes go one at a time.
     fn review_write(
         &mut self,
         after: After,
@@ -2800,20 +2766,31 @@ impl Shell {
     fn sync_watched(&mut self, now: Instant) {
         while let Some(landed) = self.watched.try_landed() {
             self.redraw = true;
-            let key = match &landed {
-                Landed::Scanned { key, .. } | Landed::File { key, .. } => *key,
-            };
-            let Some(state) = self.view.tab_mut_if_open(key) else {
-                continue;
-            };
-            let save = match landed {
-                Landed::Scanned {
-                    files, not_ignored, ..
-                } => {
-                    state.watched.scanned(files, not_ignored);
-                    None
+            let (key, save) = match landed {
+                Landed::Stopped => {
+                    self.refuse("Watched files stopped updating; restart er".into());
+                    continue;
                 }
-                Landed::File { path, read, .. } => state.watched.read(path, read),
+                Landed::Scanned {
+                    key,
+                    files,
+                    not_ignored,
+                    ..
+                } => {
+                    let Some(state) = self.view.tab_mut_if_open(key) else {
+                        continue;
+                    };
+                    state.watched.scanned(files, not_ignored);
+                    (key, None)
+                }
+                Landed::File {
+                    key, path, read, ..
+                } => {
+                    let Some(state) = self.view.tab_mut_if_open(key) else {
+                        continue;
+                    };
+                    (key, state.watched.read(path, read))
+                }
             };
             let workspace = self.workspace_of(key);
             if let (Some(path), Some(workspace)) = (save, workspace) {
@@ -2897,7 +2874,6 @@ impl Shell {
                 }
                 return;
             }
-            // `execute` routes each of these to its own handler.
             Some(
                 Overlay::GitHub(_)
                 | Overlay::Review
@@ -3074,8 +3050,6 @@ impl Shell {
         let Some((key, workspace, Some(content))) = self.active() else {
             return false;
         };
-        // The view state is made here, as the load lands and before the parse,
-        // so the start scrolls where a lazy load leaves it.
         let index = self.view.tab_mut(key, &content).selected_file;
         self.parse_if_stub(key, &workspace, &content, index);
         true
@@ -3250,8 +3224,6 @@ impl Shell {
     }
 }
 
-/// A PR URL's `owner/repo`: a stack layer can live in another repo than
-/// the tab, so its browser open names the URL's.
 fn github_pr_slug(url: &str) -> Option<String> {
     let pr = er_service::front_end::github::parse_github_pr_url(url)?;
     Some(format!("{}/{}", pr.owner, pr.repo))

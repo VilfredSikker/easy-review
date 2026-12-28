@@ -22,7 +22,7 @@
   import CommentsCard from "$lib/components/CommentsCard.svelte";
   import ReviewerCommentsPopover from "./ReviewerCommentsPopover.svelte";
   import { olderApprovalNote } from "$lib/reviewerComments";
-  import { asideFileGroups, checkRows, prStatus, type CheckState } from "./overviewModel";
+  import { asideFileGroups, checkRows, checksNotice, prStatus, type CheckState } from "./overviewModel";
   import { overviewSectionId } from "./overviewSection";
   import OverviewSection from "./OverviewSection.svelte";
 
@@ -36,7 +36,6 @@
 
   const { snapshot: snapshotOverride }: Props = $props();
   const snap = $derived(snapshotOverride !== undefined ? snapshotOverride : pageView.current);
-  // A story passes its own snapshot; the page reads the tabs adapter.
   const activeRow = $derived(
     snapshotOverride !== undefined ? snapshotOverride?.tabs.find((t) => t.is_active) : (tabsResource.activeTab ?? undefined),
   );
@@ -45,6 +44,7 @@
   const ai = $derived(snap?.ai ?? null);
   const status = $derived(github ? prStatus(github) : null);
   const checks = $derived(checkRows(github?.checks ?? []));
+  const checksUnread = $derived(checksNotice(snap?.pr, checks.length));
   const reviewers = $derived(github?.reviewers ?? []);
   const groups = $derived(asideFileGroups(snap));
   const fileCount = $derived(groups.reduce((n, g) => n + g.files.length, 0));
@@ -83,8 +83,6 @@
     return `color: ${color}; background: color-mix(in srgb, ${color} 18%, transparent)`;
   };
 
-  // The popover's own default opens the Comments tab; this also narrows it to
-  // the reviewer, which is what the button promises.
   function showInPanel(reviewer: GhReviewerSummary) {
     commentsAuthorFilter.set(reviewer.reviewer, viewTabIdentity(snap ?? null));
     rightPanelFilters.setKind("comment");
@@ -148,9 +146,6 @@
     </div>
   </OverviewSection>
 
-  <!-- Branch tools the right panel's Branch tab held: stack, save, watch and
-       the GitHub summary, then pushing and submitting comments. Open by
-       default and right under who is reviewing: it is where the PR is acted on. -->
   {#if snap}
     <OverviewSection id={overviewSectionId("branch")} name="aside-branch" title="Branch & PR" class="scroll-mt-4">
       <h3 class={h3}>Branch &amp; PR</h3>
@@ -171,16 +166,18 @@
           mergeBox={false}
         />
         {#if ai}
-          <CommentsCard {ai} active={false} />
+          <CommentsCard {ai} />
         {/if}
       </div>
     </OverviewSection>
   {/if}
 
-  {#if checks.length > 0}
+  {#if checks.length > 0 || checksUnread}
     <OverviewSection name="aside-checks" title="Checks">
       <h3 class={h3}>Checks <span class="normal-case tracking-normal text-fg-3">{checks.length}</span></h3>
-      <!-- Capped so a monorepo's forty checks do not push Files changed off screen. -->
+      {#if checksUnread}
+        <p class="mb-1.5 text-[12px] text-warning [overflow-wrap:anywhere]" role="status" data-testid="overview-checks-unread">{checksUnread}</p>
+      {/if}
       <div class="-mr-1.5 grid max-h-[220px] gap-1.5 overflow-y-auto pr-1.5">
         {#each checks as check, i (`${check.name}:${i}`)}
           <div class="flex min-w-0 items-center gap-2 text-[12px]">

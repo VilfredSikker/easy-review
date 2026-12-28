@@ -7,30 +7,22 @@ pub mod pins;
 
 const MAX_PR_HISTORY: usize = 50;
 
-/// Normalize a GitHub remote reference (URL or `owner/repo`) to a lowercase
-/// `owner/repo` slug. Does not validate the shape — see [`valid_remote_slug`].
 pub fn normalize_remote_slug(remote: &str) -> String {
     er_github::RepoSlug::parse(remote)
         .map(|slug| slug.key())
         .unwrap_or_else(|| remote_slug_as_written(remote).to_ascii_lowercase())
 }
 
-/// [`normalize_remote_slug`] without the lowercasing. Caches keyed by the
-/// spelling the sidebar passes need this form to hit.
 pub fn remote_slug_as_written(remote: &str) -> String {
     er_github::RepoSlug::parse(remote)
         .map(|slug| slug.to_string())
         .unwrap_or_else(|| remote.trim().to_string())
 }
 
-/// Split a project remote into `(owner, repo)` keeping its spelling, which is
-/// what the sidebar passes and so what the remote open cache is keyed by.
 pub fn remote_owner_repo(remote: &str) -> Option<(String, String)> {
     er_github::RepoSlug::parse(remote).map(|slug| (slug.owner, slug.repo))
 }
 
-/// Like [`normalize_remote_slug`], but returns `None` unless the result is a
-/// well-formed `owner/repo` slug.
 fn valid_remote_slug(remote: &str) -> Option<String> {
     er_github::RepoSlug::parse(remote).map(|slug| slug.key())
 }
@@ -107,11 +99,6 @@ pub(crate) fn delete_project(project_id: &str) -> anyhow::Result<()> {
     })
 }
 
-/// Rewrite persisted project order to match `ordered_ids`. Unknown ids in the
-///
-/// payload are ignored; records missing from the payload keep their relative
-/// order at the end. Empty payloads are a no-op so a bad client cannot wipe
-/// the list.
 pub(crate) fn reorder_projects(ordered_ids: &[String]) -> anyhow::Result<()> {
     update_file(|file| Ok(reorder_projects_in_file(file, ordered_ids)))
 }
@@ -144,14 +131,10 @@ fn reorder_projects_in_file(file: &mut ProjectsFile, ordered_ids: &[String]) -> 
     changed
 }
 
-// Pin/ignore mutations run on the blocking pool (their Tauri commands are
-// async) while other projects.json writers stay on the main thread, so they
-// take the `update_file` lock instead of an unguarded load-mutate-save.
 pub(crate) fn save_pr(project_id: &str, pr_number: u64, title: &str) -> anyhow::Result<()> {
     save_pr_entry(project_id, pr_number, title).map(|_| ())
 }
 
-/// Save a PR in the project, newest first, and return the entry stored.
 fn save_pr_entry(project_id: &str, pr_number: u64, title: &str) -> anyhow::Result<SavedPrEntry> {
     let entry = saved_entry(pr_number, title);
     update_file(|file| {
@@ -241,10 +224,6 @@ fn project_in(
     Ok(Some((project.id.clone(), name)))
 }
 
-/// MCP's pin: the PR saved in the project `find_project` finds, made for
-/// `owner/repo` when there is none. Returns the project's id and name and
-/// the entry stored. The lookup, the creation and the save share one write,
-/// so the project named is the one the PR was saved in.
 pub fn pin_pr_for_mcp(
     project_id: Option<&str>,
     owner: &str,
@@ -275,7 +254,6 @@ pub fn unpin_pr_for_mcp(project_id: &str, number: u64) -> anyhow::Result<bool> {
     unsave_pr_entry(project_id, number)
 }
 
-/// The project's saved PRs, newest first.
 pub fn saved_prs(project_id: &str) -> anyhow::Result<Vec<SavedPrEntry>> {
     load()
         .projects
@@ -320,8 +298,6 @@ pub fn load() -> ProjectsFile {
     parsed
 }
 
-/// Load-mutate-save under the store's scope lock, so this writer cannot
-/// interleave with another one.
 fn update_file(op: impl FnOnce(&mut ProjectsFile) -> anyhow::Result<bool>) -> anyhow::Result<()> {
     let _guard = PROJECTS_IO.lock().unwrap_or_else(|e| e.into_inner());
     er_store::kinds::projects_pins::update(op)?;
@@ -358,16 +334,7 @@ fn current_branch(git: &dyn er_git::Git, root_path: &str) -> Option<String> {
     }
 }
 
-/// Fallback remote lookup through `gh`.
-///
-/// Only reached when [`local_remote_url`] yields nothing or its URL does not
-/// reduce to a GitHub slug. One `gh repo view` costs ~590ms of network on top
-/// of a ~50ms process spawn, so a sidebar refresh must not reach this in the
-/// common case.
 fn query_remote(github: &dyn er_github::GitHub, root_path: &str) -> Option<String> {
-    // Bounded by the handle's timeout, because `build_worktrees` reaches this:
-    // an unresponsive GitHub must return `None` rather than stall the
-    // sidebar's refresh.
     let s = github.repo_name_with_owner(root_path).ok()?;
     let s = s.trim().to_string();
     if s.is_empty() {
@@ -377,36 +344,17 @@ fn query_remote(github: &dyn er_github::GitHub, root_path: &str) -> Option<Strin
     }
 }
 
-/// Reduce a git remote URL to an `owner/repo` slug.
-///
-/// Covers the forms git actually writes to `remote.<name>.url`:
-/// `git@github.com:owner/repo.git`, `ssh://git@github.com/owner/repo.git`,
-/// `https://github.com/owner/repo.git`, and `git://github.com/owner/repo`.
-///
-/// Anything that is not a `github.com` remote, or that does not reduce to
-/// exactly two path segments, returns `None` — which sends the caller to the
-/// `gh` fallback rather than guessing at a slug. The host check carries real
-/// weight: `gh` fails on a non-GitHub remote, so callers expect `None` there,
-/// and a local-path origin would otherwise reduce to something like `Users/me`.
 pub fn slug_from_remote_url(url: &str) -> Option<String> {
     er_github::RepoSlug::parse_github_com(url).map(|slug| slug.to_string())
 }
 
-/// The repository's own remote URL, read from git config with no network call.
-///
-/// One `git config --get-regexp` returns every remote, so `origin` can be
-/// preferred over `upstream` without a second subprocess. Preference order
-/// mirrors what `gh` resolves by default.
 fn local_remote_url(git: &dyn er_git::Git, root_path: &str) -> Option<String> {
-    // `--local` so this reads the repository's own remotes rather than whatever
-    // the user's global config happens to hold.
     let stdout = git
         .config_get_regexp(root_path, r"^remote\..*\.url$")
         .ok()?;
 
     let mut urls: Vec<(String, String)> = Vec::new();
     for line in stdout.lines() {
-        // `remote.<name>.url <value>` — the value may itself contain spaces.
         let Some((key, value)) = line.split_once(' ') else {
             continue;
         };
@@ -430,12 +378,6 @@ fn local_remote_url(git: &dyn er_git::Git, root_path: &str) -> Option<String> {
     urls.into_iter().next().map(|(_, url)| url)
 }
 
-/// Resolve the `owner/repo` slug for a repo root from its own git remote.
-///
-/// Local first. The slug is derived from git's remote config, which is the
-/// same remote `gh` reads and costs ~24ms instead of a ~640ms network round
-/// trip. `gh` runs only when there is no remote or the URL does not reduce to
-/// a slug, so offline use and unparseable remotes keep the previous behaviour.
 pub fn resolve_repo_remote(
     github: &dyn er_github::GitHub,
     git: &dyn er_git::Git,
@@ -447,7 +389,6 @@ pub fn resolve_repo_remote(
     query_remote(github, root_path).filter(|s| !s.is_empty())
 }
 
-/// Lightweight tab identity for project registration (testable without git/gh).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TabProjectRef {
     pub repo_root: String,
@@ -467,10 +408,6 @@ impl TabProjectRef {
     }
 }
 
-/// Register a local repo root in `file` when missing. Returns true if a row was added.
-/// In-memory mirror of the row-appending half of [`auto_register`], for tests.
-/// It takes `root_path` as given — normalizing to the repository root needs
-/// git, and what these tests cover is id uniqueness and dedupe by root.
 #[cfg(test)]
 fn register_local_root_in_file(file: &mut ProjectsFile, root_path: &str) -> bool {
     if root_path.is_empty() {
@@ -558,11 +495,6 @@ pub(crate) fn sync_projects_from_refs(
     }
 }
 
-/// Does registering `root_path` require a `gh repo view` lookup? Only when the
-/// project is unknown or its remote hasn't been resolved yet. A re-open of an
-/// already-registered project (the hot path, fired on every PR/branch open via
-/// `place_tab`) skips that subprocess entirely — `auto_register` only ever
-/// *backfills* a `None` remote, never refreshes one that is already set.
 fn needs_remote_query(file: &ProjectsFile, root_path: &str) -> bool {
     match file.projects.iter().find(|p| p.root_path == root_path) {
         Some(existing) => existing.remote.is_none(),
@@ -570,19 +502,12 @@ fn needs_remote_query(file: &ProjectsFile, root_path: &str) -> bool {
     }
 }
 
-/// The repository root a project row must point at, or `None` when the path
-/// isn't inside a repository at all.
-///
-/// A project is a repository, so its row is keyed by the repository root — and
-/// callers hand over arbitrary paths. The folder picker registers whatever was
-/// picked, and `git remote` resolves from anywhere inside a repo, so a row
-/// named after a crate directory would take the real repo's remote and collect
-/// its PRs and inbox items under an id no other code could resolve.
 fn project_root_for(git: &dyn er_git::Git, path: &str) -> Option<String> {
     let root = git.repo_root_at(path).ok()?;
     Some(root).filter(|r| !r.is_empty())
 }
 
+// ADR 0196
 pub(crate) fn auto_register(
     github: &dyn er_github::GitHub,
     git: &dyn er_git::Git,
@@ -592,8 +517,6 @@ pub(crate) fn auto_register(
     let root_path = root_path.as_str();
     let file = load();
 
-    // Fast path: already registered with a known remote. Skip both the
-    // `gh repo view` subprocess and the disk write — pure waste on re-open.
     if !needs_remote_query(&file, root_path) {
         if let Some(existing) = file.projects.iter().find(|p| p.root_path == root_path) {
             return Some(existing.clone());
@@ -613,8 +536,6 @@ pub(crate) fn auto_register(
 
     let mut record = None;
     let _ = update_file(|file| {
-        // Upsert by root_path — an existing row here has `remote == None` (the
-        // fast path returned otherwise), so only a filled remote is a change.
         if let Some(existing) = file.projects.iter_mut().find(|p| p.root_path == root_path) {
             let changed = if existing.remote.is_none() && remote.is_some() {
                 existing.remote = remote.clone();
@@ -689,7 +610,6 @@ pub(crate) fn track_pr(project_id: &str, pr_number: u64) -> anyhow::Result<()> {
         } else {
             false
         };
-        // Explicit tracking overrides a prior dismiss.
         let before = proj.dismissed_prs.len();
         proj.dismissed_prs.retain(|n| n != &pr_number);
         if proj.dismissed_prs.len() != before {
@@ -817,15 +737,6 @@ pub(crate) fn patch_project_review_settings(
     })
 }
 
-/// Resolve a configured project id from inbox target hints (explicit id preferred by caller).
-/// Which project an inbox item should open in.
-///
-/// `stored_id` is the id recorded on the item when it was created, and it is
-/// honoured only while that project still exists. Items outlive projects: one
-/// can be deleted, and older items point at phantom projects registered from a
-/// subdirectory before roots were normalized to the repository root. Falling
-/// back to the repo root and then the remote slug reunites those items with the
-/// real project instead of failing the open.
 pub fn resolve_project_id_for_inbox(
     stored_id: Option<&str>,
     repo_root: Option<&str>,
@@ -834,6 +745,7 @@ pub fn resolve_project_id_for_inbox(
     resolve_inbox_project_in_file(&load(), stored_id, repo_root, remote)
 }
 
+// ADR 0196
 pub fn resolve_inbox_project_in_file(
     file: &ProjectsFile,
     stored_id: Option<&str>,
@@ -918,8 +830,6 @@ mod tests {
         });
     }
 
-    /// Two roots whose records carry the same mtime each read their own: the
-    /// load cache keys on the record's path as well as its mtime.
     #[test]
     fn records_with_one_mtime_under_two_roots_load_apart() {
         let stamp = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
@@ -1024,8 +934,6 @@ mod tests {
         assert_eq!(file.projects[0].name, "owner/repo");
     }
 
-    /// Keeps the project's spelling: the remote open cache is keyed by what the
-    /// sidebar passes, so a lowercased owner would miss its prefetch.
     #[test]
     fn remote_owner_repo_keeps_spelling_and_strips_url() {
         assert_eq!(
@@ -1196,10 +1104,6 @@ mod tests {
 
     #[test]
     fn inbox_resolve_falls_back_when_the_stored_project_is_gone() {
-        // The shipped failure: items created against a phantom project rooted at
-        // a crate subdirectory. The id resolves to nothing and the subdirectory
-        // matches no row, so the remote has to carry the open — case and all,
-        // since GitHub hands back either spelling.
         let file = ProjectsFile {
             projects: vec![local_project(
                 "easy-review",
@@ -1248,8 +1152,6 @@ mod tests {
             .expect("git init");
         assert!(status.success(), "git init failed");
 
-        // Compare against git's own answer for the top level: on macOS the
-        // temp path is a /var symlink and git reports the resolved /private/var.
         let git = &*er_github::ports::Ports::cli().git;
         let top = project_root_for(git, repo.to_str().unwrap()).expect("repo root resolves");
         let from_subdir = project_root_for(git, repo.join("crates/er-desktop").to_str().unwrap());
@@ -1273,9 +1175,6 @@ mod tests {
 
     #[test]
     fn slug_from_remote_url_covers_every_form_git_writes() {
-        // The shapes `git config --get-regexp` can hand back. Each must reduce
-        // to the same slug `gh repo view --json nameWithOwner` reports, because
-        // that slug is compared against stored remotes and PR cache keys.
         for (url, expected) in [
             (
                 "git@github.com:VilfredSikker/easy-review.git",
@@ -1305,12 +1204,10 @@ mod tests {
                 "git://github.com/VilfredSikker/easy-review.git",
                 "VilfredSikker/easy-review",
             ),
-            // Trailing slash survives a hand-edited config.
             (
                 "https://github.com/VilfredSikker/easy-review/",
                 "VilfredSikker/easy-review",
             ),
-            // Scheme-less with a port and an explicit user.
             (
                 "ssh://git@github.com:22/VilfredSikker/easy-review.git",
                 "VilfredSikker/easy-review",
@@ -1345,8 +1242,6 @@ mod tests {
 
     #[test]
     fn local_remote_url_prefers_origin_over_other_remotes() {
-        // `upstream` is added first, so this fails on insertion order rather
-        // than on the preference — the order `gh` and `git remote` both use.
         let tmp = repo_with_remotes(&[
             ("upstream", "git@github.com:other/upstream-repo.git"),
             ("origin", "git@github.com:VilfredSikker/easy-review.git"),
@@ -1364,8 +1259,6 @@ mod tests {
 
     #[test]
     fn local_remote_url_is_none_when_the_repo_has_no_remote() {
-        // No remotes means no local answer, so the caller falls back to `gh` —
-        // the behaviour for a repo that has never been pushed anywhere.
         let tmp = repo_with_remotes(&[]);
         let root = tmp.path().join("repo");
         assert_eq!(
@@ -1376,10 +1269,6 @@ mod tests {
 
     #[test]
     fn resolve_repo_remote_answers_from_local_git_config() {
-        // A github.com remote naming an organisation that does not exist, so
-        // `gh repo view` answers 404. The gh-only implementation returned
-        // `None` here; this asserts the local git read answers instead, and in
-        // the passing case it makes no network call at all.
         let tmp = repo_with_remotes(&[(
             "origin",
             "git@github.com:er-test-no-such-org-zz9/no-such-repo.git",
@@ -1392,9 +1281,6 @@ mod tests {
         );
     }
 
-    /// MCP's pin looks up its project and saves the PR in one write. A writer
-    /// that lands while the pin waits for the lock is seen: the pin names the
-    /// project that writer made and adds no second one.
     #[test]
     fn mcp_pin_names_the_project_a_writer_made_while_it_waited() {
         let tmp = tempfile::tempdir().unwrap();
@@ -1406,8 +1292,6 @@ mod tests {
                 pin_pr_for_mcp(None, "owner", "repo", 7, "Pinned").unwrap()
             })
         });
-        // Time for the pin to reach the lock. A lookup made outside the lock
-        // runs in this window and finds no project.
         std::thread::sleep(std::time::Duration::from_millis(300));
         er_store::root::with_test_storage_root(root.as_path(), || {
             let mut mine = local_project("mine", Some("owner/repo"));
@@ -1437,9 +1321,6 @@ mod tests {
         });
     }
 
-    /// A pin that lands while a desktop writer is running must survive the
-    /// write. The writer rebuilds from the stored record inside the store lock;
-    /// a writer that saved a snapshot loaded earlier would overwrite the pin.
     #[test]
     fn a_pin_landing_during_a_desktop_update_survives() {
         let tmp = tempfile::tempdir().unwrap();
@@ -1448,8 +1329,6 @@ mod tests {
             let mut file = ProjectsFile::default();
             file.projects
                 .push(local_project("target", Some("owner/repo")));
-            // Filler rows widen the desktop read-modify-write window enough for
-            // the concurrent pin to land inside it.
             for i in 0..300 {
                 let mut filler = local_project(&format!("filler-{i}"), None);
                 filler.name = "x".repeat(120);

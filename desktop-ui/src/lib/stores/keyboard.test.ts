@@ -3,9 +3,6 @@ import type { DiffListState } from "$lib/diffList/diffListState";
 import type { Navigator } from "$lib/nav/navigator";
 import type { AppRoute } from "$lib/nav/routes";
 
-// Characterisation of the global keydown handler: which action each key
-// reaches, in precedence order, and whether it calls preventDefault.
-
 const calls: string[] = [];
 const log = (name: string) => () => {
   calls.push(name);

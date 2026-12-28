@@ -35,9 +35,6 @@
       <em>stale</em>. Re-run the relevant action from the AI Hub.</li>
       <li><strong>Check the layer.</strong> In the terminal, press <kbd>A</kbd> to make sure the AI-findings layer is
       visible.</li>
-      <li><strong>Try fixtures.</strong> <code>scripts/generate-test-fixtures.sh</code> writes sample sidecars to a repo
-      <code>.er/</code>; copy them into this branch's view bucket (see <a href="storage.html">Review Storage</a>) to
-      confirm the overlay renders at all.</li>
     </ul>
 
     <h3>GitHub features are missing or failing</h3>
@@ -75,7 +72,7 @@
     </p>
 
     <h3>Getting a debug log</h3>
-    <p>Run <code>ER_DEBUG=1 er</code>. It keeps each agent run's full transcript in <code>debug-agent.log</code> in the er dir.</p>
+    <p>Run <code>ER_DEBUG=1 er</code>. It keeps each agent run's full transcript in <code>debug-agent.log</code> in the er dir. Only the values <code>1</code> and <code>true</code> turn it on.</p>
 
     <h2>FAQ</h2>
 

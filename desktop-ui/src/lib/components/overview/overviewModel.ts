@@ -1,4 +1,4 @@
-import type { PageView, CheckSummary, GithubStatusRecord } from "$lib/pageTypes";
+import type { PageView, CheckSummary, GithubStatusRecord, Pr } from "$lib/pageTypes";
 import { resolveContextIdentity, resolveContextTitle } from "$lib/contextIdentity";
 import { githubStatusForActiveTab } from "$lib/prUrl";
 import { mergeBoxModel, type MergeBoxTone } from "$lib/prMergeBox";
@@ -16,11 +16,6 @@ export interface OverviewHeader {
   openedAt: string | null;
 }
 
-/**
- * The page title and its meta line. A local branch has no PR title, so it
- * reads the branch the same way the top bar does, and leaves out what only a
- * PR has (author, opening time) rather than inventing it.
- */
 export function overviewHeader(snap: PageView | null): OverviewHeader {
   const { title, prNumber } = resolveContextTitle(snap);
   const { branch, base } = resolveContextIdentity(snap);
@@ -46,11 +41,7 @@ function lowerFirst(s: string): string {
   return s ? s[0].toLowerCase() + s.slice(1) : s;
 }
 
-/**
- * "Open · ready to merge": the PR's state, then the merge box's verdict. Both
- * come from the merge box's own model, so the aside and the box under it never
- * disagree about whether the PR can merge.
- */
+// ADR 0177
 export function prStatus(github: GithubStatusRecord): PrStatus {
   const model = mergeBoxModel(github);
   if (model.phase === "merged") return { label: "Merged", tone: "merged" };
@@ -80,7 +71,6 @@ export function formatDuration(secs: number): string {
   return `${h}h ${Math.floor((s % 3600) / 60)}m`;
 }
 
-// `gh pr checks` spells conclusions either way, as countChecks notes.
 function checkState(c: CheckSummary): CheckState {
   if (c.status === "PENDING") return "pend";
   if (c.conclusion === "SUCCESS" || c.conclusion === "pass") return "ok";
@@ -88,14 +78,12 @@ function checkState(c: CheckSummary): CheckState {
   return "neutral";
 }
 
-// A deploy preview has no duration, only status text such as "Ready".
 function checkDetail(c: CheckSummary, state: CheckState): string {
   if (state === "pend") return "pending";
   if (c.duration_secs != null) return formatDuration(c.duration_secs);
   return c.description?.trim() ?? "";
 }
 
-/** Failing checks first, then running ones: what blocks the merge reads first. */
 export function checkRows(checks: readonly CheckSummary[]): CheckRow[] {
   const ORDER: Record<CheckState, number> = { fail: 0, pend: 1, ok: 2, neutral: 3 };
   return checks
@@ -106,13 +94,18 @@ export function checkRows(checks: readonly CheckSummary[]): CheckRow[] {
     .sort((a, b) => ORDER[a.state] - ORDER[b.state]);
 }
 
+export function checksNotice(pr: Pick<Pr, "checks_error"> | null | undefined, checkCount: number): string | null {
+  if (checkCount > 0) return null;
+  const error = pr?.checks_error?.trim();
+  return error ? `Checks not read: ${error}` : null;
+}
+
 export type Generator = "triage" | "review" | "tour";
 
 export interface GeneratorState {
   id: Generator;
   at: string | null;
   busy: boolean;
-  /** A Deep review flow is waiting for the reviewer to confirm its estimate. */
   confirm?: boolean;
 }
 
@@ -121,14 +114,11 @@ type GeneratorView = Pick<
   "ai" | "tour" | "background_tasks" | "tabs" | "local_branch" | "branch" | "review_flow"
 >;
 
-// A review fans out into expert finders, each its own task.
 function taskMatches(kind: string, id: Generator): boolean {
   if (id === "review") return kind === "review" || kind.startsWith("expert:");
   return kind === id;
 }
 
-// The review flow is the review ⌘K → a → r runs; a Deep estimate waiting on
-// confirmation is not busy, it is the button's next click.
 function reviewGenerator(snap: GeneratorView | null, taskBusy: boolean): GeneratorState {
   const flow = reviewFlowControls(snap?.review_flow);
   return {
@@ -139,11 +129,6 @@ function reviewGenerator(snap: GeneratorView | null, taskBusy: boolean): Generat
   };
 }
 
-/**
- * Triage, AI review and Tour as the quick actions show them: the age of what
- * this view already has, and whether a run for this branch is in flight. A run
- * for another tab does not spin this page's button.
- */
 export function generatorStates(snap: GeneratorView | null): GeneratorState[] {
   const tab = snap?.tabs.find((t) => t.is_active);
   const branch = snap?.local_branch ?? snap?.branch;
@@ -161,11 +146,6 @@ export function generatorStates(snap: GeneratorView | null): GeneratorState[] {
   ];
 }
 
-/**
- * The command the Overview's AI review button sends: the same review flow
- * (triage, finders, verification) as the palette's Review entry, not the
- * single general review.
- */
 export function reviewFlowCommand(
   snap: Pick<PageView, "review_flow" | "review_bucket_er_dir"> | null,
   scope: string | null,
@@ -189,10 +169,8 @@ export function latestArenaRun(
 
 export interface AsideFile {
   path: string;
-  /** The engine's index, which `select_file` takes. */
   sourceIndex: number;
   name: string;
-  /** Short language tag from the extension ("TS", "SQL"); empty without one. */
   lang: string;
   reviewed: boolean;
   renamed: boolean;
@@ -212,11 +190,6 @@ export function langTag(path: string): string {
   return name.slice(dot + 1).slice(0, 4).toUpperCase();
 }
 
-/**
- * The aside's file list, grouped the way the Tour walks it. Without a tour the
- * diff is one untitled group: grouping by folder would be a second structure
- * the reader has to learn for one page.
- */
 export function asideFileGroups(snap: Pick<PageView, "files" | "tour"> | null): AsideFileGroup[] {
   const files = snap?.files ?? [];
   if (files.length === 0) return [];

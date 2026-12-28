@@ -4,6 +4,11 @@ use er_core::diff::{filter_raw_diff_by_paths, DiffFile, DiffHunk};
 const MAX_CONTEXT_BYTES: usize = 16 * 1024;
 const MAX_DIFF_EXCERPT_BYTES: usize = 12 * 1024;
 const WHOLE_FILE_EXCERPT_BYTES: usize = 6 * 1024;
+const MAX_ANCHOR_LINE_BYTES: usize = 1024;
+const SECTION_SLACK_BYTES: usize = 128;
+
+pub const THREAD_IN_USER_TURN: &str =
+    "The thread is in the user message, between its BEGIN THREAD and END THREAD lines.";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HeadKind<'a> {
@@ -51,6 +56,11 @@ impl<'a> ReviewedHead<'a> {
         }
     }
 
+    pub fn readable_revision(&self) -> Option<&'a str> {
+        self.oid()
+            .filter(|_| self.on_disk == HeadOnDisk::InRepository)
+    }
+
     fn synced_only(&self) -> bool {
         matches!(self.kind, HeadKind::PrHead { synced_only: true })
     }
@@ -67,9 +77,6 @@ pub struct CardAiContextParams<'a> {
     pub hunk_index: Option<usize>,
     pub line_start: Option<usize>,
     pub line_content: Option<&'a str>,
-    pub thread_body: &'a str,
-    pub finding_title: Option<&'a str>,
-    pub finding_description: Option<&'a str>,
 }
 
 pub fn build_card_ai_system_context(p: &CardAiContextParams<'_>) -> String {
@@ -92,38 +99,34 @@ pub fn build_card_ai_system_context(p: &CardAiContextParams<'_>) -> String {
         out.push_str(&revision_guidance(head, p.current_branch));
     }
 
-    if let (Some(title), _) = (p.finding_title, p.finding_description) {
-        out.push_str("\n## Linked finding\n\n");
-        out.push_str(&format!("**Title:** {title}\n"));
-        if let Some(desc) = p.finding_description {
-            if !desc.trim().is_empty() {
-                out.push_str(&format!("**Description:** {desc}\n"));
+    let mut anchor = String::new();
+    if let Some(lc) = p.line_content {
+        if !lc.trim().is_empty() {
+            let lc = truncate_str_by_bytes(lc, MAX_ANCHOR_LINE_BYTES);
+            anchor.push_str("\n## Anchor line content\n\n");
+            anchor.push_str("```\n");
+            anchor.push_str(&lc);
+            if !lc.ends_with('\n') {
+                anchor.push('\n');
             }
+            anchor.push_str("```\n");
         }
     }
 
+    let thread = format!("\n## Thread\n\n{THREAD_IN_USER_TURN}");
+
+    let excerpt_budget = MAX_CONTEXT_BYTES
+        .saturating_sub(out.len() + anchor.len() + thread.len() + SECTION_SLACK_BYTES)
+        .min(MAX_DIFF_EXCERPT_BYTES);
     out.push_str("\n## Diff excerpt\n\n```diff\n");
-    let excerpt = diff_excerpt_for_anchor(p);
+    let excerpt = diff_excerpt_for_anchor(p, excerpt_budget);
     out.push_str(&excerpt);
     if !excerpt.ends_with('\n') {
         out.push('\n');
     }
     out.push_str("```\n");
-
-    if let Some(lc) = p.line_content {
-        if !lc.trim().is_empty() {
-            out.push_str("\n## Anchor line content\n\n");
-            out.push_str("```\n");
-            out.push_str(lc);
-            if !lc.ends_with('\n') {
-                out.push('\n');
-            }
-            out.push_str("```\n");
-        }
-    }
-
-    out.push_str("\n## Thread\n\n");
-    out.push_str(p.thread_body);
+    out.push_str(&anchor);
+    out.push_str(&thread);
 
     truncate_to_byte_cap(&mut out, MAX_CONTEXT_BYTES);
     out
@@ -199,18 +202,18 @@ fn revision_guidance(head: ReviewedHead<'_>, checkout: &str) -> String {
         "The working directory is the checkout at `{checkout}`. It is **not** {what}, so files on disk do not show the changes under review.\n\
          The diff excerpt below is authoritative for the changed lines.\n"
     ));
-    match (head.on_disk, oid) {
-        (HeadOnDisk::InRepository, Some(oid)) => out.push_str(&format!(
+    match head.readable_revision() {
+        Some(oid) => out.push_str(&format!(
             "{subject}{named} is in the local repository: read its version of a file with `git show {oid}:<path>` (and `git grep <pattern> {oid}`), not from disk.\n"
         )),
-        _ => out.push_str(&format!(
+        None => out.push_str(&format!(
             "{subject}{named} is not in the local repository. Files on disk show `{checkout}` (often the base) without these changes: judge the changed lines from the diff excerpt, and read disk only for code the diff does not touch.\n"
         )),
     }
     out
 }
 
-fn diff_excerpt_for_anchor(p: &CardAiContextParams<'_>) -> String {
+fn diff_excerpt_for_anchor(p: &CardAiContextParams<'_>, max: usize) -> String {
     if let Some(df) = p.files.iter().find(|f| f.path == p.file) {
         if !df.hunks.is_empty() {
             let whole = df
@@ -223,13 +226,13 @@ fn diff_excerpt_for_anchor(p: &CardAiContextParams<'_>) -> String {
                 Some(hunk) if whole.len() > WHOLE_FILE_EXCERPT_BYTES => hunk.to_text(),
                 _ => whole,
             };
-            return truncate_str_by_bytes(&text, MAX_DIFF_EXCERPT_BYTES);
+            return truncate_str_by_bytes(&text, max);
         }
     }
     if let Some(raw) = p.raw_diff {
         let filtered = filter_raw_diff_by_paths(raw, &[p.file.to_string()]);
         if !filtered.is_empty() {
-            return truncate_str_by_bytes(&filtered, MAX_DIFF_EXCERPT_BYTES);
+            return truncate_str_by_bytes(&filtered, max);
         }
     }
     format!("(no diff excerpt available for `{}`)\n", p.file)
@@ -313,9 +316,6 @@ mod tests {
             hunk_index: Some(0),
             line_start: Some(2),
             line_content: Some("+    println!(\"hi\");"),
-            thread_body: "Please validate.",
-            finding_title: Some("Missing check"),
-            finding_description: Some("Input not validated."),
         };
         let ctx = build_card_ai_system_context(&p);
         assert!(ctx.contains("/tmp/my-repo"));
@@ -325,7 +325,7 @@ mod tests {
         assert!(ctx.contains("~10"));
         assert!(!ctx.contains("~30 total"));
         assert!(!ctx.contains("~50 total"));
-        assert!(ctx.contains("Missing check"));
+        assert!(ctx.ends_with(&format!("## Thread\n\n{THREAD_IN_USER_TURN}")));
     }
 
     fn sample_file(hunks: Vec<DiffHunk>) -> DiffFile {
@@ -353,9 +353,6 @@ mod tests {
             hunk_index: Some(0),
             line_start: Some(2),
             line_content: None,
-            thread_body: "Is this still read from a variable?",
-            finding_title: None,
-            finding_description: None,
         }
     }
 
@@ -599,5 +596,19 @@ mod tests {
             "{ctx}"
         );
         assert!(!ctx.contains("are the code under review"), "{ctx}");
+    }
+
+    #[test]
+    fn a_large_excerpt_leaves_the_thread_pointer_in_the_context() {
+        let mut hunk = sample_hunk();
+        hunk.lines[1].content = "z".repeat(MAX_DIFF_EXCERPT_BYTES);
+        let file = sample_file(vec![hunk]);
+        let ctx = build_card_ai_system_context(&params(&file, None));
+        assert!(ctx.len() <= MAX_CONTEXT_BYTES, "{}", ctx.len());
+        assert!(ctx.ends_with(&format!("## Thread\n\n{THREAD_IN_USER_TURN}")));
+        assert!(
+            !ctx.contains("context truncated"),
+            "the cap had to cut the end"
+        );
     }
 }

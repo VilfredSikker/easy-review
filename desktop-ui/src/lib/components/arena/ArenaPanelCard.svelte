@@ -25,7 +25,6 @@
     return `Run #${n} · ${latest.reviewer_count} reviewers · ${latest.finding_count} findings`;
   });
 
-  // The summary lacks rounds and survivors; one load of the latest run fills them in.
   $effect(() => {
     if (latest && latest.status === "complete" && !arena.digests[latest.id]) void arena.loadDigest(latest.id);
   });

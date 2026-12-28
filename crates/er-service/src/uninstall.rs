@@ -1,8 +1,3 @@
-//! Uninstall Easy Review user data and (optionally) installed apps.
-//!
-//! Shared by the TUI (`er uninstall`) and Desktop settings. Removes config,
-//! managed review storage, caches, and discovered binaries / app bundles.
-
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -103,8 +98,6 @@ pub fn config_dirs() -> Vec<PathBuf> {
     if let Some(dir) = er_store::config_home::global_config_dir() {
         out.push(dir);
     }
-    // Also cover the platform config dir when it differs from XDG/HOME resolution
-    // (e.g. macOS `~/Library/Application Support/er`).
     if let Some(platform) = dirs::config_dir().map(|d| d.join("er")) {
         if !out.iter().any(|d| paths_same(d, &platform)) {
             out.push(platform);
@@ -113,7 +106,6 @@ pub fn config_dirs() -> Vec<PathBuf> {
     out
 }
 
-/// Extra app-data dirs Tauri may create under the bundle identifier.
 pub fn bundle_data_dirs() -> Vec<PathBuf> {
     let mut out = Vec::new();
     if let Some(data) = dirs::data_dir() {
@@ -123,39 +115,32 @@ pub fn bundle_data_dirs() -> Vec<PathBuf> {
     if let Some(cache) = dirs::cache_dir() {
         out.push(cache.join("com.reshape.easy-review"));
         out.push(cache.join("Easy Review"));
-        out.push(cache.join("er"));
     }
     out
 }
 
-/// Cache roots the npm launcher wrote its binary under (`easy-review/er-mcp/`).
-pub fn launcher_cache_dirs() -> Vec<PathBuf> {
+pub fn cache_dirs() -> Vec<PathBuf> {
     let xdg = std::env::var("XDG_CACHE_HOME")
         .ok()
         .filter(|value| !value.is_empty());
-    launcher_cache_dirs_from(xdg.as_deref().map(Path::new))
+    cache_dirs_from(xdg.as_deref().map(Path::new))
 }
 
-/// The launcher read `XDG_CACHE_HOME` on every platform, which
-/// `dirs::cache_dir()` does not on macOS, so both roots may exist.
-fn launcher_cache_dirs_from(xdg: Option<&Path>) -> Vec<PathBuf> {
+fn cache_dirs_from(xdg: Option<&Path>) -> Vec<PathBuf> {
     let mut out = Vec::new();
-    // Only absolute roots: joining a relative `XDG_CACHE_HOME` would put an
-    // uninstall target inside whatever directory the command ran from.
     if let Some(xdg) = xdg.filter(|dir| dir.is_absolute()) {
         out.push(xdg.join("easy-review"));
     }
     if let Some(cache) = dirs::cache_dir() {
-        let dir = cache.join("easy-review");
-        if !out.contains(&dir) {
-            out.push(dir);
+        for dir in [cache.join("easy-review"), cache.join("er")] {
+            if !out.contains(&dir) {
+                out.push(dir);
+            }
         }
     }
     out
 }
 
-/// Build the uninstall plan for the given options (lists expected roots even when
-/// missing so dry-run / UI can show the full picture).
 pub fn plan(opts: &UninstallOptions) -> Vec<UninstallTarget> {
     let mut targets = Vec::new();
 
@@ -165,8 +150,6 @@ pub fn plan(opts: &UninstallOptions) -> Vec<UninstallTarget> {
         }
     }
     if opts.remove_data {
-        // The base holds both the old data and `v1/`, so one target removes
-        // everything the product wrote.
         for path in storage_targets(!opts.remove_config) {
             push_unique(&mut targets, UninstallKind::Data, path);
         }
@@ -175,7 +158,7 @@ pub fn plan(opts: &UninstallOptions) -> Vec<UninstallTarget> {
         }
     }
     if opts.remove_cache {
-        for dir in launcher_cache_dirs() {
+        for dir in cache_dirs() {
             push_unique(&mut targets, UninstallKind::Cache, dir);
         }
     }
@@ -265,7 +248,6 @@ fn push_unique(targets: &mut Vec<UninstallTarget>, kind: UninstallKind, path: Pa
 }
 
 fn path_exists(path: &Path) -> bool {
-    // Use symlink_metadata so a dangling symlink still counts as present.
     std::fs::symlink_metadata(path).is_ok()
 }
 
@@ -293,7 +275,6 @@ pub fn discover_binaries() -> Vec<PathBuf> {
 
     for path in candidates {
         if path_exists(&path) && !found.iter().any(|p: &PathBuf| paths_same(p, &path)) {
-            // Prefer the path as given for removal; canonicalize only for dedupe key.
             found.push(path);
         }
     }
@@ -306,11 +287,9 @@ fn looks_like_product_binary(path: &Path) -> bool {
         .and_then(|s| s.to_str())
         .unwrap_or("")
         .to_ascii_lowercase();
-    // Installed product binary is always `er` (see er-tui [[bin]] name).
     name == "er" || name == "er.exe"
 }
 
-/// True for typical install dirs — not cargo `target/` build outputs.
 fn is_install_location(path: &Path) -> bool {
     let s = path.to_string_lossy();
     if s.contains("/target/") || s.contains("\\target\\") {
@@ -357,7 +336,6 @@ pub fn discover_desktop_apps() -> Vec<PathBuf> {
         }
     }
 
-    // If we're running inside a .app bundle outside cargo target/, include it.
     if let Ok(exe) = std::env::current_exe() {
         if let Some(app) = enclosing_app_bundle(&exe) {
             let app_s = app.to_string_lossy();
@@ -404,10 +382,6 @@ fn paths_same(a: &Path, b: &Path) -> bool {
     }
 }
 
-/// Remove the given targets. Paths that are the currently running executable or its
-///
-/// enclosing `.app` are returned in [`UninstallReport::deferred`] — callers must
-/// [`schedule_deferred_removal`] then exit so the waiter can finish.
 pub fn execute(targets: &[UninstallTarget]) -> UninstallReport {
     let mut report = UninstallReport::default();
 
@@ -446,7 +420,6 @@ pub fn execute(targets: &[UninstallTarget]) -> UninstallReport {
     report
 }
 
-/// Remove a file, symlink, or directory without following directory symlinks.
 fn remove_path(path: &Path) -> std::io::Result<()> {
     let meta = match std::fs::symlink_metadata(path) {
         Ok(m) => m,
@@ -459,17 +432,15 @@ fn remove_path(path: &Path) -> std::io::Result<()> {
     } else if meta.is_dir() {
         std::fs::remove_dir_all(path)
     } else {
-        // Fallback for unusual file types (fifo/socket): try unlink.
         std::fs::remove_file(path)
     }
 }
 
-/// Schedule path removals after this process exits.
-///
-/// Waits until our PID is gone **or** the process start-time no longer matches
-/// the token captured at schedule time (PID reuse), then `rm -rf`. A timeout
-/// without either condition skips deletion so an unrelated process that reused
-/// the PID is never waited out into a blind delete.
+#[cfg(unix)]
+const TRIM_CUR: &str =
+    r#"cur="${cur#"${cur%%[![:space:]]*}"}"; cur="${cur%"${cur##*[![:space:]]}"}";"#;
+
+// ADR 0003
 pub fn schedule_deferred_removal(paths: &[PathBuf]) -> std::io::Result<()> {
     if paths.is_empty() {
         return Ok(());
@@ -486,13 +457,10 @@ pub fn schedule_deferred_removal(paths: &[PathBuf]) -> std::io::Result<()> {
             .map(|p| shell_single_quote(&p.to_string_lossy()))
             .collect();
         let joined = quoted.join(" ");
-        // Exit the wait loop when: PID gone, start-time mismatch (reuse), or
-        // timeout. Only delete when PID is gone or start-time mismatched —
-        // never after a blind timeout while the original-looking PID still runs.
         let script = format!(
             "pid={pid}; start={start_q}; i=0; do_rm=0; \
              while kill -0 \"$pid\" 2>/dev/null; do \
-               cur=$(ps -p \"$pid\" -o lstart= 2>/dev/null || true); \
+               cur=$(ps -p \"$pid\" -o lstart= 2>/dev/null || true); {TRIM_CUR} \
                if [ -n \"$start\" ] && [ \"$cur\" != \"$start\" ]; then do_rm=1; break; fi; \
                i=$((i+1)); [ \"$i\" -gt 120 ] && break; sleep 0.5; \
              done; \
@@ -559,7 +527,6 @@ pub struct UninstallResult {
     pub deferred: Vec<String>,
     pub missing: Vec<String>,
     pub failed: Vec<String>,
-    /// Frontend should quit the app after a successful uninstall.
     pub should_quit: bool,
 }
 
@@ -580,8 +547,6 @@ pub fn preview(opts: &UninstallOptions) -> UninstallPreview {
     }
 }
 
-/// Removes what `opts` names and schedules what is in use. The caller quits
-/// the app when `should_quit` is set.
 pub fn run(opts: &UninstallOptions) -> Result<UninstallResult, String> {
     let existing = existing_targets(opts);
     if existing.is_empty() {
@@ -603,8 +568,6 @@ pub fn run(opts: &UninstallOptions) -> Result<UninstallResult, String> {
             .iter()
             .map(|(p, e)| format!("{}: {e}", p.display()))
             .collect(),
-        // Must quit whenever deferred deletes were scheduled — otherwise the
-        // waiter never sees this PID exit.
         should_quit: report.is_success() || !report.deferred.is_empty(),
     })
 }
@@ -614,6 +577,30 @@ mod tests {
     use super::*;
     use std::fs;
     use tempfile::TempDir;
+
+    #[cfg(unix)]
+    #[test]
+    fn the_waiter_reads_a_live_process_start_as_the_token_it_was_given() {
+        let pid = std::process::id();
+        let Some(start) = crate::os_launch::process_start_token(pid) else {
+            return;
+        };
+        let check = format!(
+            "pid={pid}; start={}; cur=$(ps -p \"$pid\" -o lstart=); {TRIM_CUR} [ \"$cur\" = \"$start\" ]",
+            shell_single_quote(&start)
+        );
+        let same = std::process::Command::new("sh")
+            .args(["-c", &check])
+            .status()
+            .unwrap();
+        assert!(same.success(), "{check}");
+        let padded = format!("cur=' Sun Dec  7 10:00:00 2026 '; {TRIM_CUR} [ \"$cur\" = 'Sun Dec  7 10:00:00 2026' ]");
+        let trimmed = std::process::Command::new("sh")
+            .args(["-c", &padded])
+            .status()
+            .unwrap();
+        assert!(trimmed.success(), "{padded}");
+    }
 
     #[test]
     fn execute_removes_directories() {
@@ -707,12 +694,12 @@ mod tests {
         let Some(cache) = dirs::cache_dir() else {
             return;
         };
-        let dirs = launcher_cache_dirs_from(Some(Path::new("/xdg-cache")));
+        let dirs = cache_dirs_from(Some(Path::new("/xdg-cache")));
 
         assert!(dirs.contains(&PathBuf::from("/xdg-cache/easy-review")));
         assert!(dirs.contains(&cache.join("easy-review")));
 
-        let relative = launcher_cache_dirs_from(Some(Path::new("cache")));
+        let relative = cache_dirs_from(Some(Path::new("cache")));
         assert!(!relative.contains(&PathBuf::from("cache/easy-review")));
     }
 
@@ -737,8 +724,6 @@ mod tests {
                 "{targets:?}"
             );
         });
-        // Without an override the v1 root is the base's child, so one data
-        // target covers both generations of data.
         let data_dir = PathBuf::from("/data");
         assert_eq!(
             er_store::root::storage_root_from(None, Some(data_dir.clone()), None),
@@ -825,11 +810,12 @@ mod tests {
 
     #[test]
     fn plan_removes_launcher_caches_with_the_caches() {
-        let roots = launcher_cache_dirs();
+        let roots = cache_dirs();
         assert!(!roots.is_empty(), "no launcher cache root to check");
+        if let Some(cache) = dirs::cache_dir() {
+            assert!(roots.contains(&cache.join("er")), "{roots:?}");
+        }
 
-        // Caches go even when review data is kept, so the launcher's cache
-        // roots must be gated on remove_cache rather than remove_data.
         let opts = UninstallOptions {
             remove_data: false,
             ..UninstallOptions::default()

@@ -1,3 +1,4 @@
+// ADR 0080
 import type { Navigator } from "$lib/nav/navigator";
 import { showPage } from "$lib/nav/entryPoints";
 import { arenaError, arenaLog, arenaWarn } from "$lib/arena/log";
@@ -12,6 +13,8 @@ import {
 import { performUnlessSeeded } from "$lib/arena/runAction";
 import type { ArenaStartConfig } from "$lib/arena/types";
 import { asErError } from "$lib/protocol/client";
+import { arenaFailure, isCostRefusal } from "$lib/arena/failure";
+import { LiveReads } from "$lib/arena/liveReads";
 import { app } from "$lib/stores/app.svelte";
 import { pageView } from "$lib/stores/pageView.svelte";
 import { aiReviewFilter } from "$lib/stores/aiReviewFilter.svelte";
@@ -66,6 +69,7 @@ export type {
 } from "$lib/arena/types";
 
 class ArenaStore {
+  private readonly liveReads = new LiveReads();
   launcherMode = $state<ArenaLauncherMode>("arena");
   launcherOpen = $state(false);
   runningOpen = $state(false);
@@ -75,14 +79,12 @@ class ArenaStore {
   liveRuns = $state<LiveRunEntry[]>([]);
   liveRunStates = $state<Record<string, LiveRunState>>({});
   overlayRunId = $state<string | null>(null);
-  /** Flow overlays accept through the bucket-bound flow command. */
   flowAcceptanceOrigin = $state<FlowAcceptanceOrigin | null>(null);
   lastConfig = $state<ArenaStartConfig | null>(null);
   liveSnapshot = $state<ArenaRunView | null>(null);
   overlaySnapshot = $state<ArenaRunView | null>(null);
   progress = $state<ArenaProgressState | null>(null);
   layoutMode = $state<"bracket" | "matrix" | "funnel">("matrix");
-  /** Matrix round; null follows the last round of whichever run is open. */
   matrixRound = $state<number | null>(null);
   importExcluded = $state<Record<string, string[]>>({});
   digests = $state<Record<string, ArenaRunDigest>>({});
@@ -91,7 +93,6 @@ class ArenaStore {
   loading = $state(false);
   runStartedAt = $state<number | null>(null);
 
-  /** @deprecated use liveSnapshot — kept for components not yet migrated */
   get snapshot(): ArenaRunView | null {
     return this.overlayOpen ? this.overlaySnapshot : this.liveSnapshot;
   }
@@ -108,7 +109,6 @@ class ArenaStore {
     return pageView.current?.arena_runs ?? [];
   }
 
-  /** Runs on the current branch (snapshot list is already branch-filtered; keep client filter as guard). */
   get branchSummaries(): ArenaRunSummary[] {
     const branch = pageView.current?.branch;
     if (!branch) return this.summaries;
@@ -120,10 +120,6 @@ class ArenaStore {
   }
 
   get hasLiveRun(): boolean {
-    // A background run on any tab keeps the indicator alive after switching
-    // branches — but only while it is genuinely active. Gating on status
-    // (rather than list length) avoids a stale indicator in the brief window
-    // where a run is Complete on disk but not yet pruned from active_run_ids().
     if (this.backgroundRuns.some((s) => isArenaRunActive(s.status))) return true;
     const id = pageView.current?.active_arena_run ?? this.liveRunId;
     if (!id) return false;
@@ -217,24 +213,18 @@ class ArenaStore {
       this.runningMinimized = false;
       await this.refreshLiveRun();
     } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
+      const failure = arenaFailure(e);
       arenaError("store: startRun failed", e);
       this.launcherOpen = true;
-      if (!msg.includes("exceeds limit")) {
-        app.showToast("error", msg);
+      if (!isCostRefusal(failure)) {
+        app.showToast("error", failure.message);
       }
-      throw e;
+      throw failure;
     } finally {
       this.loading = false;
     }
   }
 
-  /**
-   * Validate the current tab's expert findings: dedupe them, then rule on the
-   * result with one arbiter call. Returns the run id, or null when the experts
-   * produced nothing to validate — in which case the toast says so rather than
-   * a run being started against an empty set.
-   */
   async validateFindings(): Promise<string | null> {
     try {
       const runId = await arenaAdapter.validateFindings();
@@ -245,7 +235,7 @@ class ArenaStore {
       }
       return runId;
     } catch (e) {
-      app.showToast("error", e instanceof Error ? e.message : String(e));
+      app.showToast("error", asErError(e).message);
       throw e;
     }
   }
@@ -291,10 +281,9 @@ class ArenaStore {
       }
       return n;
     } catch (e) {
-      // app.cmd already reported the mutation failure. Show errors from route
-      // validation or the follow-up receipt read here.
-      if (route?.kind !== "flow" || !flowCommandAttempted || flowCommandCompleted) {
-        app.showToast("error", e instanceof Error ? e.message : String(e));
+      const reportedByAppCmd = route?.kind === "flow" && flowCommandAttempted && !flowCommandCompleted;
+      if (!reportedByAppCmd) {
+        app.showToast("error", asErError(e).message);
       }
       throw e;
     }
@@ -323,7 +312,7 @@ class ArenaStore {
       arenaLog("store: single review imported to Review tab", { runId, label, n });
     } catch (e) {
       arenaError("store: importSingleReviewToTab failed", e);
-      app.showToast("error", e instanceof Error ? e.message : String(e));
+      app.showToast("error", asErError(e).message);
     }
   }
 
@@ -372,10 +361,11 @@ class ArenaStore {
       this.liveSnapshot = normalizeArenaSnapshot(snap);
       this.progress = prog;
       this.liveRunStates = { [id]: { snapshot: this.liveSnapshot, progress: prog } };
+      this.liveReads.succeeded(id);
       this.finishLiveRunIfTerminal(id, this.liveSnapshot.run.status);
     } catch (e) {
       arenaError("store: refreshLiveRun failed", e);
-      app.showToast("error", e instanceof Error ? e.message : String(e));
+      if (this.liveReads.failedFirst(id)) app.showToast("error", asErError(e).message);
     }
   }
 
@@ -469,7 +459,9 @@ class ArenaStore {
             snapshot: normalizeArenaSnapshot(snap),
             progress: prog,
           };
+          this.liveReads.succeeded(entry.runId);
         } catch (e) {
+          this.liveReads.failedFirst(entry.runId);
           arenaError("store: refreshAllLiveRuns failed", { runId: entry.runId, e });
         }
       }),
@@ -552,18 +544,17 @@ class ArenaStore {
         await this.refreshLiveRun();
       }
     } catch (e) {
-      app.showToast("error", String(e));
+      app.showToast("error", asErError(e).message);
     }
   }
 
+  // ADR 0172
   async deleteRun(runId: string) {
     const sum = this.summaries.find((s) => s.id === runId);
     if (sum && isArenaRunActive(sum.status)) {
       app.showToast("error", "Cancel the run before deleting it");
       return;
     }
-    // Confirmation is handled inline by the caller (two-step button); native
-    // confirm() is a no-op in the Tauri webview.
     try {
       await arenaAdapter.delete(runId);
       if (this.overlayRunId === runId) {
@@ -578,17 +569,10 @@ class ArenaStore {
       }
       app.showToast("success", "Arena run deleted");
     } catch (e) {
-      app.showToast("error", e instanceof Error ? e.message : String(e));
+      app.showToast("error", asErError(e).message);
     }
   }
 
-  /**
-   * Open a run on the arena page. Switching between runs keeps the page up
-   * while the next one loads; the flow origin is replaced only once the new
-   * snapshot is in hand, so acceptance never pairs one run with another's
-   * origin. The sequence number drops a slower response for a run the user
-   * already clicked away from.
-   */
   async openOverlay(runId?: string) {
     const id = runId ?? this.branchSummaries[0]?.id;
     if (!id) return;
@@ -627,7 +611,6 @@ class ArenaStore {
     return new Set(this.importExcluded[runId] ?? []);
   }
 
-  /** "Leave out of import" and its undo; held in memory, scoped to the run. */
   toggleImportExcluded(runId: string, findingId: string) {
     const cur = this.importExcluded[runId] ?? [];
     const next = cur.includes(findingId) ? cur.filter((id) => id !== findingId) : [...cur, findingId];
@@ -640,13 +623,7 @@ class ArenaStore {
     return this.acceptFindings(snapshot.run.id, ids);
   }
 
-  /**
-   * "Keep anyway": a human override recorded beside the arbiter's ruling,
-   * which the engine keeps as the round-255 ballot and rationale (ADR 0035).
-   * The finding still needs the explicit import afterwards (ADR 0024).
-   */
   async keepAnyway(runId: string, findingId: string) {
-    // `arena_override` resolves runs by id, not through the flow's captured bucket.
     if (this.flowAcceptanceOrigin?.runId === runId) {
       arenaWarn("store: keepAnyway refused — run is flow-managed", { runId });
       return;
@@ -661,7 +638,7 @@ class ArenaStore {
       }
       app.showToast("success", "Kept for import despite the arbiter");
     } catch (e) {
-      app.showToast("error", e instanceof Error ? e.message : String(e));
+      app.showToast("error", asErError(e).message);
     }
   }
 
@@ -692,8 +669,6 @@ class ArenaStore {
     }
   }
 
-  /** Open a Deep run through its captured bucket and retain that origin for
-   * acceptance and later overlay refreshes, even after switching tabs. */
   async openFlowOverlay(erDir: string, runId: string) {
     if (!erDir || !runId) return;
     try {
@@ -725,11 +700,25 @@ class ArenaStore {
 
   onRevision() {
     if (this.liveRunId && (this.runningOpen || this.runningMinimized)) {
+      if (!this.liveReads.moved(arenaAdapter.runsMark(this.cancellableRunIds()))) {
+        this.paintProgress();
+        return;
+      }
       arenaLog("store: onRevision → refreshLiveRun");
       void this.refreshLiveRun();
     } else if (this.overlayOpen && this.overlayRunId) {
       void this.refreshOverlayRun();
     }
+  }
+
+  private paintProgress() {
+    const states = { ...this.liveRunStates };
+    for (const job of arenaAdapter.liveRuns()) {
+      if (job.run_id === this.liveRunId) this.progress = job.progress;
+      const held = states[job.run_id];
+      if (held) states[job.run_id] = { snapshot: held.snapshot, progress: job.progress };
+    }
+    this.liveRunStates = states;
   }
 
   async refreshOverlayRun() {
@@ -765,10 +754,6 @@ class ArenaStore {
   }
 
   syncFromSnapshot() {
-    // Prefer the run we're already tracking; only adopt a background run on
-    // another tab when nothing is tracked yet (keeps a live run visible across
-    // a branch switch without hijacking it to the newest run when several run
-    // concurrently).
     const active =
       pageView.current?.active_arena_run ??
       this.liveRunId ??

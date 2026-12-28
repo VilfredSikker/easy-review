@@ -1,6 +1,3 @@
-//! The working-tree keys (P69.1): a refusal shows the port's message, and
-//! stage, commit and the Git hub draw and write as their parity goldens hold.
-
 use er_service::test_support::{er_core, er_store};
 use std::path::Path;
 use std::process::Command as Git;
@@ -45,12 +42,10 @@ fn notice(shell: &Shell) -> String {
 }
 
 fn expire(shell: &mut Shell) {
-    // Drawn first, as the loop draws each frame: a refusal holds until then.
     shell_frame(shell, &mut Highlighter::new());
     shell.tick(Instant::now() + Duration::from_secs(60));
 }
 
-// The lint gate reads this file alone, without the module's `cfg(test)`.
 #[cfg(test)]
 fn porcelain(dir: &Path) -> String {
     let out = Git::new("git")

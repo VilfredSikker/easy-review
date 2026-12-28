@@ -1,9 +1,3 @@
-//! The arena on `er_send` and `er_fetch`. A command or a read names the tab
-//! the page painted; `arena_service` resolves it in the registry and builds
-//! the context from that tab's content. An estimate, a run and
-//! the run list are read on each fetch and never pushed: `jobs` carries the
-//! live runs, and the page reads again when it moves.
-
 use er_protocol::{
     Ack, ArenaEstimate, ArenaPlan, ArenaReviewer, ArenaRun, ArenaRunRow, ArenaRuns, Command,
     ErError, ErErrorKind, Resource, ResourceChanged, ResourceKey, ResourceVersion,
@@ -44,9 +38,6 @@ pub fn estimate(
     Ok((0, Resource::ArenaEstimate(estimate)))
 }
 
-/// The runs in `wire`'s bucket on its branch, newest first. A listed tab
-/// nothing has loaded answers none and is sent a load (A3); the page reads
-/// again once its content publishes.
 pub fn runs(desktop: &DesktopState, wire: er_protocol::TabKey) -> Result<(u64, Resource), ErError> {
     let Some(tab) = arena_service::loaded(desktop, Some(wire))? else {
         return Ok((0, Resource::ArenaRuns(ArenaRuns::default())));
@@ -133,9 +124,6 @@ pub fn apply(desktop: &DesktopState, command: Command) -> Routed {
     Routed::Applied(applied)
 }
 
-/// Runs `apply` on the tab `wire` names and answers what it created. The
-/// `Ack` names `jobs`, which holds the live runs, and the tab's
-/// `annotations(tab)`, which an import moves.
 fn on(
     desktop: &DesktopState,
     wire: er_protocol::TabKey,

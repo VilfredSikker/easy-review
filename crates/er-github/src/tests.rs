@@ -314,6 +314,7 @@ fn pr_overview_data_fields_accessible() {
         head_branch: "fix/the-bug".to_string(),
         checks: vec![],
         reviewers: vec![],
+        checks_error: None,
     };
     assert_eq!(data.number, 42);
     assert_eq!(data.title, "Fix the bug");

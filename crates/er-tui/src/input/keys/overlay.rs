@@ -4,7 +4,6 @@ use crate::screen::view::{HubKind, OverlayData};
 use crossterm::event::{KeyCode, KeyEvent};
 use er_service::front_end::config::SettingsScope;
 
-/// An open overlay reads the key code alone; modifiers do not change it.
 pub fn action(key: KeyEvent, overlay: &OverlayData) -> TuiAction {
     use OverlayAction as O;
     let action = match overlay {
@@ -66,7 +65,6 @@ pub fn action(key: KeyEvent, overlay: &OverlayData) -> TuiAction {
             KeyCode::Char('d') => O::DeleteSetting,
             KeyCode::Char('1') => O::SwitchSettingsTab(SettingsScope::General),
             KeyCode::Char('2') => O::SwitchSettingsTab(SettingsScope::Terminal),
-            // Two tabs, so back and forward both go to the other one.
             KeyCode::Char('[' | ']') => O::SwitchSettingsTab(match tab.tab_index() {
                 0 => SettingsScope::Terminal,
                 _ => SettingsScope::General,

@@ -1,6 +1,3 @@
-//! The render seam: one read model each frame draws from, filled from the
-//! tab content the workspace publishes.
-
 pub mod findings;
 pub mod setup;
 pub mod view;
@@ -72,7 +69,6 @@ pub struct TabView<'a> {
     pub show_watched: bool,
     pub watched_count: usize,
     pub comment_type: CommentType,
-    /// The comment joins the pending review.
     pub comment_review: bool,
     pub comment_reply_to: Option<&'a str>,
     pub comment_finding_ref: Option<&'a str>,
@@ -82,12 +78,8 @@ pub struct TabView<'a> {
     pub comment_textarea: &'a TextArea<'static>,
     pub filter_input: &'a str,
     pub commit_input: &'a str,
-    /// The files the tree lists, after the filter, the search and the
-    /// unreviewed toggle, with their index in the tab's files.
     pub visible_files: Vec<(usize, &'a DiffFile)>,
-    /// The file the diff view shows; History mode's is the commit's.
     pub selected_diff_file: Option<&'a DiffFile>,
-    /// Scroll and cursor of the diff view, History mode's when in History.
     pub diff_scroll: u16,
     pub current_hunk: usize,
     pub current_line: Option<usize>,
@@ -104,15 +96,12 @@ pub struct TabView<'a> {
     pub selected_watched: Option<&'a WatchedFile>,
     pub selected_watched_index: Option<usize>,
     pub watched_not_ignored: &'a [String],
-    /// The selected watched file's snapshot diff; `None` in content mode.
     pub watched_snapshot: Option<&'a SnapshotDiff>,
-    /// The selected watched file's text, once the reader has read it.
     pub watched_content: Option<&'a WatchedContent>,
 }
 
 pub struct HistoryView<'a> {
     pub commits: &'a [CommitInfo],
-    /// The commits the search leaves, with their index in `commits`.
     pub visible_commits: Vec<(usize, &'a CommitInfo)>,
     pub selected_commit: usize,
     pub commit_files: Vec<&'a DiffFile>,
@@ -136,26 +125,17 @@ pub struct TourView<'a> {
     pub h_scroll: u16,
 }
 
-/// The service's published sections, and what the builders computed from
-/// them.
 pub struct SectionData<'a> {
     pub files: &'a [std::sync::Arc<DiffFile>],
     pub reviewed: &'a HashMap<String, String>,
     pub pr: Option<&'a PrOverviewData>,
     pub pr_head_oid: Option<&'a str>,
     pub people: er_service::front_end::people_needed::PeopleFacts<'a>,
-    /// The published AI section's state: the threads, their order and counts
-    /// come from its engine methods.
     pub ai: &'a AiState,
     pub detached: &'a [DetachedItem],
-    /// Reviewed and total files, from the reviewed builder.
     pub reviewed_count: (usize, usize),
-    /// The same among the files the filter keeps; `None` with no filter.
     pub filtered_reviewed_count: Option<(usize, usize)>,
-    /// History's commits and the selected commit's files, in History only.
     pub history: Option<HistoryView<'a>>,
-    /// The tour's pillars and files, from the service's tour builder, in
-    /// Tour only.
     pub tour: Option<TourView<'a>>,
     pub agent_log: &'a [view::AgentLogEntry],
     pub running_commands: Vec<&'a str>,

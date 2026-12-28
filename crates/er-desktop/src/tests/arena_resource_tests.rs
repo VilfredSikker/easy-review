@@ -25,6 +25,7 @@ const WAIT: Duration = Duration::from_secs(10);
 const CONFIG: &str = r#"
 [ai_hub.providers.fake]
 command = "fake-provider"
+family = "claude"
 args = ["{prompt}"]
 
 [[ai_hub.providers.fake.models]]
@@ -360,8 +361,6 @@ fn a_tab_moved_off_its_restore_mode_lists_its_content_bucket() {
 
 #[test]
 fn a_descriptor_resolves_to_the_bucket_its_first_load_shows() {
-    // Each kind in storage of its own: a saved tab of the same PR would take
-    // the open over.
     for at in 0..5 {
         with_storage(|dir| {
             let (kind, tab) = super::tab_key_tests::kinds(dir).swap_remove(at);

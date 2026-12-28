@@ -63,11 +63,25 @@ pub struct RepoSetups {
     suggest: Suggest,
 }
 
+struct CheckingRelease<'a> {
+    setups: &'a RepoSetups,
+    root: &'a str,
+}
+
+impl Drop for CheckingRelease<'_> {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            self.setups.lock().checking.remove(self.root);
+        }
+    }
+}
+
 #[derive(Default)]
 struct Held {
     revision: u64,
     repos: HashMap<String, RepoSetupState>,
     checks: HashMap<String, u64>,
+    checking: HashMap<String, bool>,
 }
 
 impl RepoSetups {
@@ -136,11 +150,7 @@ impl RepoSetups {
 
     pub fn recheck(&self, root: &str) {
         let mut held = self.lock();
-        let generation = {
-            let at = held.checks.entry(root.to_string()).or_default();
-            *at += 1;
-            *at
-        };
+        *held.checks.entry(root.to_string()).or_default() += 1;
         held.repos
             .entry(root.to_string())
             .and_modify(|state| state.check = SetupCheck::Checking)
@@ -149,20 +159,51 @@ impl RepoSetups {
                 dismissed: false,
                 run: None,
             });
+        let already_checking = match held.checking.get_mut(root) {
+            Some(again) => {
+                *again = true;
+                true
+            }
+            None => {
+                held.checking.insert(root.to_string(), false);
+                false
+            }
+        };
         self.moved(held);
+        if already_checking {
+            return;
+        }
         let (setups, owned) = (self.clone(), root.to_string());
-        let spawned = std::thread::Builder::new().spawn(move || {
-            let suggest = setups.suggest_again();
-            let check = check_repo(&setups.ports, &owned, suggest);
-            setups.journal_suggestion(&owned, &check);
-            setups.settle(&owned, generation, check);
-        });
+        let spawned = std::thread::Builder::new().spawn(move || setups.check_until_settled(&owned));
         if let Err(error) = spawned {
+            let mut held = self.lock();
+            held.checking.remove(root);
+            let generation = held.checks.get(root).copied().unwrap_or_default();
+            drop(held);
             let check = SetupCheck::Unavailable {
                 reason: "could not start the setup check".into(),
                 detail: error.to_string(),
             };
             self.settle(root, generation, check);
+        }
+    }
+
+    fn check_until_settled(&self, root: &str) {
+        let _released = CheckingRelease { setups: self, root };
+        loop {
+            let generation = self.lock().checks.get(root).copied().unwrap_or_default();
+            let suggest = self.suggest_again();
+            let check = check_repo(&self.ports, root, suggest);
+            self.journal_suggestion(root, &check);
+            self.settle(root, generation, check);
+            let mut held = self.lock();
+            match held.checking.get_mut(root) {
+                Some(again) if *again => *again = false,
+                _ => {
+                    held.checking.remove(root);
+                    return;
+                }
+            }
         }
     }
 

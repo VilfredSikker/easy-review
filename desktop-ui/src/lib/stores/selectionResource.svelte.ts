@@ -1,4 +1,4 @@
-// The marks are laid down first; a jump to an unreviewed file reads them.
+// ADR 0186
 import "./reviewedResource.svelte";
 import { app } from "./app.svelte";
 import { diffResource } from "./diffResource.svelte";

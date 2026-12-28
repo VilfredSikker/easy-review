@@ -40,6 +40,15 @@ receive it, since their own mechanisms deny writes and they need the directory t
 reach the prepared diff; Codex and Cursor do not, and both were confirmed to read
 outside their working directory with no `--add-dir` at all.
 
+## Diagrams uploaded over MCP (2026-12-27)
+
+An MCP client prepares, lists and uploads PR diagrams itself. The client is the reviewing agent, so it writes the diagram JSON and no subprocess is spawned; the host still parses and checks that JSON before it writes the file, as above. The other sidecar uploads (triage, review, tour) have one fixed file name per kind, and a reader would fold diagrams into that shape.
+
+- **A preset diagram uploads as exactly `diagrams/<kind>.json` and replaces the last one.** A custom diagram uploads under the `custom-<timestamp>` id its prepare call handed out, so custom diagrams accumulate and never overwrite a preset or each other. The upload refuses a file name that breaks its kind's rule.
+- **A diagram is stale when its `diff_hash` differs from the last prepared diff,** and every diagram is stale when no diff has been prepared.
+
+A bucket can hold any number of diagram files, so listing reads the directory rather than a fixed set of names.
+
 ## Considered Options
 
 **Granting the agent `Write`, scoped to the target path by prompt wording.**

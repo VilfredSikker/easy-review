@@ -1,3 +1,4 @@
+// ADR 0184
 import type { ResourceKey } from "$lib/protocol/generated/ResourceKey";
 import type { TabKey } from "$lib/protocol/generated/TabKey";
 import type { BrowserNav } from "$lib/protocol/generated/BrowserNav";
@@ -53,10 +54,6 @@ export function viewKey(tab: TabKey): ResourceKey {
 interface BrowserViewDeps {
   store: Pick<ResourceStore, "get" | "show">;
   activeKey: () => TabKey | null;
-  /**
-   * Runs a show or a release after the read that asked for it, since a read
-   * may happen while the page renders and a release drops a held value.
-   */
   later?: (run: () => void) => void;
 }
 

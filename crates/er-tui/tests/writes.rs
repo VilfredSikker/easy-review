@@ -1,15 +1,4 @@
-//! No TUI module calls a write named here (the store, the git and GitHub ports,
-//! er-github, the artifact, record and run writers, `std::fs`): each write is a
-//! command the service runs (ADR 0073). Four are allowed: the session save in
-//! `service/session.rs`; the downloaded archive and installed binary in
-//! `update.rs` and `release_install.rs`; `first_launch::notice` in
-//! `service/shell.rs`, which imports legacy projects once per machine; and
-//! `uninstall::execute` in `main.rs`, which `er uninstall` runs with no
-//! service. Inline test modules are skipped, and the scan goes on after one.
-//! Code is matched joined into one line, so no line break, import group or
-//! receiver name hides a write, and a `use` that renames a name the needles
-//! hold is refused. One form is out of reach: a git push whose result a match
-//! arm or a closure returns, since a list's push looks the same there.
+// ADR 0073
 
 use std::path::{Path, PathBuf};
 
@@ -63,7 +52,6 @@ const GIT: [&str; 15] = [
     "::push(",
 ];
 
-/// er-github's writes, its port's, and the service's comment post.
 const GITHUB: [&str; 20] = [
     "GitHub::approve(",
     ">::approve(",
@@ -87,8 +75,6 @@ const GITHUB: [&str; 20] = [
     "execute_comment_post",
 ];
 
-/// The writers of a store artifact, a sidecar, a job's inputs or
-/// the app's records, and the runs that write as they go.
 const WRITERS: [&str; 154] = [
     "save_tabs",
     "save_persisted_pr_open_cache",
@@ -246,7 +232,6 @@ const WRITERS: [&str; 154] = [
     "suggest_out_of_date_docs",
 ];
 
-/// The installer's writes, made in the `INSTALLER` files; the record save only in `update.rs`.
 const INSTALL: [&str; 2] = ["save_cached_release", "replace_executable"];
 
 const INSTALLER: [&str; 2] = ["update.rs", "release_install.rs"];
@@ -267,7 +252,6 @@ const FILES: [&str; 13] = [
     "::soft_link(",
 ];
 
-/// Method calls on any receiver; one with no argument (`RwLock::write()`) is skipped.
 const CALLS: [&str; 5] = [".write(", ".update(", ".delete(", ".commit(", ".approve("];
 
 fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -303,8 +287,6 @@ fn sources() -> Vec<(String, String)> {
     out
 }
 
-/// The text with each inline test module (`#[cfg(test)] mod name { … }`) cut
-/// out; the code after one is kept.
 fn without_test_modules(text: &str) -> String {
     const ATTR: &str = "#[cfg(test)]";
     let mut out = String::new();
@@ -377,7 +359,6 @@ fn block_end(text: &str, open: usize) -> usize {
     text.len()
 }
 
-/// Whether a `use` names `fs`, so no alias or grouped import hides a file write.
 fn uses_fs(code: &str) -> bool {
     code.split(';').any(|piece| {
         let words: Vec<&str> = piece
@@ -391,9 +372,6 @@ fn uses_fs(code: &str) -> bool {
     })
 }
 
-/// Whether a `use` renames a name a needle names (`use …::save_view_file as keep;`),
-/// which would call the write under a name the needles do not hold. A needle's
-/// path segments count too, so a renamed module (`annotation_store as store`) is caught.
 fn renames_a_write(code: &str, needles: &[&str]) -> Option<String> {
     let segments: Vec<&str> = needles
         .iter()
@@ -416,10 +394,6 @@ fn renames_a_write(code: &str, needles: &[&str]) -> Option<String> {
     })
 }
 
-/// Whether a `.push(` result is used (`?`, `.`, `{` after; `=`, `(`, `,`, `return` before)
-/// or returned as a block's last expression (`}` after). A `Vec`'s gives `()`, and the lint
-/// gate's `semicolon_if_nothing_returned` refuses a unit push left as a block's tail; the Git
-/// port's `Result` is `#[must_use]`, so a bare one fails lint.
 fn uses_a_push(flat: &str) -> bool {
     flat.match_indices(".push(").any(|(at, needle)| {
         let after = close_of(flat, at + needle.len())
@@ -486,9 +460,7 @@ fn no_tui_module_writes_for_itself() {
                 _ if FILES.contains(needle) || INSTALL.contains(needle) => {
                     INSTALLER.contains(&name.as_str())
                 }
-                // The legacy projects import runs once per machine, at start.
                 "first_launch::notice" => name == "service/shell.rs",
-                // `er uninstall` removes er's own files, with no service running.
                 "uninstall::execute" => name == "main.rs",
                 _ => false,
             };
@@ -536,8 +508,6 @@ fn an_import_rename_of_a_write_is_found() {
     }
 }
 
-/// No path the TUI runs says an area is not on this build: every key, hub
-/// row and panel goes to the service.
 #[test]
 fn no_unported_path_is_left() {
     for (name, code) in &sources() {

@@ -19,6 +19,4 @@ app.routeCmds((command, args) => tasksAdapter.route(command, args));
 $effect.root(() => {
   $effect(() => resources.show(JOBS));
 });
-// The painted tab's agent log reads its tasks' output, which `jobs` leaves
-// out, once a second.
 setInterval(() => void tasksAdapter.refreshLogs(pageView.current), 1000);

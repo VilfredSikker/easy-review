@@ -51,8 +51,6 @@ fn with_storage(test: impl FnOnce(&ReviewFlowTestDir)) {
     er_store::root::with_process_test_storage_root(storage, || test(&dir));
 }
 
-/// A project on `root` that tracks the remote, so a remote open has a local
-/// project it must not key on.
 fn track_remote(root: &str) {
     let record = er_service::app_records::projects::ProjectRecord {
         id: "widgets".to_string(),
@@ -111,8 +109,6 @@ fn every_view_of_a_tab_names_one_workspace() {
         let mut branch = content_routes::working_tab(root.clone());
         branch.kind = TabKind::LocalBranch;
         branch.branch = Some("feature".to_string());
-        // Another PR than the remote row's: an open of a PR already open as a
-        // local PR selects that tab (A15), and this test is about the keys.
         let local_pr = content_routes::pr_tab(&OpenTarget::PrReview {
             project_id: "widgets".to_string(),
             remote: REMOTE.to_string(),

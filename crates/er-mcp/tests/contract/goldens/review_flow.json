@@ -95,7 +95,7 @@
                             },
                             {
                               "const": "info",
-                              "description": "Default: no signal. Also where an unrecognised value lands — see\n`lenient_risk_level`.",
+                              "description": "Default: no signal. Also where an unrecognised value lands — see `lenient_risk_level`.",
                               "type": "string"
                             }
                           ]

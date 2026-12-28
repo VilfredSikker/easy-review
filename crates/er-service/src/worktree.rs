@@ -1,15 +1,3 @@
-//! The working-tree writes (decision 8): stage, unstage, stage all, commit
-//! and push. Each runs the `Git` port on an effect thread, then reloads the
-//! tab in the view it shows.
-//!
-//! A git write cannot be taken back, so once it has run the command answers
-//! with its notice whatever the reload meets. A reload refused because the
-//! tab moved meanwhile starts again from the content that moved it, with the
-//! write's committed view applied, so the tab still shows the write.
-//!
-//! A watched file's snapshot and delete also run off the actor, under
-//! er-git's path checks; git does not track those files, so nothing reloads.
-
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, RwLock};
 use std::thread;
@@ -74,6 +62,7 @@ pub(crate) enum Step {
     },
 }
 
+// ADR 0163
 pub(crate) fn spawn(
     deps: &WorkspaceDeps,
     state: &WorkspaceState,
@@ -86,7 +75,6 @@ pub(crate) fn spawn(
         return refuse_unknown_tab(reply);
     };
     let (deps, tx) = (deps.clone(), tx.clone());
-    // Unnamed, as `spawn_effect`'s threads are, for the storage guard.
     let _ = thread::Builder::new().spawn(move || {
         let message = match run(&deps, &content, write) {
             Ok((notice, committed)) => {
@@ -152,8 +140,6 @@ pub(crate) fn step(
     answer(written);
 }
 
-/// Publishes the view as it stands: a refused load may still have landed
-/// the marks its clear saved.
 fn published(
     view: &RwLock<Arc<WorkspaceView>>,
     state: &WorkspaceState,
@@ -171,6 +157,7 @@ fn answer(written: Written) {
         .send(Ok(Reply::WorktreeWritten { key, notice }));
 }
 
+// ADR 0163
 fn reload(deps: &WorkspaceDeps, tx: &Sender<ActorMsg>, written: Written, base: &TabContent) {
     let mut input = reload_input(base, base.tab.mode);
     let since = base.generation();
@@ -193,10 +180,6 @@ fn failed(message: impl Into<String>) -> WorkspaceError {
     WorkspaceError::Failed(message.into())
 }
 
-/// Runs the port write and answers the status line's notice and the
-/// committed view it leaves. A remote PR, and a branch view checked out
-/// nowhere, have no working tree to write in; a branch view writes in the
-/// worktree its branch is checked out in.
 pub(crate) fn run(
     deps: &WorkspaceDeps,
     content: &TabContent,
@@ -241,7 +224,6 @@ pub(crate) fn run(
                 return Err(failed("A commit needs a message"));
             }
             git.commit(root, message).map_err(port)?;
-            // A branch view's diff never shows the last commit.
             let committed = tab.local_branch_view.is_none();
             let notice = "Committed! Ctrl+P to push".to_string();
             (notice, Committed::Set(committed))
@@ -261,12 +243,6 @@ pub(crate) enum Watched {
     Delete(String),
 }
 
-/// Runs a watched-file write in the tab's repo off the actor. The diff
-/// section does not show watched files, so nothing reloads.
-///
-/// Each write waits for the one sent before it: a first snapshot sent just
-/// before a delete of the same file would otherwise run after it and fail on
-/// the missing file.
 pub(crate) fn spawn_watched(
     state: &WorkspaceState,
     tx: &Sender<ActorMsg>,
@@ -279,7 +255,6 @@ pub(crate) fn spawn_watched(
     };
     let previous = state.chain_watched_write(None);
     let tx = tx.clone();
-    // Unnamed, as `spawn_effect`'s threads are, for the storage guard.
     let spawned = thread::Builder::new().spawn(move || {
         if let Some(previous) = previous {
             let _ = previous.join();
@@ -317,7 +292,6 @@ fn write_watched(
     Ok(Reply::WorktreeWritten { key, notice })
 }
 
-/// The repo's worktrees, as git lists them; run on an effect thread.
 pub(crate) fn list(
     deps: &WorkspaceDeps,
     repo_root: &str,

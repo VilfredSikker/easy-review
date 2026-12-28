@@ -1,12 +1,3 @@
-//! Agent jobs on the workspace actor.
-//!
-//! [`ActorJobSink`] turns a submission into `Command::StartJob`. The actor
-//! keeps each running job's stop handle, runs the job on a fresh effect thread
-//! through the engine's runner, and publishes its progress lines and its
-//! finish as events. `CancelJob` kills the handle the runner watches. A
-//! run-level arena cancel reaches the same handles: each one is registered
-//! with the run's cancel bridge before it is submitted.
-
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Sender};
@@ -26,8 +17,6 @@ use crate::workspace::LiveArenaRun;
 
 const PROGRESS_BUFFER: usize = 256;
 
-/// The actor's job sink: every submission becomes a `StartJob` on the
-/// actor, so the actor sees and can stop every job its workspace runs.
 pub(crate) struct ActorJobSink {
     tx: Sender<ActorMsg>,
 }
@@ -39,9 +28,8 @@ impl ActorJobSink {
 }
 
 impl JobSink for ActorJobSink {
+    // ADR 0192
     fn submit(&self, submission: JobSubmission) -> JobTicket {
-        // The submitter waits on the ticket, and the actor is what answers
-        // it: a wait on the actor thread would never return.
         guard::assert_off_actor();
         let job = JobId::next();
         let (result, answer) = mpsc::channel();
@@ -66,6 +54,7 @@ pub(crate) struct JobHost {
 }
 
 impl JobHost {
+    // ADR 0192
     pub(crate) fn new(deps: &WorkspaceDeps, tx: &Sender<ActorMsg>) -> Self {
         let sink = deps
             .jobs()
@@ -74,8 +63,6 @@ impl JobHost {
         let notify = tx.clone();
         let pending = Arc::new(AtomicBool::new(false));
         let raised = Arc::clone(&pending);
-        // Progress ticks arrive in bursts; one wake-up per publish is enough,
-        // since the actor reads every run's latest state when it publishes.
         arena.set_notify(Arc::new(move || {
             if !raised.swap(true, Ordering::AcqRel) {
                 let _ = notify.send(ActorMsg::ArenaChanged);
@@ -97,9 +84,7 @@ impl JobHost {
         Arc::clone(&self.sink)
     }
 
-    /// The live arena section of the view. Reads the controls' in-memory
-    /// state only, so it runs on the actor thread. Clears the pending
-    /// wake-up first, so a tick that lands while this reads raises another.
+    // ADR 0192
     pub(crate) fn live_arena_runs(&self) -> Vec<LiveArenaRun> {
         self.pending.store(false, Ordering::Release);
         let mut runs: Vec<LiveArenaRun> = self
@@ -130,8 +115,7 @@ impl JobHost {
         let _ = reply.send(Ok(Reply::JobStarted { job }));
     }
 
-    /// Kills the job's stop handle. The kill signals the process group, so it
-    /// runs off the actor like any other subprocess work.
+    // ADR 0192
     pub(crate) fn cancel(&self, job: JobId) -> Option<impl FnOnce() + Send + 'static> {
         let handle = Arc::clone(self.running.get(&job)?);
         Some(move || handle.kill())
@@ -142,12 +126,11 @@ impl JobHost {
     }
 }
 
-/// Test support: the thread each job's effect ran on, by name. The actor
-/// thread is named and effect threads are not.
 #[cfg(test)]
 pub(crate) static SPAWNED_ON: std::sync::Mutex<Vec<(JobId, Option<String>)>> =
     std::sync::Mutex::new(Vec::new());
 
+// ADR 0163
 fn spawn_job(
     tx: &Sender<ActorMsg>,
     job: JobId,
@@ -155,8 +138,6 @@ fn spawn_job(
     result: Sender<JobResult>,
 ) {
     let effect_tx = tx.clone();
-    // Unnamed on purpose: the storage guard lets only unnamed worker threads
-    // use a process-wide test root, and production spawns unnamed threads too.
     let spawned = thread::Builder::new().spawn(move || {
         #[cfg(test)]
         if let Ok(mut spawned) = SPAWNED_ON.lock() {

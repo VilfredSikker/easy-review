@@ -1,5 +1,6 @@
 import { untrack } from "svelte";
 import { resourceClient } from "$lib/protocol/client";
+import { latestOnly } from "$lib/arena/liveReads";
 import type { ArenaRunSummary } from "$lib/types/arena";
 import { JOBS, annotationsKey } from "./annotationsAdapter";
 import { ArenaAdapter } from "./arenaAdapter";
@@ -8,7 +9,6 @@ import { resources } from "./resourceStore";
 import { tabsResource } from "./tabsResource.svelte";
 
 let runs = $state<ArenaRunSummary[]>([]);
-/** Bumped by a write that adds or removes a run, so the list is read again. */
 let runsWritten = $state(0);
 
 export const arenaAdapter = new ArenaAdapter({
@@ -20,10 +20,10 @@ export const arenaAdapter = new ArenaAdapter({
   },
 });
 
-// The run lists come from the resources: `jobs` holds the
-// live runs, and the active tab's run list is read again whenever it moves,
-// when the tab's content first publishes, and after a write that adds or
-// removes a run.
+const liveRunsMark = $derived(arenaAdapter.runsMark());
+// ADR 0080
+const readRuns = latestOnly<ArenaRunSummary[]>();
+
 pageView.overlay((raw) => arenaAdapter.overlay(raw, runs));
 $effect.root(() => {
   $effect(() => resources.show(JOBS));
@@ -34,14 +34,14 @@ $effect.root(() => {
     });
     if (key === null) return;
     $effect(() => {
-      arenaAdapter.jobsVersion();
+      void liveRunsMark;
       void resources.get(annotationsKey(key))?.version;
       void runsWritten;
-      void arenaAdapter.runs().then(
+      readRuns(
+        () => arenaAdapter.runs(),
         (next) => {
           if (tabsResource.activeKey === key) runs = next;
         },
-        () => {},
       );
     });
   });

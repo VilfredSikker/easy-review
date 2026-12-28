@@ -1,5 +1,3 @@
-//! Triage's review regrade on the `annotations(tab)` path, against the cases `triage_update.rs` in er-desktop meets.
-
 use er_protocol as wire;
 use serde_json::json;
 
@@ -58,8 +56,6 @@ fn findings_regrade_triage_files_and_add_the_ones_it_missed() {
         .iter()
         .map(|p| (p.path.as_str(), p.risk.as_str()))
         .collect();
-    // b.rs rises to its finding; a.rs falls to the review's grade; c.rs is
-    // new; a low finding alone does not make d.rs a priority.
     assert_eq!(files, [("b.rs", "high"), ("c.rs", "med"), ("a.rs", "low")]);
     assert_eq!(u.priority_files[1].reason, "med in c.rs");
 }
@@ -186,6 +182,7 @@ fn people_content(author: &str) -> crate::content::TabContent {
         head_branch: "topic".to_string(),
         checks: Vec::new(),
         reviewers: Vec::new(),
+        checks_error: None,
     });
     crate::content::TabContent::from_loaded(crate::front_end::TabKey::next(), *loaded, 1)
 }

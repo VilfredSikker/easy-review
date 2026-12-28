@@ -1,7 +1,3 @@
-//! The active-branch watcher and branch-base probe: what they watch and what
-//! they ask for, read from the app registry's active tab and that tab's
-//! content.
-
 use std::collections::HashMap;
 use std::sync::{atomic::AtomicU64, Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -23,35 +19,25 @@ use er_service::app_records::pr_cache;
 use er_service::app_records::sidebar::PrInfo;
 use er_service::ServiceHost;
 
-/// The registry's active tab, as its content was loaded and as its checkout
-/// is now.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Watched {
     pub key: TabKey,
     pub tab: TabDescriptor,
-    /// The branch the tab shows, when it has a checkout.
     pub branch: Option<String>,
-    /// Where that branch is checked out now.
     pub root: Option<String>,
-    /// The checkout root the content was loaded with.
     pub loaded_root: Option<String>,
 }
 
 impl Watched {
-    /// The branch and checkout root to watch, when the branch is checked out.
     pub fn target(&self) -> Option<(String, String)> {
         Some((self.branch.clone()?, self.root.clone()?))
     }
 
-    /// Whether the checkout moved since the content loaded, so a reload
-    /// would read another working tree.
     pub fn root_moved(&self) -> bool {
         self.root != self.loaded_root
     }
 }
 
-/// The registry's active tab once its content has loaded, with the checkout
-/// root the load's own rule finds now.
 fn watched(
     service: &ServiceHost,
     checkout_of: impl FnOnce(TabKey, &str, &str) -> Option<String>,
@@ -77,9 +63,6 @@ fn watched(
     })
 }
 
-/// What the watcher follows, turn by turn. A checkout that moved since the
-/// load asks for one reload per move, so a branch checked out after the load
-/// is followed, and a reload still on its way is not asked for again.
 #[derive(Debug, Default)]
 pub struct Follower {
     watched: Option<Watched>,
@@ -123,7 +106,6 @@ impl Follower {
         root
     }
 
-    /// This turn's watched tab, with a reload posted when its checkout moved.
     pub fn next(&mut self, service: &ServiceHost, git: &dyn Git) -> Option<Watched> {
         self.watched = watched(service, |key, repo_root, branch| {
             self.checkout(git, (key, repo_root.to_string(), branch.to_string()))
@@ -138,8 +120,6 @@ impl Follower {
         self.watched.clone()
     }
 
-    /// A file changed in the watched checkout: refreshes the tab this turn
-    /// watched, whichever tab is active by now. Answers whether it posted.
     pub fn on_change(&self, service: &ServiceHost) -> bool {
         self.watched
             .as_ref()
@@ -147,9 +127,6 @@ impl Follower {
     }
 }
 
-/// Posts a refresh of `key`'s content that clears the reviewed marks of files
-/// whose diff changed. Never waits: the
-/// push brings the new diff and marks. Answers whether it posted.
 pub fn refresh(service: &ServiceHost, key: TabKey, tab: &TabDescriptor, background: bool) -> bool {
     let Some(handle) = service.started(&actor_key(tab)) else {
         return false;
@@ -250,29 +227,18 @@ impl Refreshes {
     }
 }
 
-/// What the branch-base probe asks about for the registry's active tab:
-/// origin's tip of the base its branch-vs-base view diffs against, and the
-/// PR list's head for the PR its checkout has.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProbeTarget {
     pub key: TabKey,
     pub tab: TabDescriptor,
     pub repo_root: String,
-    /// The base's short name, for a branch-vs-base view.
     pub base: Option<String>,
-    /// The `owner/repo` whose PR list names the tab's PR; none for a remote
-    /// tab, whose divergence nothing shows.
     pub remote: Option<String>,
     pub pr_number: Option<u64>,
-    /// The branch the checkout follows, which finds a PR by its head when
-    /// the tab has no number.
     pub branch: Option<String>,
-    /// The tips the content holds now.
     pub tips: RemoteTips,
 }
 
-/// The registry's active tab once its content has loaded, as the probe sees
-/// it.
 pub fn probe_target(service: &ServiceHost) -> Option<ProbeTarget> {
     let view = service.registry().tabs_view();
     let entry = view.active_entry()?;
@@ -312,8 +278,6 @@ pub fn probe_target(service: &ServiceHost) -> Option<ProbeTarget> {
     })
 }
 
-/// The PR list's head for `target`'s PR: by its number, else the PR whose
-/// head is the checkout's branch.
 pub fn pr_head(lists: &HashMap<String, Vec<PrInfo>>, target: &ProbeTarget) -> Option<String> {
     let list = lists.get(target.remote.as_deref()?)?;
     let pr = match (target.pr_number, target.branch.as_deref()) {
@@ -325,8 +289,6 @@ pub fn pr_head(lists: &HashMap<String, Vec<PrInfo>>, target: &ProbeTarget) -> Op
         .filter(|oid| !oid.is_empty())
 }
 
-/// Origin's tip of `base`, read with `git ls-remote`. None when the read
-/// fails or names nothing.
 pub fn remote_tip(git: &dyn Git, repo_root: &str, base: &str) -> Option<String> {
     let stdout = git.ls_remote(repo_root, "origin", base).ok()?;
     let line = stdout.lines().next()?;
@@ -336,10 +298,6 @@ pub fn remote_tip(git: &dyn Git, repo_root: &str, base: &str) -> Option<String> 
         .filter(|oid| !oid.is_empty())
 }
 
-/// Posts `tips` to the target's actor, which measures the tab against them
-/// again even when they held still: a local commit or fetch moves the counts
-/// too. Never waits: the push brings the stale mark and the divergence.
-/// Answers whether it posted.
 pub fn post_tips(service: &ServiceHost, target: &ProbeTarget, tips: RemoteTips) -> bool {
     let command = Command::SetRemoteTips {
         key: target.key,
@@ -348,8 +306,6 @@ pub fn post_tips(service: &ServiceHost, target: &ProbeTarget, tips: RemoteTips) 
     service.post_if_started(&actor_key(&target.tab), command)
 }
 
-/// Active-branch watcher status. Set by the desktop background thread that
-/// watches the working tree of the currently active local-branch tab.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct WatchStatusRecord {
     pub active: bool,
@@ -359,13 +315,6 @@ pub struct WatchStatusRecord {
 
 pub type WatchStatusState = Arc<Mutex<WatchStatusRecord>>;
 
-/// The desktop active-branch watcher thread. Follows the currently active tab's
-/// local-branch checkout (project root or linked worktree) and refreshes the
-/// diff when tracked files in that checkout change.
-///
-/// The target comes from the registry's active tab and its content
-/// (`watcher::Follower`), and a file change refreshes that tab's content with
-/// auto-unmark.
 pub fn run_active_branch_watcher(
     watcher_status: WatchStatusState,
     watcher_session: SessionClock,
@@ -378,7 +327,6 @@ pub fn run_active_branch_watcher(
     use std::sync::mpsc;
 
     let (tx, rx) = mpsc::channel::<WatchEvent>();
-    // Held only for its Drop side effect: dropping stops the watcher.
     let mut _watcher: Option<FileWatcher> = None;
     let mut current_key: Option<(String, String)> = None;
     let mut follower = Follower::default();
@@ -391,7 +339,7 @@ pub fn run_active_branch_watcher(
             .and_then(|w| w.target());
 
         if desired != current_key {
-            _watcher = None; // drop old watcher
+            _watcher = None;
             if let Some((ref branch, ref root_path)) = desired {
                 match FileWatcher::new(Path::new(root_path), 250, tx.clone()) {
                     Ok(w) => {
@@ -421,8 +369,6 @@ pub fn run_active_branch_watcher(
             profile_log::bump_desktop_revision(&watcher_desktop_rev, "watcher_status");
         }
 
-        // Drain any pending watch events. Coalesce — we only need to
-        // know "something changed" to trigger one refresh.
         let mut got_event = false;
         let mut next = rx.recv_timeout(poll_interval(window)).ok();
         while let Some(WatchEvent::FilesChanged(paths)) = next {
@@ -446,10 +392,6 @@ fn poll_interval(window: Window) -> Duration {
     }
 }
 
-/// The branch-base probe, on the same cadence. It reads its target from the
-/// registry and the content (`watcher::probe_target`), and posts origin's tip
-/// of a branch view's base and the PR list's head for the checkout to the
-/// tab's actor, whose content then carries the stale mark and the divergence.
 pub fn spawn_base_probe(
     service: Arc<ServiceHost>,
     git: Arc<dyn Git>,
@@ -459,8 +401,6 @@ pub fn spawn_base_probe(
         let mut interval = PROBE_INTERVAL_SECS;
         loop {
             let probed = probe_target(&service).map(|target| {
-                // A failed read keeps the tip the content holds and backs
-                // off; the PR head still posts.
                 let read = target
                     .base
                     .as_deref()
@@ -483,9 +423,6 @@ pub fn spawn_base_probe(
             if probed.is_none() {
                 interval = PROBE_INTERVAL_SECS;
             }
-            // Sleeps the interval, and probes again within a second when
-            // another tab becomes active, or while the active one has not
-            // loaded yet.
             for _ in 0..interval {
                 std::thread::sleep(std::time::Duration::from_secs(1));
                 if service.registry().tabs_view().active != probed {
@@ -496,23 +433,11 @@ pub fn spawn_base_probe(
     });
 }
 
-/// Base cadence for the branch-base staleness probe: one `git ls-remote` a
-/// minute while origin's tip is moving.
 const PROBE_INTERVAL_SECS: u64 = 60;
 
-/// Ceiling the probe backs off to while that tip stays put.
 const PROBE_MAX_INTERVAL_SECS: u64 = 300;
 
-/// Next probe interval in seconds.
-///
-/// The probe is a network call on a loop that runs for the whole session, and a
-/// review can sit on one branch for hours. Backing off while the tip is
-/// unchanged bounds that steady-state traffic to a probe every five minutes.
-///
-/// The cost of that: once backed off, a change is only *noticed* at the next
-/// probe, so a branch that starts moving after a long idle wait is up to
-/// `PROBE_MAX_INTERVAL_SECS` away from being seen. The snap back to the base
-/// cadence happens on detection, not on the change itself.
+// ADR 0127
 fn next_probe_interval_secs(current: u64, changed: bool) -> u64 {
     if changed {
         PROBE_INTERVAL_SECS

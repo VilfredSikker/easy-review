@@ -38,11 +38,6 @@ export class RiskAdapter {
     return (await this.load(target, paths)).rules;
   }
 
-  /**
-   * Whether a push moved `target`'s `risk(key)` past the version its last load
-   * read, as an importance run's reload does; the Risks tab then loads again.
-   * Reactive. Always false before a load.
-   */
   pushed(target: RiskTarget): boolean {
     const read = this.read.get(targetId(target));
     if (!read) return false;
@@ -53,7 +48,6 @@ export class RiskAdapter {
   private async loadResource(target: RiskTarget, paths: string[]): Promise<RiskView> {
     const ack = await this.deps.store.send({ kind: "load_risk", ...target, paths });
     const key = riskKey(ack.created ?? "");
-    // A repo's key stays shown once read, so a later push keeps it fresh.
     if (!this.shown.has(ack.created ?? "")) {
       this.shown.add(ack.created ?? "");
       this.deps.store.show(key);

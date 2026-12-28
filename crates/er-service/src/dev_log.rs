@@ -11,12 +11,17 @@ pub fn init_filter(groups: Option<Vec<String>>) {
 }
 
 pub fn shows_all() -> bool {
-    matches!(FILTER.get(), None | Some(None))
+    matches!(FILTER.get(), Some(None))
 }
 
 pub fn enabled(group: &str) -> bool {
-    match FILTER.get() {
-        None | Some(None) => true,
+    enabled_in(FILTER.get(), group)
+}
+
+fn enabled_in(filter: Option<&Option<Vec<String>>>, group: &str) -> bool {
+    match filter {
+        None => false,
+        Some(None) => true,
         Some(Some(groups)) => groups.iter().any(|g| g == group),
     }
 }
@@ -93,6 +98,15 @@ mod tests {
     fn normalize_all_wildcards() {
         assert!(normalize_groups(Some(vec!["*".into()])).is_none());
         assert!(normalize_groups(Some(vec!["all".into()])).is_none());
+    }
+
+    #[test]
+    fn a_process_that_never_set_the_filter_logs_nothing() {
+        assert!(!enabled_in(None, GROUP_ARENA));
+        assert!(enabled_in(Some(&None), GROUP_ARENA));
+        let arena_only = Some(vec![GROUP_ARENA.to_string()]);
+        assert!(enabled_in(Some(&arena_only), GROUP_ARENA));
+        assert!(!enabled_in(Some(&arena_only), GROUP_APP));
     }
 
     #[test]

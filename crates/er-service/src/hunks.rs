@@ -1,7 +1,3 @@
-//! `hunks(tab, path, hash)`: one file's hunks, named by the hash of its own
-//! lines (ADR 0013). Threads are not part of them, so a comment moves the
-//! tab's annotations and never a file's hash.
-
 use er_core::diff::{DiffFile, LineType};
 use er_core::file_rows::{file_lines_key, stub_key};
 use er_protocol as wire;
@@ -15,14 +11,10 @@ pub enum HunkRead {
     Stale,
 }
 
-/// Whether `file` is listed but not parsed yet. A file with no +/- lines (a
-/// pure rename, a mode change) never parses into hunks, so it is never a stub.
 pub fn is_stub(content: &TabContent, file: &DiffFile) -> bool {
     content.diff.meta.lazy && file.hunks.is_empty() && !file.compacted && file.adds + file.dels > 0
 }
 
-/// The hash `diff(tab)` names for `file`. An unparsed stub has no lines to
-/// hash, so it is named by its section of the raw diff, which a rewrite moves.
 pub fn row_hash(content: &TabContent, file: &DiffFile) -> String {
     if is_stub(content, file) {
         stub_hash(content, &file.path)
@@ -42,9 +34,6 @@ fn section<'a>(content: &'a TabContent, path: &str) -> Option<&'a str> {
         .get(header.byte_offset..header.byte_offset + header.byte_length)
 }
 
-/// `path`'s hunks in `content` when `hash` names them. A parsed file
-/// answers its own hash, and the hash its stub had in the same raw diff, since
-/// a page can ask by the row it read before the parse landed.
 pub fn read_hunks(content: &TabContent, path: &str, hash: &str) -> HunkRead {
     let Some(file) = content.diff.files.iter().find(|file| file.path == path) else {
         return HunkRead::Stale;

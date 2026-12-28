@@ -12,8 +12,6 @@ export const tabsResource = new TabsAdapter({
   stale: (row, isActive) => tabIsStale(resources, row, isActive),
 });
 
-// The tab commands, the opens and the prefetches go through er_send; every
-// other command keeps its path.
 nameShownTab(() => tabsResource.activeKey);
 app.routeCmds((command, args) => tabsResource.route(command, args));
 routePrefetches((command, args) => tabsResource.route(command, args) ?? Promise.resolve());

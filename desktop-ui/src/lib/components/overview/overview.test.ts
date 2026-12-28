@@ -166,8 +166,19 @@ describe("overview writes", () => {
     const src = read("OverviewActivity.svelte");
     const fn = src.slice(src.indexOf("async function comment"), src.indexOf("</script>"));
     expect(fn).toContain("{ throwOnError: true }");
+    expect(fn).toContain("() => true,\n      () => false,");
+    expect(fn).toContain('draft = "";');
     expect(fn.indexOf('draft = "";')).toBeGreaterThan(fn.indexOf('await app.cmd("post_github_pr_comment"'));
-    expect(fn.indexOf('draft = "";')).toBeLessThan(fn.indexOf("catch"));
+  });
+
+  it("posts a draft under one client id across retries and takes a new one after it lands", () => {
+    const src = read("OverviewActivity.svelte");
+    const fn = src.slice(src.indexOf("async function comment"), src.indexOf("</script>"));
+    expect(fn).toContain("draftId ??= newCommentClientId();");
+    expect(fn).toContain('app.cmd("post_github_pr_comment", { body, id: draftId }');
+    const landed = fn.slice(fn.indexOf("if (posted) {"));
+    expect(landed.slice(0, landed.indexOf("}"))).toContain("draftId = null;");
+    expect(fn.indexOf("draftId ??=")).toBeLessThan(fn.indexOf('await app.cmd("post_github_pr_comment"'));
   });
 
   it("opens a pillar as a ?pillar= link to the Tour page, with no set_mode", () => {
@@ -197,8 +208,6 @@ describe("overview jumps", () => {
     return src.slice(start, next === -1 ? undefined : next);
   }
 
-  // These cards used to sit beside the diff; on the Overview no diff is
-  // mounted, so a jump that only selects a file changes nothing on screen.
   it.each([
     ["../overviewFileOpen.ts", "export async function openOverviewFile", 'await app.cmd("select_file"'],
     ["ChecklistCard.svelte", "async function jumpToFile", 'await app.cmd("select_file"'],

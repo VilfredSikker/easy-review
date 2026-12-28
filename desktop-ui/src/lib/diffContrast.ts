@@ -1,19 +1,3 @@
-/**
- * Keep syntax token colors readable on diff add/del backgrounds.
- *
- * Shiki tokenizes against its own editor background, but the diff view renders
- * those tokens over the app theme's tinted add/del line backgrounds — and, for
- * changed words, over an even darker/saturated highlight box. Muted tones
- * (comments) and saturated tones (strings, keywords) routinely drop below a
- * legible contrast there, worst of all on light themes: a faint gray comment
- * over a green "changed word" box measures ~1.4:1.
- *
- * This nudges any token color toward black or white — hue preserved — only as
- * far as needed to clear the WCAG AA threshold against the actual background
- * it lands on. A static hex→hex table cannot cover every theme x background
- * pair. Colors that already pass are returned untouched, so the native palette
- * survives wherever it is already readable.
- */
 import type { AppTheme } from "./themes";
 
 export type DiffBgKind = "add" | "del" | "context";
@@ -22,13 +6,8 @@ export function diffBgKind(kind: string): DiffBgKind {
   return kind === "add" || kind === "del" ? kind : "context";
 }
 
-/** WCAG AA contrast for normal-size text. Diff code is not "large text". */
 const TARGET_CONTRAST = 4.5;
 
-/**
- * sRGB luminance at which pure black and pure white yield equal contrast — the
- * principled crossover for deciding whether to darken or lighten a token.
- */
 const DARKEN_ABOVE = 0.179;
 
 type Rgb = [number, number, number];
@@ -76,18 +55,10 @@ export function contrastRatio(a: string, b: string): number {
   return contrast(ra, rb);
 }
 
-/**
- * Move `fg` toward black (light bg) or white (dark bg), preserving hue, only as
- * far as needed to reach `target` contrast against `bg`. Binary search on the
- * blend amount; the extremes (black/white) clear AA on every diff background we
- * ship, so this always converges.
- */
 function nudgeToContrast(fg: Rgb, bg: Rgb, target: number): Rgb {
   if (contrast(fg, bg) >= target) return fg;
   const darken = relLuminance(bg) >= DARKEN_ABOVE;
-  // Round inside the search so contrast is measured on the integer color that
-  // is actually emitted — otherwise rounding can drop the result below target.
-  const blend = (t: number): Rgb =>
+  const blendAsEmitted = (t: number): Rgb =>
     darken
       ? [Math.round(fg[0] * (1 - t)), Math.round(fg[1] * (1 - t)), Math.round(fg[2] * (1 - t))]
       : [
@@ -101,7 +72,7 @@ function nudgeToContrast(fg: Rgb, bg: Rgb, target: number): Rgb {
   let best = darken ? ([0, 0, 0] as Rgb) : ([255, 255, 255] as Rgb);
   for (let i = 0; i < 22; i++) {
     const t = (lo + hi) / 2;
-    const cand = blend(t);
+    const cand = blendAsEmitted(t);
     if (contrast(cand, bg) >= target) {
       best = cand;
       hi = t;
@@ -120,13 +91,7 @@ function backgroundFor(theme: AppTheme, kind: DiffBgKind, changed: boolean): str
 
 const cache = new Map<string, string>();
 
-/**
- * Readability-corrected color for a syntax token rendered on a diff line.
- *
- * `context` lines (and lines with no diff tint) are left as-is — the native
- * syntax palette is calibrated for them. Only add/del backgrounds, and the
- * darker changed-word box on top of them, get corrected.
- */
+// ADR 0176
 export function correctSyntaxColor(
   color: string | undefined,
   theme: AppTheme,

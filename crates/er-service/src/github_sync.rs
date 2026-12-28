@@ -15,8 +15,6 @@ use crate::protocol::{Event, PrRef, Reply, SyncSource, TabContext};
 
 pub(crate) enum Fetched {
     CommentSync(Box<WrittenSync>),
-    /// The viewer's pending review. `changed` when the effect wrote to it
-    /// before reading it back; a plain read publishes nothing.
     PendingReview {
         context: TabContext,
         pr: PrRef,
@@ -27,7 +25,6 @@ pub(crate) enum Fetched {
         context: TabContext,
         pr: PrRef,
     },
-    /// A PR-level comment, or a bare decision when `decision`, was posted.
     Posted {
         context: TabContext,
         pr: PrRef,
@@ -111,8 +108,6 @@ pub(crate) fn post_context(ctx: &TabContext) -> CommentPostContext {
     }
 }
 
-/// The tab's PR, resolved through the ports the way a comment create
-/// resolves it.
 pub(crate) fn pr_target(deps: &WorkspaceDeps, ctx: &TabContext) -> Result<PrRef, WorkspaceError> {
     pr_target_with(deps, &*deps.ports().github, ctx)
 }
@@ -187,8 +182,6 @@ fn diff_at_head(
     Ok(raw)
 }
 
-/// Reads the tab's PR comments and overview. The diff the comments anchor to
-/// is read here through the ports, so the command carries only the tab.
 pub(crate) fn fetch_sync(
     deps: &WorkspaceDeps,
     context: TabContext,
@@ -218,8 +211,6 @@ pub(crate) fn fetch_sync(
         _ => fetch_raw_with(&ports, &context)?,
     };
     let anchor_hash = er_core::hash::compute_diff_hash(&raw);
-    // The fetched diff is the branch diff on a branch tab; a staged or
-    // unstaged tab keeps the branch hash it was given.
     let diff_hash = if context.scope == "branch" || context.branch_diff_hash.is_empty() {
         anchor_hash.clone()
     } else {
@@ -258,8 +249,6 @@ pub(crate) fn fetch_sync(
     };
     let fetched = fetch_comment_sync(&sync, use_cache)?;
     if matches!(source, SyncSource::Background { .. }) {
-        // This read supersedes any cached bundle, so a manual pull within the
-        // bundle's lifetime cannot go back to an older one.
         github.invalidate_comments();
     }
     let written = apply_comment_sync(&store, &sync, fetched)

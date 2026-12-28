@@ -128,6 +128,60 @@ impl RouteSet {
     }
 }
 
+#[derive(Debug, Clone)]
+pub struct RouteTable<O> {
+    routes: Vec<((bool, usize), O, Vec<Pattern>)>,
+}
+
+impl<O> Default for RouteTable<O> {
+    fn default() -> Self {
+        Self { routes: Vec::new() }
+    }
+}
+
+impl<O: Clone> RouteTable<O> {
+    pub fn new<R: AsRef<[String]>>(routes_by_owner: &[(O, R)]) -> Self {
+        Self::from_owners(
+            routes_by_owner
+                .iter()
+                .map(|(owner, routes)| (owner.clone(), routes.as_ref())),
+        )
+    }
+}
+
+impl<O> RouteTable<O> {
+    pub fn from_owners<'r, I>(routes_by_owner: I) -> Self
+    where
+        I: IntoIterator<Item = (O, &'r [String])>,
+        O: Clone,
+    {
+        let routes = routes_by_owner
+            .into_iter()
+            .flat_map(|(owner, routes)| {
+                routes.iter().filter_map(move |route| {
+                    compile(route)
+                        .ok()
+                        .map(|patterns| (specificity(route), owner.clone(), patterns))
+                })
+            })
+            .collect();
+        Self { routes }
+    }
+
+    pub fn owner_of(&self, path: &str) -> Option<&O> {
+        let mut best: Option<((bool, usize), &O)> = None;
+        for (score, owner, patterns) in &self.routes {
+            if best.is_some_and(|(top, _)| *score <= top) {
+                continue;
+            }
+            if matches(patterns, path) {
+                best = Some((*score, owner));
+            }
+        }
+        best.map(|(_, owner)| owner)
+    }
+}
+
 pub fn owner_of<'a, O, R: AsRef<[String]>>(
     path: &str,
     routes_by_owner: &'a [(O, R)],
@@ -162,6 +216,30 @@ mod tests {
             .iter()
             .map(|path| owner_of(path, table).copied().unwrap_or("unassigned"))
             .collect()
+    }
+
+    #[test]
+    fn a_built_table_answers_each_path_as_the_one_shot_lookup_does() {
+        let table = table(&[
+            ("broad", &["src/**", "{bad"]),
+            ("narrow", &["src/web/{a,b}.ts"]),
+            ("exact", &["src/api/main.rs"]),
+            ("tie", &["src/**"]),
+        ]);
+        let built = RouteTable::new(&table);
+        for path in [
+            "src/api/main.rs",
+            "src/api/lib.rs",
+            "src/web/a.ts",
+            "src/other.rs",
+            "docs/x.md",
+        ] {
+            assert_eq!(built.owner_of(path), owner_of(path, &table), "{path}");
+        }
+        assert_eq!(built.owner_of("src/api/main.rs"), Some(&"exact"));
+        assert_eq!(built.owner_of("src/web/a.ts"), Some(&"narrow"));
+        assert_eq!(built.owner_of("src/other.rs"), Some(&"broad"));
+        assert_eq!(built.owner_of("docs/x.md"), None);
     }
 
     #[test]

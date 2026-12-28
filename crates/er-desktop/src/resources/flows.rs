@@ -1,9 +1,3 @@
-//! The review flows on `er_send` and `er_fetch`. A control names the tab
-//! the page painted and the bucket it painted for it; `flow_service`
-//! resolves the tab in the registry and builds the context from its content,
-//! `jobs` carries every started actor's flows, so the page
-//! reads a flow from there and a flow's run on each fetch.
-
 use er_protocol::{
     Ack, ArenaRun, Command, ErError, ErErrorKind, Resource, ResourceChanged, ResourceKey,
     ResourceVersion, ReviewFlowAction,
@@ -28,9 +22,6 @@ pub fn run(
     Ok((0, Resource::ReviewFlowRun(ArenaRun { json })))
 }
 
-/// Applies `command` when it is a review-flow command. The `Ack` names
-/// `jobs`, which holds the flows, and the tab's `annotations(tab)`, which
-/// an acceptance moves.
 pub fn apply(desktop: &DesktopState, command: Command) -> Routed {
     let Command::ReviewFlow {
         tab,

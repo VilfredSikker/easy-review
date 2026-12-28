@@ -1,3 +1,4 @@
+// ADR 0177
 import type { ThreadView } from "./pageTypes";
 
 export interface CommentVisibility {
@@ -10,7 +11,6 @@ export interface CommentVisibility {
   hideNotes: boolean;
 }
 
-/** App default: hide resolved + outdated in the Branch panel / badge. */
 export const DEFAULT_COMMENT_VISIBILITY: CommentVisibility = {
   hideAll: false,
   hideResolved: true,
@@ -21,7 +21,6 @@ export const DEFAULT_COMMENT_VISIBILITY: CommentVisibility = {
   hideNotes: false,
 };
 
-/** All annotations visible — used as a fallback in diff annotation helpers. */
 export const ALL_VISIBLE: CommentVisibility = {
   hideAll: false,
   hideResolved: false,
@@ -32,22 +31,12 @@ export const ALL_VISIBLE: CommentVisibility = {
   hideNotes: false,
 };
 
-/** Top-level GitHub comment threads (Branch tab badge / CommentsCard). */
 export function commentThreads(threads: ThreadView[] | undefined | null): ThreadView[] {
   return threads?.filter((t) => t.kind === "comment") ?? [];
 }
 
 type DiffFiles = { hunks: { threads: ThreadView[] }[] }[] | null | undefined;
 
-/**
- * GitHub comment threads for the Comments panel / Branch badge.
- *
- * Inline diff rows render `file.hunks[].threads`, and the panel must read the
- * same copy. The two can disagree (differential snapshots splice old hunks
- * while replacing AI), which shows comments in the diff and hides them in the
- * panel. Prefer the hunk copy when both exist so the panel matches what the
- * user is scrolling.
- */
 export function commentThreadsFromDiff(
   aiThreads: ThreadView[] | undefined | null,
   files?: DiffFiles,
@@ -72,10 +61,6 @@ export function commentThreadsFromDiff(
   return out;
 }
 
-/**
- * Comment threads visible under the current hide-resolved / hide-outdated /
- * hide-all filters. Branch badge and CommentsCard must use the same set.
- */
 export function visibleCommentThreads(
   threads: ThreadView[] | undefined | null,
   visibility: CommentVisibility,
@@ -90,8 +75,6 @@ export function visibleCommentThreads(
   );
 }
 
-/** Toggle one Comments-panel filter. Clearing Hide all when the user
- *  flips Hide outdated / Hide resolved, otherwise those clicks are no-ops. */
 export function toggleCommentFilter(
   current: CommentVisibility,
   key: "hideOutdated" | "hideResolved" | "hideAll",
@@ -102,9 +85,6 @@ export function toggleCommentFilter(
   return { ...current, [key]: !current[key], hideAll: false };
 }
 
-/** Empty-state copy for the Comments panel. Distinguishes Hide all from
- *  the resolved/outdated filters so the user is told the filter that
- *  actually emptied the list. */
 export function hiddenCommentsHint(hiddenCount: number, visibility: CommentVisibility): string {
   const n = `${hiddenCount} comment${hiddenCount === 1 ? "" : "s"} hidden`;
   if (visibility.hideAll) {
@@ -121,23 +101,15 @@ type KindKey =
   | "hideResolved"
   | "hideOutdated";
 
-/** Whether the diff draws this annotation kind (or resolved / outdated
- *  comments). `hideAll` overrides every other setting, so a ticked row must
- *  not claim otherwise. */
 export function kindShown(vis: CommentVisibility, key: KindKey): boolean {
   return !vis.hideAll && !vis[key];
 }
 
-/** The change one click on a display-menu row makes. Under `hideAll` the
- *  click shows that row's annotations and lifts `hideAll`: the menu has no other control for
- *  it, and a stored `hideAll` would otherwise hide every annotation for good. */
 export function toggleKindShown(vis: CommentVisibility, key: KindKey): Partial<CommentVisibility> {
   if (vis.hideAll) return { hideAll: false, [key]: false };
   return { [key]: !vis[key] };
 }
 
-/** Resolved and outdated GitHub comment threads, for the display-menu rows
- *  that show or hide them. A thread that is both counts in each. */
 export function commentFilterCounts(
   threads: ThreadView[] | undefined | null,
   files?: DiffFiles,
@@ -149,8 +121,6 @@ export function commentFilterCounts(
   };
 }
 
-/** The Comments tab's note for GitHub comments the visibility settings hide.
- *  Names the setting doing the hiding and where to change it. */
 export function hiddenGithubHint(hidden: number, vis: CommentVisibility): string {
   const n = `${hidden} GitHub comment${hidden === 1 ? "" : "s"} hidden`;
   if (vis.hideAll) return `${n}: all annotations are hidden. Tick Comments in the display menu to show them.`;

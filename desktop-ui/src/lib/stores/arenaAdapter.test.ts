@@ -100,3 +100,28 @@ describe("ArenaAdapter", () => {
     expect(invoked).toEqual([]);
   });
 });
+
+describe("runsMark", () => {
+  const job = (thinking: string[], done: string[]) => ({
+    run_id: "run-1",
+    er_dir: "/bucket",
+    status: { running: { round: 1 } },
+    progress: { round: 1, total_rounds: 2, phase: "review", thinking, done },
+  });
+  const marked = (runs: ReturnType<typeof job>[]) =>
+    new ArenaAdapter({
+      activeKey: () => TAB,
+      store: {
+        get: (key: ResourceKey) => ({ key, version: 1, value: { ...RUNNING, arena_runs: runs } }) as never,
+        send: async () => ({ changed: [], created: null }),
+      },
+      client: { fetch: async () => [] },
+    }).runsMark(["run-1"]);
+
+  it("holds through a progress tick and moves when a reviewer finishes or the run leaves jobs", () => {
+    const before = marked([job(["fake-1"], [])]);
+    expect(marked([job(["fake-1", "fake-2"], [])])).toBe(before);
+    expect(marked([job(["fake-2"], ["fake-1"])])).not.toBe(before);
+    expect(marked([])).not.toBe(before);
+  });
+});

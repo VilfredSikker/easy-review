@@ -2,6 +2,8 @@ import { describe, expect, it } from "bun:test";
 import { MAX_DRAWN_LINE_CHARS } from "./lineWrap";
 import {
   buildHighlightSides,
+  highlightableText,
+  highlightRequest,
   withHunkSpansIfChanged,
   cacheWouldImproveFile,
   fileHasColoredSpans,
@@ -215,5 +217,25 @@ describe("buildHighlightSides", () => {
     );
     expect(newSide.texts).toEqual(["", "ok"]);
     expect(oldSide.texts).toEqual([""]);
+  });
+});
+
+describe("highlightableText", () => {
+  it("blanks a line too long to draw, so one huge fence line cannot hold the worker", () => {
+    expect(highlightableText("x".repeat(MAX_DRAWN_LINE_CHARS + 1))).toBe("");
+    expect(highlightableText("const a = 1;")).toBe("const a = 1;");
+  });
+});
+
+describe("highlightRequest", () => {
+  it("posts long lines blank so the worker never tokenises them", () => {
+    const long = "x".repeat(MAX_DRAWN_LINE_CHARS + 1);
+    expect(highlightRequest(7, ["const a = 1;", long], "ts", "one-dark-pro")).toEqual({
+      kind: "highlight",
+      id: 7,
+      lang: "ts",
+      themeName: "one-dark-pro",
+      lines: ["const a = 1;", ""],
+    });
   });
 });

@@ -1,3 +1,4 @@
+use crate::routes::RouteTable;
 use serde_json::Value;
 use std::fmt;
 
@@ -88,6 +89,7 @@ pub struct ArchFacts {
     pub(super) exceptions: Vec<Exception>,
     pub(super) change: Option<Change>,
     pub warnings: Vec<String>,
+    routes: RouteTable<usize>,
 }
 
 #[derive(Debug, Clone)]
@@ -132,12 +134,19 @@ impl ArchFacts {
             _ => Vec::new(),
         };
         let files: Vec<SourceFile> = files.iter().map(source_file).collect();
+        let parts: Vec<Part> = parts.iter().filter(|p| p.is_object()).map(part).collect();
+        let routes = RouteTable::from_owners(
+            parts
+                .iter()
+                .enumerate()
+                .map(|(index, part)| (index, part.paths.as_slice())),
+        );
         Ok(Self {
             extractor_version: nested(&doc, "extractor", "version"),
             commit: nested(&doc, "repo", "commit"),
             declared_layers,
             inferred_layers: strings(doc.get("inferredLayers")),
-            parts: parts.iter().filter(|p| p.is_object()).map(part).collect(),
+            parts,
             groups: list(model.get("groups")).iter().filter_map(group).collect(),
             externals: list(doc.get("externals"))
                 .iter()
@@ -175,6 +184,7 @@ impl ArchFacts {
                 .map(|change| parse_change(change, files.len())),
             warnings: strings(doc.get("warnings")),
             files,
+            routes,
         })
     }
 
@@ -189,12 +199,8 @@ impl ArchFacts {
 
     #[must_use]
     pub fn owner_of(&self, path: &str) -> Option<&str> {
-        let routes: Vec<(&str, &[String])> = self
-            .parts
-            .iter()
-            .map(|part| (part.id.as_str(), part.paths.as_slice()))
-            .collect();
-        crate::routes::owner_of(path, &routes).copied()
+        let &index = self.routes.owner_of(path)?;
+        self.parts.get(index).map(|part| part.id.as_str())
     }
 }
 

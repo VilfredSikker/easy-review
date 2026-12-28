@@ -16,4 +16,13 @@ export function sentPromoteBody(body: string, initial: string): string | null {
   return body === initial ? null : body;
 }
 
+export interface PromoteSeed {
+  sourceId: string;
+  body: string;
+}
+
+export function reseededPromoteBody(draft: string, seeded: PromoteSeed, incoming: PromoteSeed): string {
+  return incoming.sourceId !== seeded.sourceId || draft === seeded.body ? incoming.body : draft;
+}
+
 export const FIX_APPLIED_NOTICE = "Fix applied; the finding is marked fixed";

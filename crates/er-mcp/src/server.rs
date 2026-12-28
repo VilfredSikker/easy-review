@@ -45,7 +45,9 @@ pub struct ErMcp {
 
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
 pub struct PrRefFields {
-    /// Universal ref: PR URL, worktree path, `owner/repo`, `owner/repo#N`, branch name, or bare PR number.
+    #[schemars(
+        description = "Universal ref: PR URL, worktree path, `owner/repo`, `owner/repo#N`, branch name, or bare PR number."
+    )]
     #[serde(default)]
     pub r#ref: Option<String>,
     #[serde(default)]
@@ -70,11 +72,12 @@ pub struct PrsQueryArgs {
     pub target: PrRefFields,
     #[serde(default)]
     pub cross_repo: Option<bool>,
-    /// `priority` | `smallest` | `updated` (default `priority`).
+    #[schemars(description = "`priority` | `smallest` | `updated` (default `priority`).")]
     #[serde(default)]
     pub sort: Option<String>,
-    /// `review_debt` | `stale` | `blocked` | `failing_ci` | `ready` | `outdated` |
-    /// `waiting_on_author` | `addressed` | `draft` | `approved` | `merge_ready`.
+    #[schemars(
+        description = "`review_debt` | `stale` | `blocked` | `failing_ci` | `ready` | `outdated` |\n`waiting_on_author` | `addressed` | `draft` | `approved` | `merge_ready`."
+    )]
     #[serde(default)]
     pub filter: Option<String>,
     #[serde(default)]
@@ -93,7 +96,9 @@ pub struct PrsQueryArgs {
 pub struct PrStatsArgs {
     #[serde(flatten)]
     pub target: PrRefFields,
-    /// Compare multiple PR numbers in one repo (max 12). When set, `target.number` is ignored.
+    #[schemars(
+        description = "Compare multiple PR numbers in one repo (max 12). When set, `target.number` is ignored."
+    )]
     #[serde(default)]
     pub numbers: Option<Vec<u64>>,
     #[serde(default)]
@@ -126,10 +131,12 @@ pub struct PrUploadArgs {
 pub struct PrGuideArgs {
     #[serde(flatten)]
     pub target: PrRefFields,
-    /// `prepare` (default) fetches diff + tour spec; `upload` writes tour.json.
+    #[schemars(
+        description = "`prepare` (default) fetches diff + tour spec; `upload` writes tour.json."
+    )]
     #[serde(default)]
     pub action: Option<String>,
-    /// Required for `upload`: `{ "tour.json": "..." }`.
+    #[schemars(description = "Required for `upload`: `{ \"tour.json\": \"...\" }`.")]
     #[serde(default)]
     pub files: Option<BTreeMap<String, String>>,
     #[serde(default)]
@@ -146,19 +153,24 @@ pub struct PrSummarizeArgs {
 pub struct PrDiagramArgs {
     #[serde(flatten)]
     pub target: PrRefFields,
-    /// `list` (default) fetches existing diagrams; `prepare` fetches diff + prompt for
-    /// one kind; `upload` writes the diagram JSON.
+    #[schemars(
+        description = "`list` (default) fetches existing diagrams; `prepare` fetches diff + prompt for\none kind; `upload` writes the diagram JSON."
+    )]
     #[serde(default)]
     pub action: Option<String>,
-    /// Required for `prepare`/`upload`: `mental-model` | `subsystems` | `flows` | `custom`.
+    #[schemars(
+        description = "Required for `prepare`/`upload`: `mental-model` | `subsystems` | `flows` | `custom`."
+    )]
     #[serde(default)]
     pub kind: Option<String>,
-    /// For `kind=custom`: the diagram instructions (required on `prepare`; pinned onto
-    /// the sidecar on `upload`, overriding whatever `prompt` the uploaded JSON carries).
+    #[schemars(
+        description = "For `kind=custom`: the diagram instructions (required on `prepare`; pinned onto\nthe sidecar on `upload`, overriding whatever `prompt` the uploaded JSON carries)."
+    )]
     #[serde(default)]
     pub prompt: Option<String>,
-    /// Required for `upload`: exactly one entry, `{ "<output_file>": "<diagram JSON>" }`
-    /// using the filename from `action=prepare`'s `kit.output_file`.
+    #[schemars(
+        description = "Required for `upload`: exactly one entry, `{ \"<output_file>\": \"<diagram JSON>\" }`\nusing the filename from `action=prepare`'s `kit.output_file`."
+    )]
     #[serde(default)]
     pub files: Option<BTreeMap<String, String>>,
     #[serde(default)]
@@ -169,7 +181,9 @@ pub struct PrDiagramArgs {
 pub struct PrFeedbackGetArgs {
     #[serde(flatten)]
     pub target: PrRefFields,
-    /// `pr` (default) or `local` for the current checked-out branch's branch bucket.
+    #[schemars(
+        description = "`pr` (default) or `local` for the current checked-out branch's branch bucket."
+    )]
     #[serde(default)]
     pub bucket: Option<String>,
     #[serde(default)]
@@ -196,10 +210,12 @@ pub struct PrBrowserAnnotationsArgs {
 pub struct PrFeedbackReplyArgs {
     #[serde(flatten)]
     pub target: PrRefFields,
-    /// `pr` (default) or `local` for the current checked-out branch's branch bucket.
+    #[schemars(
+        description = "`pr` (default) or `local` for the current checked-out branch's branch bucket."
+    )]
     #[serde(default)]
     pub bucket: Option<String>,
-    /// `question` | `note` | `finding`.
+    #[schemars(description = "`question` | `note` | `finding`.")]
     pub r#type: String,
     pub id: String,
     pub text: String,
@@ -211,12 +227,14 @@ pub struct PrFeedbackReplyArgs {
 pub struct PrFeedbackResolveArgs {
     #[serde(flatten)]
     pub target: PrRefFields,
-    /// `pr` (default) or `local` for the current checked-out branch's branch bucket.
+    #[schemars(
+        description = "`pr` (default) or `local` for the current checked-out branch's branch bucket."
+    )]
     #[serde(default)]
     pub bucket: Option<String>,
-    /// `question` | `note`. Findings are not resolvable here.
+    #[schemars(description = "`question` | `note`. Findings are not resolvable here.")]
     pub r#type: String,
-    /// Top-level thread id from `pr_feedback_get`, not a reply id.
+    #[schemars(description = "Top-level thread id from `pr_feedback_get`, not a reply id.")]
     pub id: String,
     #[schemars(
         description = "Optional sha (7 to 64 hex digits) of the commit that settled the item. It must be one of the PR's commits; on bucket=local a commit not pushed yet also counts when it is reachable from the checked-out HEAD and not from origin/<the PR's base branch>. Anything else, or a base that cannot be read, refuses the resolve. It is stored in full."
@@ -240,9 +258,9 @@ pub struct PrItemsGetArgs {
 pub struct PrSavedArgs {
     #[serde(flatten)]
     pub target: PrRefFields,
-    /// `pin` | `unpin` | `list`.
+    #[schemars(description = "`pin` | `unpin` | `list`.")]
     pub action: String,
-    /// For `list`: `pinned` | `artifacts` | `all` (default `all`).
+    #[schemars(description = "For `list`: `pinned` | `artifacts` | `all` (default `all`).")]
     #[serde(default)]
     pub source: Option<String>,
     #[serde(default)]
@@ -460,6 +478,27 @@ async fn load_queue(
     Ok((owner, name, project_name, prs))
 }
 
+const ENRICH_CONCURRENCY: usize = 4;
+
+fn bounded_blocking<R, F>(
+    gate: &std::sync::Arc<tokio::sync::Semaphore>,
+    work: F,
+) -> tokio::task::JoinHandle<Option<R>>
+where
+    F: FnOnce() -> R + Send + 'static,
+    R: Send + 'static,
+{
+    let gate = std::sync::Arc::clone(gate);
+    tokio::spawn(async move {
+        let _permit = gate.acquire_owned().await.ok()?;
+        tokio::task::spawn_blocking(work).await.ok()
+    })
+}
+
+fn enrich_gate() -> std::sync::Arc<tokio::sync::Semaphore> {
+    std::sync::Arc::new(tokio::sync::Semaphore::new(ENRICH_CONCURRENCY))
+}
+
 async fn enrich_production_lines(
     ports: &Ports,
     owner: &str,
@@ -467,26 +506,27 @@ async fn enrich_production_lines(
     prs: &mut [QueuePr],
     max_enrich: usize,
 ) {
+    let gate = enrich_gate();
     let jobs: Vec<_> = prs
         .iter()
         .take(max_enrich)
         .map(|pr| {
             let owner = owner.to_string();
             let repo = repo.to_string();
-            let number = pr.number;
+            let queued = pr.clone();
             let ports = ports.clone();
             (
-                number,
-                tokio::task::spawn_blocking(move || {
-                    gh_pr_prod_diff_stats(&ports, &owner, &repo, number)
+                pr.number,
+                bounded_blocking(&gate, move || {
+                    headless::summary_production_lines(&ports, &owner, &repo, &queued)
                 }),
             )
         })
         .collect();
     let mut by_number = std::collections::HashMap::new();
     for (number, handle) in jobs {
-        if let Ok(Ok(stats)) = handle.await {
-            by_number.insert(number, stats.production.lines_changed() as u64);
+        if let Ok(Some(Ok(Some(lines)))) = handle.await {
+            by_number.insert(number, lines);
         }
     }
     for pr in prs.iter_mut().take(max_enrich) {
@@ -497,6 +537,7 @@ async fn enrich_production_lines(
 }
 
 async fn enrich_ci(ports: &Ports, owner: &str, repo: &str, prs: &mut [QueuePr], max_enrich: usize) {
+    let gate = enrich_gate();
     let jobs: Vec<_> = prs
         .iter()
         .take(max_enrich)
@@ -507,7 +548,7 @@ async fn enrich_ci(ports: &Ports, owner: &str, repo: &str, prs: &mut [QueuePr], 
             let ports = ports.clone();
             (
                 number,
-                tokio::task::spawn_blocking(move || {
+                bounded_blocking(&gate, move || {
                     headless::checks_state(&ports, &owner, &repo, number)
                 }),
             )
@@ -515,7 +556,7 @@ async fn enrich_ci(ports: &Ports, owner: &str, repo: &str, prs: &mut [QueuePr], 
         .collect();
     let mut by_number = std::collections::HashMap::new();
     for (number, handle) in jobs {
-        if let Ok(state) = handle.await {
+        if let Ok(Some(state)) = handle.await {
             by_number.insert(number, state);
         }
     }
@@ -739,6 +780,7 @@ async fn query_cross_repo(
     let mut tagged: Vec<TaggedRankedPr<'_>> = Vec::new();
     let mut batches: Vec<(String, String, String, Vec<QueuePr>)> = Vec::new();
 
+    let gate = enrich_gate();
     let mut list_jobs = Vec::new();
     for project in &file.projects {
         let Some(remote) = project.remote.as_deref() else {
@@ -750,12 +792,26 @@ async fn query_cross_repo(
         let project_name = project.name.clone();
         list_jobs.push((project_name, owner.clone(), name.clone(), {
             let ports = ports.clone();
-            tokio::task::spawn_blocking(move || headless::open_queue(&ports, &owner, &name, 50))
+            bounded_blocking(&gate, move || {
+                headless::open_queue(&ports, &owner, &name, 50)
+            })
         }));
     }
+    let mut skipped = Vec::new();
     for (project_name, owner, name, handle) in list_jobs {
-        let prs = handle.await.ok().and_then(|r| r.ok()).unwrap_or_default();
-        batches.push((project_name, owner, name, prs));
+        match handle.await {
+            Ok(Some(Ok(prs))) => batches.push((project_name, owner, name, prs)),
+            Ok(Some(Err(error))) => skipped.push(json!({
+                "project": project_name,
+                "repo": format!("{owner}/{name}"),
+                "error": format!("{error:#}"),
+            })),
+            Ok(None) | Err(_) => skipped.push(json!({
+                "project": project_name,
+                "repo": format!("{owner}/{name}"),
+                "error": "the PR list read did not finish",
+            })),
+        }
     }
 
     if args.production_lines.unwrap_or(false) {
@@ -786,6 +842,7 @@ async fn query_cross_repo(
         "projects_scanned": batches.len(),
         "limit": limit,
         "prs": tagged,
+        "skipped": skipped,
     }))
 }
 
@@ -834,10 +891,12 @@ impl ErMcp {
         &self,
         Parameters(args): Parameters<PrsQueryArgs>,
     ) -> Result<CallToolResult, McpError> {
+        // ADR 0206
+        let background = self.ports.background();
         let body = if args.cross_repo.unwrap_or(false) {
-            query_cross_repo(&self.ports, &args).await?
+            query_cross_repo(&background, &args).await?
         } else {
-            query_single_repo(&self.ports, &args).await?
+            query_single_repo(&background, &args).await?
         };
         text_json(&body)
     }
@@ -858,25 +917,25 @@ impl ErMcp {
             let (repo, project_id) = query_repo_args(&args.target);
             let (owner, name, project_name) =
                 projects::resolve_repo(repo, project_id).map_err(|e| tool_err(e.to_string()))?;
+            let background = self.ports.background();
             let mut rows = Vec::new();
             for number in numbers {
                 let owner_c = owner.clone();
                 let name_c = name.clone();
-                let ports = self.ports.clone();
+                let ports = background.clone();
                 let stats = tokio::task::spawn_blocking(move || {
                     gh_pr_prod_diff_stats(&ports, &owner_c, &name_c, number)
                 })
-                .await
-                .ok()
-                .and_then(|r| r.ok());
+                .await;
                 rows.push(match stats {
-                    Some(stats) => json!({
+                    Ok(Ok(stats)) => json!({
                         "number": number,
                         "production_lines": stats.production.lines_changed(),
                         "total_lines": stats.total.lines_changed(),
                         "production_files": stats.production.files,
                     }),
-                    None => json!({ "number": number, "error": "failed to fetch diff" }),
+                    Ok(Err(error)) => json!({ "number": number, "error": format!("{error:#}") }),
+                    Err(_) => json!({ "number": number, "error": "the diff read did not finish" }),
                 });
             }
             rows.sort_by_key(|row| {
@@ -1843,6 +1902,43 @@ mod tests {
     }
 
     #[test]
+    fn enrichment_runs_at_most_a_few_github_reads_at_once() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap();
+        let in_flight = std::sync::Arc::new(AtomicUsize::new(0));
+        let peak = std::sync::Arc::new(AtomicUsize::new(0));
+        let done = runtime.block_on(async {
+            let gate = enrich_gate();
+            let jobs: Vec<_> = (0..16)
+                .map(|_| {
+                    let in_flight = std::sync::Arc::clone(&in_flight);
+                    let peak = std::sync::Arc::clone(&peak);
+                    bounded_blocking(&gate, move || {
+                        let now = in_flight.fetch_add(1, Ordering::SeqCst) + 1;
+                        peak.fetch_max(now, Ordering::SeqCst);
+                        std::thread::sleep(std::time::Duration::from_millis(20));
+                        in_flight.fetch_sub(1, Ordering::SeqCst);
+                    })
+                })
+                .collect();
+            let mut done = 0;
+            for job in jobs {
+                if job.await.unwrap().is_some() {
+                    done += 1;
+                }
+            }
+            done
+        });
+        assert_eq!(done, 16);
+        let peak = peak.load(Ordering::SeqCst);
+        assert!(peak <= ENRICH_CONCURRENCY, "{peak} reads ran at once");
+    }
+
+    #[test]
     fn prs_query_lists_the_queue_through_the_github_port() {
         let github = std::sync::Arc::new(
             er_github::FakeGitHub::default()
@@ -1874,6 +1970,231 @@ mod tests {
             github.calls(),
             [r#"pr_list_queue(owner="acme", repo="widgets", state="open", limit=100)"#]
         );
+        assert_eq!(github.background_calls(), github.calls());
+    }
+
+    fn call_tool<F, T>(work: F) -> serde_json::Value
+    where
+        F: std::future::Future<Output = Result<CallToolResult, T>>,
+        T: std::fmt::Debug,
+    {
+        call_tool_seeded(|| {}, work)
+    }
+
+    fn call_tool_seeded<F, T>(seed: impl FnOnce(), work: F) -> serde_json::Value
+    where
+        F: std::future::Future<Output = Result<CallToolResult, T>>,
+        T: std::fmt::Debug,
+    {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap();
+        let root = tempfile::tempdir().unwrap();
+        let result = er_store::root::with_test_storage_root(root.path(), || {
+            seed();
+            runtime.block_on(work)
+        })
+        .unwrap();
+        let reply = serde_json::to_value(&result).unwrap();
+        serde_json::from_str(reply["content"][0]["text"].as_str().unwrap()).unwrap()
+    }
+
+    fn ranked_numbers_and_lines(body: &serde_json::Value) -> Vec<(u64, Option<u64>, String)> {
+        body["prs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|ranked| {
+                (
+                    ranked["pr"]["number"].as_u64().unwrap(),
+                    ranked["pr"]["production_lines"].as_u64(),
+                    ranked["reasons"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .filter_map(|reason| reason.as_str())
+                        .find(|reason| reason.starts_with("size="))
+                        .unwrap()
+                        .to_string(),
+                )
+            })
+            .collect()
+    }
+
+    fn smallest_query(github: &std::sync::Arc<er_github::FakeGitHub>) -> serde_json::Value {
+        let server = ErMcp::with_ports(Ports::with_github(github.clone()));
+        let args: PrsQueryArgs = serde_json::from_value(
+            json!({ "repo": "acme/widgets", "sort": "smallest", "limit": 2 }),
+        )
+        .unwrap();
+        call_tool(server.prs_query(Parameters(args)))
+    }
+
+    #[test]
+    fn smallest_ranks_by_the_summary_file_counts_on_the_background_handle() {
+        let mut big = queue_pr(9, 900);
+        big.changed_files = 2;
+        let mut small = queue_pr(7, 5);
+        small.changed_files = 3;
+        let github = std::sync::Arc::new(
+            er_github::FakeGitHub::default()
+                .with_pr_list_queue(Ok(vec![big, small]))
+                .with_pr_file_changes_remote(Ok(vec![
+                    er_github::PrFileChange {
+                        path: "src/ledger.rs".into(),
+                        additions: 3,
+                        deletions: 1,
+                    },
+                    er_github::PrFileChange {
+                        path: "tests/ledger_test.rs".into(),
+                        additions: 80,
+                        deletions: 0,
+                    },
+                ])),
+        );
+
+        let body = smallest_query(&github);
+
+        assert_eq!(
+            ranked_numbers_and_lines(&body),
+            [
+                (9, Some(4), "size=Xsmall (4 lines production)".to_string()),
+                (7, None, "size=Xsmall (5 lines total)".to_string()),
+            ]
+        );
+        let calls = github.calls();
+        assert!(
+            calls
+                .iter()
+                .filter(|call| call.starts_with("pr_file_changes_remote("))
+                .count()
+                == 2,
+            "{calls:?}"
+        );
+        assert!(
+            !calls.iter().any(|call| call.starts_with("pr_diff_remote(")),
+            "{calls:?}"
+        );
+        assert_eq!(github.background_calls(), calls);
+    }
+
+    #[test]
+    fn a_refused_summary_read_ranks_the_pr_on_its_totals() {
+        let github = std::sync::Arc::new(
+            er_github::FakeGitHub::default()
+                .with_pr_list_queue(Ok(vec![queue_pr(9, 900), queue_pr(7, 5)]))
+                .with_pr_file_changes_remote(Err(er_github::GhError::RateLimited {
+                    reset_epoch_secs: None,
+                    kind: er_github::RateKind::OverBudget,
+                    message: "background burst cap reached".into(),
+                })),
+        );
+
+        let body = smallest_query(&github);
+
+        assert_eq!(
+            ranked_numbers_and_lines(&body),
+            [
+                (7, None, "size=Xsmall (5 lines total)".to_string()),
+                (9, None, "size=Xlarge (900 lines total)".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_cross_repo_list_that_fails_names_the_skipped_project() {
+        let github = std::sync::Arc::new(er_github::FakeGitHub::default().with_pr_list_queue(Err(
+            er_github::GhError::RateLimited {
+                reset_epoch_secs: None,
+                kind: er_github::RateKind::OverBudget,
+                message: "background burst cap reached".into(),
+            },
+        )));
+        let server = ErMcp::with_ports(Ports::with_github(github.clone()));
+        let args: PrsQueryArgs =
+            serde_json::from_value(json!({ "cross_repo": true, "limit": 5 })).unwrap();
+
+        let body = call_tool_seeded(
+            || {
+                er_store::kinds::projects_pins::update(|file| {
+                    file.projects.push(er_core::projects_pins::ProjectRecord {
+                        id: "ledger".into(),
+                        name: "ledger".into(),
+                        root_path: "/northwind/ledger".into(),
+                        remote: Some("northwind/ledger".into()),
+                        ..Default::default()
+                    });
+                    Ok(true)
+                })
+                .unwrap();
+            },
+            server.prs_query(Parameters(args)),
+        );
+
+        assert_eq!(body["projects_scanned"], 0);
+        assert_eq!(body["prs"], json!([]));
+        let skipped = body["skipped"].as_array().unwrap();
+        assert_eq!(skipped.len(), 1, "{body}");
+        assert_eq!(skipped[0]["project"], "ledger");
+        assert_eq!(skipped[0]["repo"], "northwind/ledger");
+        assert!(
+            skipped[0]["error"]
+                .as_str()
+                .unwrap()
+                .starts_with("gh pr list failed: "),
+            "{body}"
+        );
+        assert_eq!(github.background_calls(), github.calls());
+    }
+
+    #[test]
+    fn a_pr_stats_batch_row_carries_the_read_error() {
+        let github = std::sync::Arc::new(er_github::FakeGitHub::default().with_pr_diff_remote(
+            Err(er_github::GhError::RateLimited {
+                reset_epoch_secs: None,
+                kind: er_github::RateKind::OverBudget,
+                message: "background burst cap reached".into(),
+            }),
+        ));
+        let server = ErMcp::with_ports(Ports::with_github(github.clone()));
+        let args: PrStatsArgs =
+            serde_json::from_value(json!({ "repo": "acme/widgets", "numbers": [3] })).unwrap();
+
+        let body = call_tool(server.pr_stats(Parameters(args)));
+
+        let error = body["prs"][0]["error"].as_str().unwrap();
+        assert!(error.starts_with("Failed to get PR diff: "), "{body}");
+    }
+
+    #[test]
+    fn a_pr_stats_batch_reads_full_diffs_on_the_background_handle() {
+        let github = std::sync::Arc::new(er_github::FakeGitHub::default().with_pr_diff_remote(
+            Ok("diff --git a/src/ledger.rs b/src/ledger.rs\n--- a/src/ledger.rs\n+++ b/src/ledger.rs\n@@ -1 +1,2 @@\n a\n+b\n".into()),
+        ));
+        let server = ErMcp::with_ports(Ports::with_github(github.clone()));
+        let args: PrStatsArgs =
+            serde_json::from_value(json!({ "repo": "acme/widgets", "numbers": [3, 4] })).unwrap();
+
+        let body = call_tool(server.pr_stats(Parameters(args)));
+
+        let lines: Vec<u64> = body["prs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| row["production_lines"].as_u64().unwrap())
+            .collect();
+        assert_eq!(lines, [1, 1]);
+        let calls = github.calls();
+        assert_eq!(
+            calls,
+            [
+                r#"pr_diff_remote(owner="acme", repo="widgets", number=3)"#,
+                r#"pr_diff_remote(owner="acme", repo="widgets", number=4)"#,
+            ]
+        );
+        assert_eq!(github.background_calls(), calls);
     }
 
     fn resolve_on_pr(

@@ -1,12 +1,3 @@
-//! Sidecar reloads: an external writer (er-mcp, an agent) reaches a loaded
-//! tab's AI section.
-//!
-//! The desktop's poll tick asks every couple of seconds, so a reload must cost
-//! nothing when nothing moved: the read runs off the actor, compares the
-//! sidecars' stamp with the one the section was read under, and publishes only
-//! when they differ. One reload per tab runs at a time; a tick that arrives
-//! while one runs is answered at once.
-
 use std::collections::HashSet;
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, RwLock};
@@ -24,20 +15,17 @@ use crate::workspace::{WorkspaceState, WorkspaceView};
 pub(crate) struct Reloaded {
     key: TabKey,
     since: u64,
-    /// `None` when the sidecars had not moved.
     ai: Option<ReloadedAi>,
     reply: ReplySender,
 }
 
-/// Starts a reload's read off the actor thread.
 pub(crate) type Spawn = fn(Box<dyn FnOnce() + Send>) -> std::io::Result<()>;
 
-/// Unnamed, like every effect thread (see `actor::spawn_effect`).
+// ADR 0163
 fn spawn_thread(read: Box<dyn FnOnce() + Send>) -> std::io::Result<()> {
     thread::Builder::new().spawn(read).map(drop)
 }
 
-/// The tabs whose reload is running. Lives on the actor thread.
 pub(crate) struct SidecarReloads {
     running: HashSet<TabKey>,
     spawn: Spawn,
@@ -57,8 +45,6 @@ impl SidecarReloads {
         }
     }
 
-    /// Starts a read of `key`'s sidecars. A read that cannot start leaves
-    /// no key behind, so the next reload runs.
     pub(crate) fn start(
         &mut self,
         deps: &WorkspaceDeps,
@@ -98,8 +84,6 @@ impl SidecarReloads {
         }
     }
 
-    /// Applies a finished read. A read that found nothing new, or whose AI
-    /// section moved meanwhile, publishes nothing: the tick reads again.
     pub(crate) fn finish(
         &mut self,
         state: &mut WorkspaceState,
@@ -147,9 +131,6 @@ pub(crate) fn readers(state: &WorkspaceState, er_dir: &str) -> Vec<Arc<TabConten
         .collect()
 }
 
-/// `patch` with every reader's AI state read again first. A write that edits
-/// sidecars a patch cannot carry (a finding leaving the review, which merges
-/// several files) reaches the tabs this way.
 pub(crate) fn with_reloaded_ai(
     deps: &WorkspaceDeps,
     readers: &[Arc<TabContent>],

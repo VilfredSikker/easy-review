@@ -126,8 +126,6 @@ pub(crate) fn review_flow_test_state(dir: &ReviewFlowTestDir) -> DesktopState {
     desktop
 }
 
-/// Runs `body` on another thread. A body that blocks trips the deadline
-/// instead of hanging the suite.
 fn on_a_thread<T: Send + 'static>(
     state: &DesktopState,
     what: &str,
@@ -151,9 +149,6 @@ fn active_key(state: &DesktopState) -> er_service::front_end::TabKey {
     active.unwrap_or_else(|| panic!("no active tab"))
 }
 
-/// er-desktop builds one path. A `v1-service` feature in its manifest
-/// would bring back a build without the service, which the page cannot
-/// read; the flag stays on er-tui alone.
 #[test]
 fn the_manifest_declares_no_v1_service_feature() {
     let manifest = include_str!("../../Cargo.toml");

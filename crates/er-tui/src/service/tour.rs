@@ -1,8 +1,3 @@
-//! The tour (P72.2). Its pillars and files come from
-//! er-service's tour builder, called again only when what it reads moves.
-//! The place in the tour is the TUI's own, kept apart from the diff view's.
-//! Space and `b` send the reviewed writes.
-
 use std::collections::HashMap;
 
 use er_service::front_end::ai::strip_diff_links;
@@ -16,8 +11,6 @@ use crate::screen::{view, TourView};
 #[derive(Default)]
 pub struct TourPos {
     built: Option<(u64, u64)>,
-    /// The load the position belongs to (each load stamps `mode_revision`);
-    /// an entry or a refresh starts it again.
     entered: Option<u64>,
     pillars: Vec<view::TourPillar>,
     files: Vec<usize>,
@@ -33,11 +26,6 @@ pub struct TourPos {
     pub builds: usize,
 }
 
-/// Builds the rows again when the tour, the marks, the mode or the diff
-/// moved. A load (an entry or a refresh), a diff that moved without one, or
-/// rows that changed put the position on the selected pillar's first file;
-/// a reviewed write or an AI reload moves none
-/// of these, and keeps the place.
 pub fn follow(pos: &mut TourPos, content: &TabContent) {
     if content.tab.mode != DiffMode::Tour {
         return;
@@ -229,8 +217,6 @@ fn prev_line(pos: &mut TourPos, files: &[&DiffFile]) {
     scroll_to(pos, files, true);
 }
 
-/// Per file a header and a blank row, per hunk a header, its lines and a gap,
-/// as the tour diff lays them out.
 fn height(file: &DiffFile) -> usize {
     2 + file
         .hunks

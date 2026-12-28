@@ -132,3 +132,11 @@ review job to the post job.
   finding it is given. The Gate is the caller's: it passes only Confirmed,
   Important findings, and puts the Nit and Pre-existing counts in
   `SummaryInput`.
+
+## Agent text printed to CI output is flattened to one line (2026-12-27)
+
+Added with the quality pass (2026-12-27).
+
+The text report `er review --pr` prints to the job's standard output carries finding titles, paths and proposal notes that came from agent output. A CI runner reads any output line that starts with `::` as a workflow command, which can raise annotations on any file, mask values or stop the runner reading commands at all, and an agent steered by the pull request it reviews could write such a line into a title. So every agent-sourced field in the text report is flattened to one line before it is printed: control characters and the Unicode line and paragraph separators become spaces. Every report line starts with fixed text er writes, so no agent field can start a line.
+
+The JSON report keeps the fields as written, because a JSON string cannot start an output line. A title that really holds a line break reads as one line in the job log; the text report is for people reading the log, and nothing parses it.

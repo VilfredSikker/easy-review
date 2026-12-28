@@ -1,13 +1,5 @@
-//! The desktop's artifact registry: er-service's shared composition plus the three
-//! app records this front end alone writes.
-//!
-//! The three are desktop-only state (D20), so they stay out of the shared er-service
-//! composition the TUI and MCP use. er-service holds them and their
-//! registration; only this composition calls it.
-
 use er_service::front_end::store_registry::Registry;
 
-/// The registry every desktop store read and write goes through.
 pub fn registry() -> Registry {
     let mut registry = er_service::front_end::store_registry::registry();
     #[expect(
@@ -25,15 +17,12 @@ pub fn registry() -> Registry {
 mod tests {
     use super::*;
 
-    /// The desktop-only kinds, as `(file, kind)`.
     const DESKTOP_KINDS: &[(&str, &str)] = &[
         ("gh-status-cache.json", "gh-status-cache"),
         ("inbox.json", "inbox"),
         ("pr-cache.json", "pr-cache"),
     ];
 
-    /// The desktop composition is the shared table plus its three records, and
-    /// each kind resolves to its file.
     #[test]
     fn the_desktop_composition_adds_its_three_records() {
         let registry = registry();
@@ -53,8 +42,6 @@ mod tests {
         }
     }
 
-    /// The desktop kinds are not in the shared composition: the TUI and MCP
-    /// must not claim them.
     #[test]
     fn the_shared_composition_does_not_claim_desktop_kinds() {
         let shared = er_service::store_registry::registry();

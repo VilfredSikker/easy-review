@@ -1,8 +1,3 @@
-//! The settings actor's view and commands in their wire form.
-//!
-//! The wire types mirror the engine's field for field, so the `settings`
-//! resource answers the engine's shape.
-
 use crate::uninstall::{UninstallOptions, UninstallPreview};
 use er_core::config::{
     ConfigFieldValue, ConfigHubFieldDto, ReviewModelGroups, ReviewModelRef, RiskRuleDto,
@@ -55,8 +50,6 @@ fn display(d: &DisplayConfig) -> wire::DisplayConfig {
     }
 }
 
-/// The `risk(key)` resource: the rules key's rules with the paths its last
-/// load named, counted and resolved. None for a key never loaded.
 pub fn risk_resource(view: &SettingsView, key: &str) -> Option<wire::Risk> {
     let rules = view.risk.get(key)?;
     let files = view.risk_files.get(key)?;
@@ -84,8 +77,6 @@ pub fn risk_resource(view: &SettingsView, key: &str) -> Option<wire::Risk> {
     })
 }
 
-/// The settings actor's command for a wire command. A command another owner
-/// applies comes back unchanged.
 pub fn settings_command(command: wire::Command) -> Result<SettingsCommand, Box<wire::Command>> {
     Ok(match command {
         wire::Command::ReloadSettings => SettingsCommand::ReloadIfFailed,

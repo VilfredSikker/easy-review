@@ -1,7 +1,6 @@
 import type { FlatFinding, ThreadView } from "$lib/pageTypes";
 
 export type MergedReply = {
-  /** Dedupe key, unique within one merge; also the `{#each}` key. */
   key: string;
   id: string;
   author: string;
@@ -14,9 +13,6 @@ export type MergedReply = {
   deletable?: boolean;
 };
 
-/// A finding's replies live in two places: responses stored on the finding
-/// and replies on a legacy thread. The same reply can appear in both, so the
-/// first copy wins, and the result is ordered by timestamp.
 export function mergeFindingReplies(
   finding: FlatFinding,
   thread: ThreadView | null,

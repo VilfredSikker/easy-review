@@ -1,8 +1,3 @@
-//! `annotations(tab)`: one tab's findings, threads, tour, checklist, triage and
-//! diagrams, built from the AI section its workspace published. Thread order and every
-//! count are decided here, so no front end re-sorts or recounts. The page joins the
-//! in-flight ask-AI replies from `jobs`.
-
 use std::collections::HashSet;
 
 use er_core::ai_state::AiState;
@@ -21,9 +16,7 @@ use crate::ai_extras::OtherBucketFacts;
 use crate::content::TabContent;
 use crate::people_facts::PeopleFacts;
 
-/// The version `annotations(tab)` answers at: the newest revision of the sections it
-/// reads. The pillar progress reads the reviewed marks and the tour's scope reads the
-/// mode; a lazy parse moves neither.
+// ADR 0194
 pub fn annotations_version(content: &TabContent) -> u64 {
     content
         .ai
@@ -182,8 +175,6 @@ fn ai_annotations(
                 })
                 .collect(),
         }),
-        // A branch bucket's diagram hashes the branch diff, a PR bucket's the
-        // PR diff: either makes it fresh.
         diagrams: ai
             .diagrams
             .iter()
@@ -414,7 +405,7 @@ fn promote_body(content: &TabContent, path: &str, f: &Finding) -> Option<String>
     Some(promoted.body().to_string())
 }
 
-/// Riskiest file first, then by path.
+// ADR 0194
 fn file_risks(review: &er_core::review::ErReview) -> Vec<wire::FileRisk> {
     let rank = |risk: RiskLevel| match risk {
         RiskLevel::High => 0,
@@ -436,7 +427,7 @@ fn file_risks(review: &er_core::review::ErReview) -> Vec<wire::FileRisk> {
         .collect()
 }
 
-/// The root threads: open questions, open notes, then every comment, in file order, replies oldest first.
+// ADR 0194
 fn threads(content: &TabContent, authors: &Authors) -> Vec<wire::Thread> {
     let ai = &content.ai.state;
     let questions = ai.questions.iter().flat_map(|q| &q.questions);
@@ -570,12 +561,10 @@ fn own_votes(authors: &Authors, comment: &GithubComment) -> (Option<u32>, Option
     }
 }
 
-/// An empty author is the local user.
 fn display_author(raw: &str) -> String {
     if raw.is_empty() { "You" } else { raw }.to_string()
 }
 
-/// Every reply to `root`, from questions, notes and comments, oldest first.
 fn replies(ai: &AiState, authors: &Authors, root: &str) -> Vec<wire::ThreadMessage> {
     let questions = ai.questions.iter().flat_map(|q| &q.questions);
     let notes = ai.notes.iter().flat_map(|n| &n.notes);
@@ -724,8 +713,7 @@ fn rank(risk: &str) -> u8 {
     }
 }
 
-/// What a review of the same diff says about triage's call: its open findings and file
-/// risks regrade triage's files and add missed ones. None unless it graded the same diff.
+// ADR 0194
 fn triage_review_update(
     review_fresh: bool,
     created_at: &str,
@@ -806,12 +794,7 @@ fn triage_review_update(
     })
 }
 
-/// The tour for the view the tab shows. In the branch, tour and PR views
-/// each file shows once, under the first pillar that names it, with only
-/// the related files the diff holds, and the files no pillar names close it
-/// as "Other changes"; the working-tree views show the pillars as written.
-/// A front end that needs the tour alone reads it here, once per
-/// [`annotations_version`].
+// ADR 0194
 pub fn tour_resource(content: &TabContent) -> wire::Tour {
     let ai = &content.ai.state;
     let scope = if content.tab.identity().tour_context_is_pr() {
@@ -920,31 +903,30 @@ pub fn tour_resource(content: &TabContent) -> wire::Tour {
     }
 }
 
+// ADR 0194
 fn other_bucket(
     other: &OtherBucketFacts,
     shown_tour: Option<&ErTour>,
     active_hashes: &[&str],
 ) -> wire::OtherBucket {
     let matches = |hash: &str| !hash.is_empty() && active_hashes.contains(&hash);
-    // The tour on screen is that bucket's when it is the same file: the hash
-    // alone could match a tour generated separately in each bucket.
     let tour_shared = match (&other.tour, shown_tour) {
-        (Some((hash, created, _)), Some(shown)) => {
-            *hash == shown.diff_hash && *created == shown.created_at
+        (Some(tour), Some(shown)) => {
+            tour.diff_hash == shown.diff_hash && tour.created_at == shown.created_at
         }
         _ => false,
     };
     let same_diff = [&other.triage_hash, &other.review_hash]
         .into_iter()
         .flatten()
-        .chain(other.tour.as_ref().map(|(hash, _, _)| hash))
+        .chain(other.tour.as_ref().map(|tour| &tour.diff_hash))
         .any(|hash| matches(hash));
     wire::OtherBucket {
         view: other.view.to_string(),
         has_triage: other.triage_hash.is_some(),
         has_review: other.review_hash.is_some(),
         finding_count: count(other.finding_count),
-        pillar_count: count(other.tour.as_ref().map_or(0, |(_, _, n)| *n)),
+        pillar_count: count(other.tour.as_ref().map_or(0, |tour| tour.pillar_count)),
         tour_shared,
         same_diff,
     }

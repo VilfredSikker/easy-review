@@ -104,10 +104,6 @@ fn an_open_succeeds_when_the_follower_loads_its_tab_first() {
     });
 }
 
-/// A route's first load can overlap another first load of the same key, as
-/// the follower's: whichever lands second is refused, and the route still
-/// answers, since the key holds content. Nothing follows the registry here,
-/// so each overlap is posted by hand.
 #[test]
 fn a_route_load_refused_behind_another_first_load_answers_from_its_content() {
     with_storage(|dir| {

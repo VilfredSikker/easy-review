@@ -17,9 +17,6 @@ fn find_project_id_for_remote(file: &projects::ProjectsFile, remote_slug: &str) 
     })
 }
 
-/// The local project for `remote`, which decides whether a PR URL opens as a
-/// local review or a remote PR. It never picks an actor: the opened tab's own
-/// descriptor does.
 fn project_root_for_remote(remote: &str) -> String {
     let file = projects::load();
     find_project_id_for_remote(&file, remote)
@@ -32,10 +29,6 @@ fn project_root_for_remote(remote: &str) -> String {
         .unwrap_or_default()
 }
 
-/// The desktop side of the service's open path. App-scoped records are
-/// resolved here, where they live, so the actor's command carries the repo
-/// root and the remote and the service never reads the store. The actor is
-/// the one the opened tab keys, so the open and the tab's content meet there.
 pub(crate) fn service_open(
     state: &DesktopState,
     target: er_service::OpenTarget,
@@ -52,8 +45,6 @@ pub(crate) fn service_open(
             },
         )
         .map_err(|error| error.to_string())?;
-    // The open path answers with the opened target; the other replies belong
-    // to the annotation commands.
     if let er_service::Reply::TargetOpened(_) = reply {}
     content_routes::open(state, tab, replace.unwrap_or(false))
 }
@@ -81,8 +72,6 @@ pub(crate) fn service_open_remote_pr(
     number: u64,
     replace: Option<bool>,
 ) -> Result<(), String> {
-    // A remote PR opens as a remote tab even when a project tracks its repo,
-    // so it carries no local root.
     service_open(
         state,
         er_service::OpenTarget::RemotePr {
@@ -131,7 +120,6 @@ pub(crate) fn service_open_folder(state: &DesktopState, path: String) -> Result<
     content_routes::open(state, content_routes::working_tab(path), false)
 }
 
-/// The app registry warms its own cache through the ports.
 pub(crate) fn prefetch_pr_open_impl(
     project_id: String,
     pr_number: u64,
@@ -199,8 +187,6 @@ pub(crate) fn prefetch_inbox_target(id: &str, state: &PrefetchState) -> Result<(
 const NO_INBOX_TARGET: &str =
     "Could not open notification target — add or select the project in Easy Review first";
 
-/// `er_send`'s inbox open: the read, then the open a sidebar click takes. A
-/// target no project holds is refused after the read has landed.
 pub(crate) fn service_open_inbox_item(
     state: &DesktopState,
     id: &str,
@@ -219,7 +205,6 @@ pub(crate) fn service_open_inbox_item(
     }
 }
 
-/// An inbox open through the same helpers as a sidebar click.
 fn service_open_inbox_target(
     state: &DesktopState,
     target: InboxOpenTarget,
@@ -276,9 +261,6 @@ pub(crate) fn service_new_tab(state: &DesktopState) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
-/// The root a new Working tab opens on: the active tab's. A remote PR has no
-/// local root, so it takes the root of the project that tracks its repo, and
-/// failing that the first open tab that has one.
 fn new_tab_root(
     view: &er_service::TabsView,
     project_root: impl Fn(&str) -> String,
@@ -305,8 +287,6 @@ mod tests {
     use super::*;
     use crate::tests::{review_flow_test_state, ReviewFlowTestDir};
 
-    /// Both prefetch commands go to the app registry, which warms its caches
-    /// through the service's ports.
     #[test]
     fn the_prefetch_commands_route_with_the_feature_on() {
         use er_github::FakeGitHub;
@@ -348,6 +328,7 @@ mod tests {
                         body: String::new(),
                         checks: Vec::new(),
                         reviewers: Vec::new(),
+                        checks_error: None,
                     })))
                     .with_pr_diff_remote(Ok("diff --git a/x b/x\n".to_string()))
                     .with_commits_remote(Ok(Vec::new())),
@@ -388,7 +369,6 @@ mod tests {
                     .is_some()),
                 "the remote prefetch did not reach the registry"
             );
-            // Wait for the registry's save too, so it lands under this root.
             let saved = || {
                 er_store::kinds::pr_open_cache::load_persisted_pr_open_cache()
                     .ok()
@@ -436,8 +416,6 @@ mod tests {
                 None,
             );
             assert!(result.is_ok(), "the service open path failed: {result:?}");
-            // The open resolves the target, then loads the new tab's diff and
-            // fills its PR section, which no prefetch warmed.
             assert_eq!(
                 github.calls(),
                 vec![

@@ -1,9 +1,3 @@
-//! OS handoffs for the TUI: unpacking the downloaded release with the system
-//! `tar`.
-//!
-//! `er::agent_spawn` treats this module as the TUI's one place to launch a
-//! program. Every call is a user-visible handoff, so it takes no agent slot.
-
 use std::path::Path;
 use std::process::{Command, ExitStatus, Output, Stdio};
 use std::time::Duration;
@@ -19,6 +13,7 @@ pub fn extract_tar_gz(archive: &Path, into: &Path) -> std::io::Result<ExitStatus
         .status()
 }
 
+// ADR 0043
 pub fn version_of(bin: &Path) -> std::io::Result<Output> {
     let mut tries = 0;
     loop {
@@ -27,6 +22,7 @@ pub fn version_of(bin: &Path) -> std::io::Result<Output> {
             .stdin(Stdio::null())
             .output();
         match ran {
+            // ADR 0043
             Err(error)
                 if error.kind() == std::io::ErrorKind::ExecutableFileBusy && tries < BUSY_TRIES =>
             {

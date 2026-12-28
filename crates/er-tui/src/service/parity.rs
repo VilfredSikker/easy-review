@@ -1,17 +1,3 @@
-//! A parity frame as it will be frozen: `golden.rs`'s text and style
-//! digest, with the run's own text taken out, so the same test draws the
-//! same file on every run and in every year. Temp dir names, arena run ids
-//! and clock times are masked at the same width. A relative age such as
-//! `7 years ago` grows a digit with time, so it becomes the fixed `<age>`
-//! and the rest of its row moves up to meet it, styles included.
-//!
-//! Each frozen test's checks are held in `goldens/parity/<module>/<test>.txt`,
-//! and the TUI's result must equal them. They were recorded from the front end
-//! the TUI replaced, so a re-record changes what the TUI is held to; review it
-//! as a behaviour change. `ER_UPDATE_GOLDENS=1` records them. `ER_PARITY_DUMP=<dir>`
-//! writes each frame to `<dir>/<module>/<test>.<order>.<step>.txt`, so two
-//! runs can be diffed.
-
 use std::cell::{Cell, RefCell};
 use std::fmt::Write as _;
 use std::path::PathBuf;
@@ -24,11 +10,9 @@ thread_local! {
 
 type Rule = fn(&[char], usize) -> usize;
 
+// ADR 0189
 const RULES: [Rule; 4] = [temp_dir, arena_id, clock, elapsed];
 
-/// `.tmpAb12Cd`, as `tempfile` names a dir; a clipped name masks what shows.
-/// Storage keys a repo as its dir name and a hash of its path,
-/// `.tmpAb12Cd-a1da9c47`, so the hash goes with the name.
 fn temp_dir(chars: &[char], at: usize) -> usize {
     if !starts(chars, at, ".tmp") {
         return 0;
@@ -49,7 +33,6 @@ fn temp_dir(chars: &[char], at: usize) -> usize {
     }
 }
 
-/// `arena-1795569923677-1`: the run's start in ms and a process counter.
 fn arena_id(chars: &[char], at: usize) -> usize {
     if !starts(chars, at, "arena-") {
         return 0;
@@ -65,8 +48,6 @@ fn arena_id(chars: &[char], at: usize) -> usize {
     }
 }
 
-/// An agent-log offset, `[   +0s]` or `[+1m05s]`: how long after the run
-/// began a line came, which a slow spawn moves.
 fn elapsed(chars: &[char], at: usize) -> usize {
     if chars.get(at) != Some(&'[') {
         return 0;
@@ -102,8 +83,6 @@ fn elapsed(chars: &[char], at: usize) -> usize {
     }
 }
 
-/// `01:27` or `01:27:07`, standing alone: a digit or `:` on either side
-/// makes it part of something else, such as `f000.rs:12:34`.
 fn clock(chars: &[char], at: usize) -> usize {
     let pair = |from: usize| {
         chars
@@ -128,8 +107,6 @@ fn clock(chars: &[char], at: usize) -> usize {
     len
 }
 
-/// How many chars from `at` a git relative age covers: `7 years ago`,
-/// `1 year, 2 months ago`, `3 days ago`.
 fn age(chars: &[char], at: usize) -> usize {
     if at > 0 && chars[at - 1].is_ascii_alphanumeric() {
         return 0;
@@ -212,9 +189,6 @@ fn collapse_ages(row: &[BufferCell]) -> Vec<BufferCell> {
     out
 }
 
-/// Whether `at` follows ` · <short hash> · `, where the status bar's
-/// History row puts a commit's age. An age anywhere else is the row's own
-/// text and is kept.
 fn after_short_hash(chars: &[char], at: usize) -> bool {
     let sep: Vec<char> = " · ".chars().collect();
     let Some(hash_end) = at.checked_sub(sep.len()) else {
@@ -256,10 +230,6 @@ pub(super) fn mask(row: &str) -> String {
     out
 }
 
-/// `text` with this machine's temp root written as `/tmp`, so a path under
-/// it reads as it does on Linux, where the goldens are recorded. It runs
-/// before a frame is drawn: a longer root moves borders and truncation,
-/// which no mask after drawing can undo.
 pub(super) fn tmp_rooted(text: &str) -> String {
     let dir = std::env::temp_dir();
     let mut roots: Vec<String> = [Some(dir.clone()), std::fs::canonicalize(&dir).ok()]
@@ -274,8 +244,6 @@ pub(super) fn tmp_rooted(text: &str) -> String {
     })
 }
 
-/// `golden.rs`'s text and style digest for `frame`, ages collapsed and
-/// the rest masked. A frame with neither keeps `golden.rs`'s digest.
 pub(super) fn stable_text(frame: &Buffer) -> String {
     let width = usize::from(frame.area.width).max(1);
     let rows: Vec<Vec<BufferCell>> = frame.content.chunks(width).map(collapse_ages).collect();
@@ -332,9 +300,6 @@ thread_local! {
     static GUARDED: Cell<bool> = const { Cell::new(false) };
 }
 
-/// Held for the whole of a frozen test. When it drops it fails the test if
-/// the golden holds a check the test never reached, so a test whose last
-/// steps stop running cannot pass on the checks before them.
 pub(super) struct Guard(());
 
 #[must_use = "the guard checks the golden when it drops"]
@@ -377,8 +342,6 @@ pub(super) fn assert_frame(step: &str, frame: &Buffer) {
 }
 
 pub(super) fn assert_json<T: serde::Serialize>(step: &str, result: &T) {
-    // Through a `Value`, whose maps sort their keys, so a `HashMap` reads
-    // the same on every run.
     let value = serde_json::to_value(result).unwrap_or_else(|e| panic!("{e}"));
     let text = serde_json::to_string_pretty(&value).unwrap_or_else(|e| panic!("{e}"));
     let json = text
@@ -477,10 +440,6 @@ impl Golden {
     }
 }
 
-/// A check is `@@@ <head>`, then its lines as `|line`. A frame after the
-/// first can instead name the earlier frame it differs least from,
-/// `@@@ <head> < <order>`, and list only the lines that differ, as
-/// `<index>|line`.
 fn encode(entries: &[Entry]) -> String {
     let mut out = String::new();
     for (at, entry) in entries.iter().enumerate() {
@@ -516,9 +475,6 @@ fn encode(entries: &[Entry]) -> String {
     out
 }
 
-/// Reads a golden back. A base that is not an earlier check, or a row past
-/// its base's length, fails with the file and line, so a hand edit that
-/// breaks the format cannot read as some other frame.
 fn decode(path: &str, text: &str) -> Vec<Entry> {
     let mut entries: Vec<Entry> = Vec::new();
     for (at, line) in text.lines().enumerate() {
@@ -622,11 +578,7 @@ pub(super) fn short_step(step: &str) -> String {
     short + &code
 }
 
-/// A printable key's name, spelled out where it is punctuation, so it
-/// reads in a golden's header and survives a file name.
 fn key_name(key: &str) -> String {
-    // `Debug` escapes some chars; each is named before the escape goes, so
-    // `\n` reads `nl`, not `n`.
     const ESCAPED: [(&str, &str); 6] = [
         ("\\n", "nl"),
         ("\\t", "tab"),
@@ -680,15 +632,12 @@ fn key_name(key: &str) -> String {
         .map_or_else(|| key.to_string(), |(_, name)| (*name).to_string())
 }
 
-/// Every module with goldens is frozen, and every golden file is a frozen
-/// test's, so a golden cannot sit unread.
 #[test]
 fn every_golden_directory_is_a_frozen_module() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("goldens/parity");
     let dirs = std::fs::read_dir(&root).unwrap_or_else(|e| panic!("{e}"));
     for dir in dirs {
         let dir = dir.unwrap_or_else(|e| panic!("{e}")).path();
-        // Finder drops `.DS_Store` files beside the goldens.
         if !dir.is_dir() {
             continue;
         }
@@ -702,8 +651,6 @@ fn every_golden_directory_is_a_frozen_module() {
                 .any(|entry| entry.split("::").next() == Some(module.as_str())),
             "goldens/parity/{module} is not in FROZEN"
         );
-        // Each file is read only by its own test, so a file whose test is
-        // not frozen, or does not exist, would sit unread.
         let source = std::fs::read_to_string(
             dir.with_extension("rs")
                 .to_string_lossy()
@@ -751,8 +698,6 @@ fn a_broken_reference_names_the_file_and_line() {
     }
 }
 
-/// A check takes its base only from an earlier check of its own kind, so a
-/// JSON result never reads as a frame that happens to match its lines.
 #[test]
 fn a_base_is_taken_only_from_the_same_kind() {
     let entry = |head: &str| Entry {
@@ -851,14 +796,10 @@ fn masks_keep_the_width_and_cover_only_the_runs_own_text() {
     }
 }
 
-/// Each age reads as `<age>` whatever its width, so a frame drawn in 2030
-/// matches one drawn now, and a count that is no age stays.
 #[test]
 fn an_age_collapses_to_one_token_and_the_row_moves_up() {
     use ratatui::style::{Color, Modifier, Style};
     let dim = Style::default().add_modifier(Modifier::DIM);
-    // The History row: the age is dim, as drawn, and the diff stat after
-    // it is red, so the digest sees it move.
     let history = |age: &str| {
         let mut buffer = Buffer::empty(ratatui::layout::Rect::new(0, 0, 50, 1));
         let (end, _) = buffer.set_stringn(0, 0, " feature · 3b3fb05 · ", 50, Style::default());

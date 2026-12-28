@@ -37,7 +37,6 @@ pub struct PrFindingItem {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub pre_existing: bool,
     pub responses: Vec<er_core::review::AiResponse>,
-    /// `review`, `professor`, or `expert:<id>`.
     pub source: String,
 }
 
@@ -64,7 +63,6 @@ pub struct PrFeedbackReply {
 pub struct PrFeedbackResolve {
     pub id: String,
     pub kind: String,
-    /// True when the thread was already resolved and nothing was written.
     pub already_resolved: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resolved_by_commit: Option<String>,
@@ -127,11 +125,6 @@ const fn severity_label(level: RiskLevel) -> &'static str {
     }
 }
 
-/// Which producer raised a finding, as a stable label for the exported item:
-/// `professor`, `expert:<id>`, or `review` for the general pass.
-///
-/// Reads the finding's `lens`. `category` holds a defect kind, not the
-/// producer, so it is the wrong field for this.
 fn finding_source(lens: &str) -> String {
     if lens == er_core::professor::PROFESSOR_ID {
         "professor".to_string()
@@ -235,8 +228,7 @@ fn validate_parent_thread<'a>(
     Ok(parent)
 }
 
-/// Resolve sets `resolved` on the root only, so a reply under a resolved root
-/// is dropped by its parent rather than by its own flag.
+// ADR 0193
 fn open_threads(items: Vec<PrivateAnnotation>, include_resolved: bool) -> Vec<PrivateAnnotation> {
     if include_resolved {
         return items;
@@ -349,7 +341,6 @@ pub fn reply_to_finding_in_dir(
     })
 }
 
-/// MCP's reply: copied from the parent row, no diff fetched.
 fn mcp_reply(
     er_dir: &str,
     kind: ThreadKind,
@@ -371,7 +362,6 @@ fn mcp_reply(
     Ok(id)
 }
 
-/// MCP's resolve: roots only, and a missing thread is an error.
 pub fn resolve_item_in_dir(
     er_dir: &str,
     kind: ThreadKind,
@@ -459,14 +449,8 @@ impl ReplyPlace {
     }
 }
 
-/// Where a reply takes its place from (ADR 0075). Each caller keeps the rows
-/// it wrote before the two writers became one.
 pub enum ReplyAnchor {
-    /// Copy the parent row, which must still be in the file. MCP fetches no
-    /// diff, so this is all it knows.
     FromParent,
-    /// A place the workspace effect resolved against the diff it fetched. A
-    /// missing file is started, and its diff hash is always replaced.
     Resolved(Box<ReplyPlace>),
 }
 
@@ -527,8 +511,6 @@ fn reply_row(reply: &ThreadReply<'_>, rows: &[PrivateAnnotation]) -> Result<Priv
     })
 }
 
-/// The file's diff hash after a reply: always the reply's for a resolved
-/// place; for a copied one, only when the reply has one or the file has none.
 fn stored_diff_hash(current: &mut String, reply: &ThreadReply<'_>) {
     let replace = match reply.anchor {
         ReplyAnchor::Resolved(_) => true,
@@ -539,8 +521,6 @@ fn stored_diff_hash(current: &mut String, reply: &ThreadReply<'_>) {
     }
 }
 
-/// The one writer of question and note replies, for MCP and the workspace
-/// effects alike. Returns the stored file.
 pub(crate) fn write_thread_reply(reply: ThreadReply<'_>) -> Result<WrittenPayload> {
     let (store, scope) = store_for(reply.er_dir)?;
     let starts = matches!(reply.anchor, ReplyAnchor::Resolved(_));
@@ -593,8 +573,6 @@ pub(crate) fn write_thread_reply(reply: ThreadReply<'_>) -> Result<WrittenPayloa
 pub enum ResolveOutcome {
     NotFound,
     Unreadable(String),
-    /// The row is resolved; `updated` is the stored file, or none when it
-    /// already was and nothing was written.
     Resolved {
         already_resolved: bool,
         updated: Option<WrittenPayload>,
@@ -631,8 +609,7 @@ fn mark_resolved(
     Ok(Some(already_resolved))
 }
 
-/// The one writer of question and note resolves, for MCP (`roots_only`) and
-/// the workspace effect. Nothing is deleted.
+// ADR 0193
 pub(crate) fn resolve_thread_row(
     er_dir: &str,
     kind: ThreadKind,
@@ -732,18 +709,14 @@ mod tests {
     use er_store::sidecar_fixtures::write_sidecar;
     use std::collections::HashMap;
 
-    /// The source label comes from `lens`, which holds the flat producer
-    /// vocabulary — not `category`, which holds a defect kind.
     #[test]
     fn finding_source_reads_the_lens() {
         assert_eq!(finding_source("security"), "expert:security");
         assert_eq!(finding_source("simplifying"), "expert:simplifying");
         assert_eq!(finding_source("professor"), "professor");
-        // Task-kind form, as arena-imported findings carry it.
         assert_eq!(finding_source("expert:api"), "expert:api");
         assert_eq!(finding_source("general"), "review");
         assert_eq!(finding_source(""), "review");
-        // A defect kind is not a producer.
         assert_eq!(finding_source("correctness"), "review");
     }
 
@@ -784,7 +757,6 @@ mod tests {
         }
     }
 
-    /// MCP resolves roots only; the workspace effect may resolve any row.
     #[test]
     fn an_mcp_resolve_refuses_a_reply_id() {
         with_storage_root(|| {

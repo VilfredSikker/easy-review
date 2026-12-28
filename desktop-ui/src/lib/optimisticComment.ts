@@ -35,10 +35,6 @@ export function nextOptimisticId(opts?: { now?: number; prefix?: string }): stri
   return `${prefix}-${now}-${seq}`;
 }
 
-/**
- * The client id a GitHub comment create carries. A retry reuses it so the
- * backend can reconcile instead of posting twice.
- */
 export function newCommentClientId(): string {
   return nextOptimisticId({ prefix: "c" });
 }
@@ -110,7 +106,6 @@ export function buildOptimisticThread(
   );
 }
 
-/** A thread of an explicit kind, for a local reply that creates a comment thread. */
 export function buildOptimisticThreadForKind(
   kind: ThreadView["kind"],
   parsed: ParsedAddThread,
@@ -176,13 +171,7 @@ const KIND_ORDER: Record<ThreadView["kind"], number> = {
   comment: 2,
 };
 
-/**
- * The backend emits `ai.threads` as questions → notes → comments, append
- * order within a kind. Insert where the confirming snapshot will put it, so the
- * annotation fingerprint (which folds `ai.threads` in order) matches between
- * the optimistic paint and the confirm and the cross-file render model cache
- * hits instead of rebuilding every row.
- */
+// ADR 0175
 export function insertThreadInKindOrder(
   threads: ThreadView[],
   thread: ThreadView,

@@ -46,8 +46,6 @@ describe("resource source scans", () => {
     expect(read(join("lib", "backend", "backend.ts"))).not.toMatch(/\bnew ResourceStore\(/);
   });
 
-  // Tab keys count from 1 in every backend process, so a stored key can name
-  // a different tab after a restart.
   it("no module that holds a wire key touches localStorage or sessionStorage", () => {
     const files = readdirSync(srcDir, { recursive: true, encoding: "utf8" }).filter(
       (f) => /\.(ts|svelte)$/.test(f) && !/\.test\.ts$/.test(f) && !f.includes("protocol/generated/"),
@@ -89,8 +87,6 @@ describe("resource source scans", () => {
         !f.includes("protocol/generated/") &&
         !f.startsWith(join("lib", "stories")),
     );
-  // A line comment starts a line or follows whitespace, so the "//" inside a
-  // string such as "er://revision" survives the strip.
   const stripped = (f: string) =>
     read(f)
       .replace(/\/\*[\s\S]*?\*\//g, "")
@@ -106,9 +102,6 @@ describe("resource source scans", () => {
     expect(sources().filter((f) => old.test(stripped(f)))).toEqual([]);
   });
 
-  // The page runs on the resources alone: nothing reads the store's old
-  // snapshot, asks the backend for one, or reads the build flag the old page
-  // branched on.
   it("no module reads app.snapshot or asks the backend for a snapshot", () => {
     expect(sources().filter((f) => /\bapp\.(snapshot|appSnapshot)\b|\.overlaySnapshot\(/.test(stripped(f)))).toEqual([]);
     const asksTheApp = /["'](get_snapshot|poll)["']|["']er:\/\/revision["']/;
@@ -142,10 +135,6 @@ describe("resource source scans", () => {
   });
   it("the page reads the tabs and the browser through their adapters, not the snapshot", () => {
     const field = /\b(snapshot|snap)\??\.(tabs|active_tab|browser)\b/;
-    // The adapters, the app store, the page-view plumbing, and the helpers
-    // that name which tab a view's content belongs to: each reads the tab off
-    // the view it was handed, so a draft, a preview or a request is filed
-    // under the tab that content came from.
     const allowed = [
       join("lib", "stores", "tabsAdapter.ts"),
       join("lib", "stores", "browserView.ts"),
@@ -183,9 +172,6 @@ describe("resource source scans", () => {
     expect(wiring).toMatch(/app\.routeCmds\(\(command, args\) => tabsResource\.route\(command, args\)\);\s*routePrefetches\(/);
   });
 
-  // The page view runs the diff overlay, which reads the active tab and its
-  // PR head through these adapters, so a read of the page view in either
-  // recurses until the stack overflows.
   it("the adapters the diff overlay reads never read the page view", () => {
     const block = (f: string, ctor: string) => {
       const code = stripped(join("lib", "stores", f));
@@ -202,8 +188,6 @@ describe("resource source scans", () => {
     expect(block("tabsResource.svelte.ts", "TabsAdapter")).not.toMatch(/diff_stale/);
   });
 
-  // The key handler's modes are the frontend's own; input_mode is the TUI's
-  // (D20), and no resource carries it.
   it("no module reads input_mode off the snapshot", () => {
     const field = /\.input_mode\b|\binput_mode:\s*(prev|next|snap|snapshot)\b/;
     expect(sources().filter((f) => f !== join("lib", "pageTypes.ts") && field.test(stripped(f)))).toEqual([]);
@@ -220,9 +204,6 @@ describe("resource source scans", () => {
     expect(code.replace(/\blocalStorage\.(getItem|setItem)\(\s*key\b/g, "")).not.toMatch(/\b(localStorage|sessionStorage)\b/);
   });
 
-  // With the flag on a live run's progress reaches the arena page through
-  // `jobs`; followRunProgress's own test drives the feed it is handed, so these
-  // hold the root layout to calling it and its default feed to the module's flag.
   it("the root layout follows a run's progress through followRunProgress and listens for no er://revision", () => {
     expect(stripped(ROOT_LAYOUT)).toMatch(/followRunProgress\(\(\) => arena\.onRevision\(\)\)/);
     expect(read(ROOT_LAYOUT)).not.toContain("er://revision");
@@ -233,11 +214,10 @@ describe("resource source scans", () => {
     const callers = sources().filter((f) => old.test(stripped(f)));
     expect(callers).toEqual([]);
     const reads = stripped(join("lib", "stores", "annotationReads.ts"));
-    for (const kind of ["review_json", "review_revisions", "browser_asset"]) {
+    for (const kind of ["review_json", "browser_asset"]) {
       expect(reads).toContain(`kind: "${kind}"`);
     }
-    // The tab comes from the adapter, which reads no view, so no stale mode reaches it.
-    expect(reads.match(/annotationsResource\.fetchedTab\(\)/g)).toHaveLength(3);
+    expect(reads.match(/annotationsResource\.fetchedTab\(\)/g)).toHaveLength(2);
     expect(reads).not.toMatch(/\bapp\b|\.mode\b/);
     expect(reads).not.toContain('kind: "annotation_screenshot"');
   });

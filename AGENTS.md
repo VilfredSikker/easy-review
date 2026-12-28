@@ -5,8 +5,8 @@ discover this filename and read nothing else, so it holds only what has no other
 home.
 
 - [`CLAUDE.md`](CLAUDE.md) — what the project is, build, branching, traps, design principles.
-  Module and layer boundaries live in the `CLAUDE.md` beside the code under `crates/`;
-  read the one for the directory you change.
+  Some directories under `crates/` have their own `CLAUDE.md` or `agent.md` with
+  module and layer boundaries; where the one you change has one, read it.
 - [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) — build, test, lint, dev, and release mechanics.
 - [`docs/adr/`](docs/adr/) — numbered decisions and why they were made. Read the ones covering your area, and cite the number rather than restating the decision.
 - [`crates/er-desktop/agent.md`](crates/er-desktop/agent.md), [`desktop-ui/agent.md`](desktop-ui/agent.md) — desktop backend and frontend notes.
@@ -26,7 +26,7 @@ target dirs. Cargo aliases, per-crate dev loops, desktop dev, and signing live i
   headless or piped invocation fails. Run it in a pty — a tmux session is the
   usual answer.
 - **`ER_DEBUG=1 er` keeps each agent run's full transcript in `debug-agent.log`
-  in the er dir.** It no longer writes a log for git diff calls.
+  in the er dir.** It is on only when the variable is `1` or `true`. It no longer writes a log for git diff calls.
   (`crates/er-service/src/agent_jobs/stage_job.rs`)
 
 ## GitHub repo metadata

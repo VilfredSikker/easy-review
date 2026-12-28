@@ -6,6 +6,10 @@ _Amends ADR 0112._
 
 _Amended by ADR 0144: an ask's context goes with its question, and no longer into the appended system prompt._
 
+_Amended by ADR 0200: a read-only run narrows each provider CLI's own sandbox and refuses a configuration that widens it._
+
+_Amended by ADR 0204: a card ask or Arena round may run `git show` and `git grep` on the one revision its prompt names._
+
 The checkout an agent runs in is often a pull request someone else wrote. A provider CLI that loads project settings from it runs that author's hooks on the reviewer's machine before the model reads a word, and a pre-approved command that can start another program hands the same reach to text in the diff.
 
 ## Settings
@@ -19,6 +23,12 @@ The checkout an agent runs in is often a pull request someone else wrote. A prov
 - **What it drops.** Hooks, permissions, `env` and helpers from the project's `.claude/settings.json` and `.claude/settings.local.json` no longer apply to a run er starts. A team that needs one of them moves it to the user settings or names the source in the provider arguments.
 - **Codex needs `--ignore-user-config` for the same effect.** Codex loads the project's `.codex` config, hooks and rules only for a project the user config marks as trusted. With the flag, codex-cli 0.179.0 reports the project as untrusted even when the user saved trust for it, so every Codex launch carries it.
 - **Cursor and OpenCode have no guard.** `agent --help` (2026.09.10) lists no flag that skips the project's hooks or config, and what Cursor runs from a checkout was not confirmed. OpenCode loads the project's config, and its documentation names no switch for that. Treat an untrusted checkout as unprotected with either.
+
+## MCP servers and slash commands
+
+- **Every Claude launch passes `--strict-mcp-config` and `--disable-slash-commands`,** unless the configured arguments already name them (`crates/er-agent/src/argv.rs`). So the MCP servers and skills a user has set up are not available to er's agents, which use built-in tools and self-contained prompts (ADR 0023).
+- **The reason is startup cost.** Each fresh process paid 2 to 4 seconds connecting MCP servers and about 20k tokens of cache write for the skill and command listings.
+- **A server can still be given to a run.** User settings still load, so sign-in and `env` work, and an `--mcp-config` in the provider arguments is honoured.
 
 ## Pre-approved commands
 

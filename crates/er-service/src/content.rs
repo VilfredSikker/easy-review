@@ -1,13 +1,3 @@
-//! The content of each open tab, as the Workspace publishes it.
-//!
-//! A tab's content is four sections behind their own `Arc`s: the diff, the
-//! reviewed marks, the AI state and the PR. Each section carries the revision that
-//! last replaced it, so a publish copies pointers and a reader rebuilds only
-//! the sections whose revision moved (ADR 0071).
-//!
-//! This module holds the types and the patch steps, which run on the actor
-//! thread and touch no port. The loads that fill a section run as effects.
-
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -48,24 +38,16 @@ pub struct TabContent {
     pub ai: Arc<AiSection>,
     pub pr: Arc<PrSection>,
     pub freshness: Arc<FreshnessSection>,
-    /// History's commits once the tab has shown History, carried across
-    /// loads in the other views.
     pub history: Option<Arc<HistorySection>>,
     pub browser: Arc<crate::browser_annotations::BrowserSection>,
 }
 
-/// How far origin has moved past what the tab shows. A probe's post moves
-/// it without a load, so a load over it is never refused.
 pub struct FreshnessSection {
     pub revision: u64,
     pub value: Freshness,
 }
 
 impl TabContent {
-    /// The latest revision of any section. A load is applied only over the
-    /// content it started from, so a write that landed meanwhile survives. A
-    /// sidecar reload is no write: the load reads the sidecars too.
-    /// Nor is a stack lookup or a lazy parse that expands nothing (ADR 0129).
     pub fn generation(&self) -> u64 {
         self.diff
             .load_revision
@@ -75,8 +57,6 @@ impl TabContent {
             .max(self.history.as_ref().map_or(0, |history| history.revision))
     }
 
-    /// The inputs this content's preview keys read. Only History names its
-    /// commit, so the other views key the same before and after a visit to it.
     pub fn preview_key_inputs(&self) -> PreviewKeyInputs<'_> {
         preview_inputs(&self.tab, &self.diff.meta, self.history.as_deref())
     }
@@ -300,10 +280,6 @@ impl TabContent {
         }
     }
 
-    /// This content with one stored sidecar adopted, when it reads that
-    /// sidecar's bucket. The stamp takes the file's mtime as the write left
-    /// it, so the next reload does not read this write back; every other
-    /// file keeps the mtime it was read at, so an outside write still shows.
     fn with_sidecar(
         &self,
         dir: &str,
@@ -357,9 +333,6 @@ impl TabContent {
         })
     }
 
-    /// This content with lazy files parsed. Only the parsed files get new
-    /// `Arc`s; the rest are shared with the previous section. An expanded
-    /// file stays expanded across the next loads.
     pub(crate) fn with_parsed(
         &self,
         parsed: Vec<(usize, DiffFile)>,
@@ -392,9 +365,6 @@ impl TabContent {
         }
     }
 
-    /// This content with the named files compacted again and no longer
-    /// expanded, so a later load parses them compacted. Answers how many it
-    /// compacted.
     fn with_compacted(&self, paths: &[String], revision: u64) -> (Self, usize) {
         let mut files = self.diff.files.clone();
         let mut compacted = 0;
@@ -422,8 +392,6 @@ impl TabContent {
         (next, compacted)
     }
 
-    /// This content with one file fetched again at `lines` of context; the
-    /// default count leaves the map.
     fn with_context(&self, file: DiffFile, lines: usize, revision: u64) -> Self {
         let mut files = self.diff.files.clone();
         if let Some(slot) = files.iter_mut().find(|slot| slot.path == file.path) {
@@ -472,37 +440,22 @@ pub struct DiffSection {
     pub files: Vec<Arc<DiffFile>>,
     pub meta: Arc<DiffMeta>,
     pub expanded: BTreeSet<String>,
-    /// Each file's context-line count away from the default. A reload in the
-    /// same view and base fetches the file with it again; a mode switch or a
-    /// base change drops it.
     pub context: HashMap<String, usize>,
 }
 
 pub struct DiffMeta {
     pub headers: Vec<DiffFileHeader>,
-    /// The raw diff: a lazy file parses from it, and a mark hashes its file
-    /// in it.
     pub raw: String,
     pub lazy: bool,
     pub diff_hash: String,
-    /// The SHA-256 of the branch diff, which the sidecars are checked against.
     pub branch_diff_hash: String,
     pub preview_head_oid: Option<String>,
     pub stamps: PreviewStamps,
-    /// The checkout's unstaged and staged counts, which the scope picker
-    /// shows without switching views. Zero for a tab with no live checkout.
     pub scope_stats: ScopeStats,
-    /// The key the repo's `[file_kinds]` and risk tables live under, and its
-    /// committed risk table, read when the diff loaded.
     pub rules_key: String,
     pub risk_artifact: Option<er_core::risk_rules::RiskRuleTable>,
     pub commits: Vec<ScrollerCommit>,
-    /// Staged shows the last commit instead of an empty index: set by a
-    /// commit, and cleared by a push, a mode switch, new staged changes, or a
-    /// `HEAD~1` that cannot be read.
     pub committed_unpushed: bool,
-    /// Whether a merge is in progress, read on every load; the mode bar lists
-    /// Conflicts while it holds.
     pub merge_active: bool,
     pub unresolved: usize,
     pub oids: DiffOids,
@@ -516,17 +469,13 @@ pub struct DiffOids {
 
 #[derive(Debug)]
 pub struct HistorySection {
-    /// Newest first.
     pub commits: Vec<CommitInfo>,
     pub all_loaded: bool,
     pub selected: Option<String>,
     pub return_mode: DiffMode,
-    /// The revision of the page that last extended the list, so a load
-    /// started before it is refused instead of dropping the page.
     pub revision: u64,
 }
 
-/// Files, added and deleted lines in the working tree and in the index.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ScopeStats {
     pub unstaged: (usize, usize, usize),
@@ -535,14 +484,12 @@ pub struct ScopeStats {
 
 pub struct ReviewedSection {
     pub revision: u64,
-    /// Path to the file's diff hash when it was marked.
     pub marks: HashMap<String, String>,
     pub file_hashes: HashMap<String, String>,
 }
 
 pub struct AiSection {
     pub revision: u64,
-    /// The revision of the last load or write, which a reload keeps.
     pub written: u64,
     pub state: AiState,
     pub reattachment: Arc<Reattachment>,
@@ -552,19 +499,11 @@ pub struct AiSection {
 
 pub struct PrSection {
     pub revision: u64,
-    /// The PR this section was filled for; a tab that gains a PR fills again.
     pub pr_number: Option<u64>,
     pub overview: Option<PrOverviewData>,
-    /// Newest first.
     pub commits: Vec<CommitInfo>,
-    /// The PR head the diff was taken at, which the stale pill compares with
-    /// the newest head.
     pub head_oid: Option<String>,
-    /// The tab's `gh stack` as the last lookup read it; none until one ran.
-    /// A load keeps it while the tab reads its stack from the same place.
     pub stack: Option<StackRead>,
-    /// On a working tab, the viewed branch whose PR `LoadBranchPr` read here;
-    /// none on a PR tab. A load applied while the branch holds carries it.
     pub branch: Option<String>,
 }
 
@@ -584,17 +523,11 @@ impl PrSection {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SidecarStamp {
-    /// The buckets read, the view's own first: the GitHub-comment bucket and
-    /// the tour buckets follow, each once.
     pub dirs: Vec<String>,
     pub files: BTreeMap<PathBuf, SystemTime>,
     pub arbiter: Option<Vec<u8>>,
 }
 
-/// Files a bucket holds beside the sidecars `er_mtimes` lists. An arena
-/// accept answers no patch, so the tick reads `accepted-findings.json` into
-/// the AI section; the arena's run files stay out, so a run's progress moves
-/// nothing.
 const STAMPED_BESIDE: [&str; 6] = [
     "arbiter.json",
     "finding-promotions.json",
@@ -645,10 +578,6 @@ impl SidecarStamp {
     }
 }
 
-/// Reads the stamp of `dirs`, then runs `read` under it. The stamp comes
-/// first, so a write landing during the read leaves the stamp behind the
-/// files and the next reload reads it; never the other way round, where the
-/// stamp would take a write the read missed.
 pub(crate) fn read_stamped<T>(
     dirs: Vec<String>,
     read: impl FnOnce(&SidecarStamp) -> T,
@@ -789,18 +718,12 @@ pub(crate) struct ParsedAi {
     pub ai: Option<ReloadedAi>,
 }
 
-/// What an effect changed in the tabs' content. The actor applies it after
-/// the effect returns, on its own thread.
 pub(crate) enum ContentPatch {
-    /// A load or refresh of one tab. `since` is the generation the load
-    /// started from, `None` for a tab not loaded yet.
     Loaded {
         key: TabKey,
         since: Option<u64>,
         loaded: Box<LoadedTab>,
     },
-    /// Lazy files parsed from the diff section at revision `since`;
-    /// `expanded` names the compacted ones the parse expanded.
     Parsed {
         key: TabKey,
         since: u64,
@@ -808,71 +731,51 @@ pub(crate) enum ContentPatch {
         expanded: Vec<String>,
         ai: Box<ParsedAi>,
     },
-    /// Parsed or expanded files compacted again, over the diff section at
-    /// revision `since`.
     Compacted {
         key: TabKey,
         since: u64,
         paths: Vec<String>,
     },
-    /// The tab's AI state read again from its sidecars, over the AI section
-    /// at revision `since`. A section that moved meanwhile keeps the newer
-    /// state, and the patch drops without an error: the read was a refresh,
-    /// and the next one reads again.
     Ai {
         key: TabKey,
         since: u64,
         ai: Box<ReloadedAi>,
     },
-    /// A sidecar a write stored in `dir`, with the file's mtime after the
-    /// write; none when the file is gone.
     Sidecar {
         dir: String,
         payload: WrittenPayload,
         written: Option<SystemTime>,
     },
-    /// The reviewed marks a write saved in `er_dir`. `seq` was taken under
-    /// the bucket's lock, so a write that finishes late drops behind a newer
-    /// one already applied.
     Reviewed {
         er_dir: String,
         marks: HashMap<String, String>,
         seq: u64,
     },
-    /// One file fetched again with `lines` of context, over the load at
-    /// `since` (the content's `mode_revision`).
     Context {
         key: TabKey,
         since: u64,
         file: DiffFile,
         lines: usize,
     },
-    /// What a probe's tips show against the tab, measured off the actor.
     Freshness {
         key: TabKey,
         freshness: Box<Freshness>,
     },
-    /// A stack lookup for one tab, read off the actor.
     Stack {
         key: TabKey,
         stack: Box<StackRead>,
     },
-    /// A working tab's branch PR, read off the actor for `branch`.
     BranchPr {
         key: TabKey,
         number: u64,
         branch: String,
         overview: Box<PrOverviewData>,
     },
-    /// History's next page, read after the first `since` commits.
     History {
         key: TabKey,
         since: usize,
         more: Vec<CommitInfo>,
     },
-    /// The browser annotations a write saved in `er_dir`. `seq` was taken
-    /// under the bucket's lock, so a write that finishes late, or a load read
-    /// before it, leaves the rows of a newer one.
     Browser {
         er_dir: String,
         state: crate::browser_annotations::BrowserState,
@@ -884,10 +787,8 @@ pub(crate) enum ContentPatch {
     Several(Vec<ContentPatch>),
 }
 
+// ADR 0195
 impl ContentPatch {
-    /// A load, with the marks its clear saved beside it: the sequence orders
-    /// it against the reviewed writes, and the other tabs on the bucket take
-    /// the saved marks.
     pub(crate) fn loaded(key: TabKey, since: Option<u64>, loaded: Box<LoadedTab>) -> Self {
         let saved = loaded.marks_seq.map(|seq| Self::Reviewed {
             er_dir: loaded.context.er_dir.clone(),
@@ -901,8 +802,6 @@ impl ContentPatch {
         }
     }
 
-    /// The patch for a sidecar just stored in `dir`, with the file's mtime
-    /// as the store left it. Built on the effect thread that wrote it.
     pub(crate) fn stored_sidecar(dir: &str, payload: WrittenPayload) -> Self {
         let written = modified(&sidecar_path(dir, &payload));
         Self::Sidecar {
@@ -957,7 +856,6 @@ pub(crate) fn lifecycle_keys(
     }
 }
 
-/// Checks that `patch` still applies to `tabs`, before any revision moves.
 pub(crate) fn check(
     tabs: &BTreeMap<TabKey, Arc<TabContent>>,
     patch: &ContentPatch,
@@ -999,9 +897,6 @@ pub(crate) fn check(
     }
 }
 
-/// Drops each reviewed patch older than the last one applied on its bucket,
-/// and records the newer ones: two writes publish in the order they finish,
-/// which is not always the order they took the lock in.
 pub(crate) fn drop_stale_marks(patch: &mut ContentPatch, applied: &mut HashMap<String, u64>) {
     match patch {
         ContentPatch::Reviewed { er_dir, seq, .. } => {
@@ -1029,9 +924,6 @@ pub(crate) fn saved_marks(patch: ContentPatch) -> Vec<ContentPatch> {
     }
 }
 
-/// Applies a checked patch at `revision`. A sidecar or reviewed patch reaches
-/// every tab that reads its bucket, duplicate tabs included. Answers how many
-/// reviewed marks a load cleared.
 pub(crate) fn apply(
     tabs: &mut BTreeMap<TabKey, Arc<TabContent>>,
     patch: ContentPatch,
@@ -1041,8 +933,6 @@ pub(crate) fn apply(
         ContentPatch::Loaded { key, loaded, .. } => {
             let cleared = loaded.cleared;
             let mut loaded = loaded;
-            // A working tab's branch PR is carried from the section held now,
-            // so a load that began before `LoadBranchPr` landed keeps it.
             let branch = viewed_branch(&loaded.tab);
             let branch_pr = tabs.get(&key).map(|content| &content.pr).filter(|held| {
                 loaded.tab.pr_number.is_none() && held.branch.as_deref() == Some(branch.as_str())
@@ -1055,7 +945,6 @@ pub(crate) fn apply(
             let held = tabs.get(&key).and_then(|content| content.pr.stack.clone());
             loaded.pr.stack =
                 held.filter(|read| still_reads(&loaded.tab, loaded.pr.overview.as_ref(), read));
-            // Rows a write saved after this load read its bucket stay.
             let newer_browser = tabs
                 .get(&key)
                 .map(|content| &content.browser)
@@ -1149,8 +1038,6 @@ pub(crate) fn apply(
         }
         ContentPatch::Freshness { key, freshness } => {
             if let Some(content) = tabs.get_mut(&key) {
-                // An unchanged measure keeps its revision, so the diff's
-                // version moves only when what it shows does.
                 if content.freshness.value != *freshness {
                     let mut next = TabContent::clone(content);
                     next.freshness = Arc::new(FreshnessSection {
@@ -1164,8 +1051,6 @@ pub(crate) fn apply(
         }
         ContentPatch::Stack { key, stack } => {
             if let Some(content) = tabs.get_mut(&key) {
-                // A load that moved the tab elsewhere since reads its stack
-                // from another place, so this lookup no longer describes it.
                 if still_reads(&content.tab, content.pr.overview.as_ref(), &stack) {
                     let mut next = TabContent::clone(content);
                     next.pr = Arc::new(next.pr.with_stack(*stack, revision));
@@ -1180,8 +1065,6 @@ pub(crate) fn apply(
             branch,
             overview,
         } => {
-            // A tab that became a PR tab, or moved to another branch, since
-            // the read began is no longer described by it.
             let holds = |content: &TabContent| {
                 content.tab.pr_number.is_none() && viewed_branch(&content.tab) == branch
             };

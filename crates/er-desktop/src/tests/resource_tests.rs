@@ -98,8 +98,6 @@ fn content(state: &DesktopState, (key, tab): &(TabKey, TabDescriptor)) -> Arc<Ta
         .unwrap_or_else(|| panic!("no content under {key:?}"))
 }
 
-/// The relay over `state`, started once the fixture's own publishes have
-/// settled, so each burst it hands on comes from the test's write.
 fn relay(state: &DesktopState, wakes: Receiver<()>) -> Receiver<Moved> {
     std::thread::sleep(Duration::from_millis(200));
     while wakes.try_recv().is_ok() {}
@@ -110,8 +108,6 @@ fn relay(state: &DesktopState, wakes: Receiver<()>) -> Receiver<Moved> {
     bursts
 }
 
-/// An outside write to a tab's sidecars, stamped ahead of the clock so the
-/// reload sees it however coarse the file system's mtime is.
 fn write_review(er_dir: &str, diff_hash: &str) {
     let dir = std::path::Path::new(er_dir);
     er_store::sidecar_fixtures::write_sidecar_json::<er_core::review::ErReview>(
@@ -493,8 +489,6 @@ fn a_revision_bump_runs_the_tick_through_the_watcher() {
                 tick::follow_revisions(desktop, Duration::from_secs(600), &stop, &emit);
             })
         };
-        // The watcher's first read emits, and wakes the tick, with no bump;
-        // the write goes in once that tick has passed.
         let first = emits.recv_timeout(WAIT).expect("no first emit");
         std::thread::sleep(Duration::from_millis(200));
         let loaded = content(&state, &tabs[0]);

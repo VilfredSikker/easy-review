@@ -1,8 +1,3 @@
-//! OS launch and reveal: a file in the editor, a URL in the browser, a folder
-//! or a file in the file manager. The page names the file and the line; with
-//! the service, the tab its key names supplies the checkout and the GitHub
-//! names, read from its published content.
-
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -14,13 +9,8 @@ use tauri::State;
 use super::failed;
 use crate::state::{run_blocking, DesktopState};
 
-/// What the open commands read of a tab: where a local edit can open, and
-/// what names the file on GitHub.
 pub(crate) struct SourceTab {
-    /// The checkout a local edit opens in; none for a remote PR, or a branch
-    /// view whose branch nobody checked out.
     pub local_root: Option<String>,
-    /// The PR's head branch; none until the PR's overview has loaded.
     pub pr_head: Option<String>,
     pub pr_number: Option<u64>,
     pub local_branch_view: Option<String>,
@@ -28,11 +18,9 @@ pub(crate) struct SourceTab {
     pub remote_repo: Option<String>,
     pub repo_root: String,
     pub git: Arc<dyn Git>,
-    /// Asks for a PR's head branch while its overview has not loaded.
     pub github: Arc<dyn GitHub>,
 }
 
-/// Where an open lands.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Target {
     Local {
@@ -56,8 +44,6 @@ pub async fn open_in_editor(
     open_tab_file(desktop.inner().clone(), tab, path, line, Editor::Default).await
 }
 
-/// Open the file in VS Code (`code -g path:line`) when a local checkout exists.
-/// No GitHub/browser fallback — desktop `e` key uses this exclusively.
 #[tauri::command]
 pub async fn open_in_vscode(
     tab: er_protocol::TabKey,
@@ -68,7 +54,6 @@ pub async fn open_in_vscode(
     open_tab_file(desktop.inner().clone(), tab, path, line, Editor::VsCode).await
 }
 
-/// Open the file in the editor when a local checkout holds it, else on GitHub.
 #[tauri::command]
 pub async fn open_source(
     tab: er_protocol::TabKey,
@@ -79,7 +64,6 @@ pub async fn open_source(
     open_tab_file(desktop.inner().clone(), tab, path, line, Editor::Default).await
 }
 
-/// The tab `wire` names, as its published content shows it.
 pub(crate) fn content_source(
     desktop: &DesktopState,
     wire: er_protocol::TabKey,
@@ -103,8 +87,6 @@ pub(crate) fn content_source(
     })
 }
 
-/// A local edit runs in the checkout of the branch the tab shows: its repo,
-/// or a branch view's checkout when one exists.
 fn local_root(tab: &er_service::front_end::tab_identity::ResolvedTab) -> Option<String> {
     if tab.identity().is_remote() {
         None
@@ -118,7 +100,6 @@ fn local_root(tab: &er_service::front_end::tab_identity::ResolvedTab) -> Option<
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Editor {
     Default,
-    /// VS Code, with no GitHub fallback.
     VsCode,
 }
 
@@ -140,8 +121,6 @@ pub(crate) async fn open_tab_file(
     .map_err(failed)?
 }
 
-/// Where `path` at `line` opens: the local checkout when it holds the file,
-/// else GitHub (never for VS Code).
 pub(crate) fn target(
     tab: &SourceTab,
     path: Option<&str>,
@@ -152,8 +131,6 @@ pub(crate) fn target(
         return Target::NeedsCheckout(NO_FILE);
     };
     let line = line.unwrap_or(1);
-    // Local editable source is only valid when this tab represents a checked-out
-    // local context (working tree, or local-branch view with checkout root).
     if let Some(root) = &tab.local_root {
         let file = Path::new(root).join(path);
         if file.exists() {
@@ -169,7 +146,6 @@ pub(crate) fn target(
             "No local checkout found for this file. Check out the branch in a worktree first.",
         );
     }
-    // Fallback: open GitHub URL for PR/tab-backed sources.
     match github_file_url(tab, path, line) {
         Some(url) => Target::Url(url),
         None => Target::NeedsCheckout(
@@ -215,7 +191,6 @@ fn github_file_url(tab: &SourceTab, file_path: &str, line_num: usize) -> Option<
         .trim()
         .to_string();
 
-    // PR tab whose overview hasn't loaded yet: synchronously ask the port for the head branch.
     if tab.pr_head.is_none() {
         if let Some(n) = tab.pr_number {
             if let Ok(name) = tab.github.pr_head_branch_name(n, &tab.repo_root) {
@@ -231,16 +206,25 @@ fn github_file_url(tab: &SourceTab, file_path: &str, line_num: usize) -> Option<
         return None;
     }
     if let Some(slug) = tab.remote_repo.as_ref() {
-        return Some(format!(
-            "https://github.com/{slug}/blob/{branch_ref}/{file_path}#L{line_num}"
-        ));
+        return github_blob_url(slug, &branch_ref, file_path, line_num);
     }
 
     let remote = tab.git.remote_url(&tab.repo_root, "origin").ok()?;
     let slug = parse_github_slug(&remote)?;
-    Some(format!(
-        "https://github.com/{slug}/blob/{branch_ref}/{file_path}#L{line_num}"
-    ))
+    github_blob_url(&slug, &branch_ref, file_path, line_num)
+}
+
+fn github_blob_url(slug: &str, branch: &str, file_path: &str, line_num: usize) -> Option<String> {
+    let mut url = url::Url::parse("https://github.com/").ok()?;
+    url.path_segments_mut()
+        .ok()?
+        .clear()
+        .extend(slug.split('/'))
+        .push("blob")
+        .extend(branch.split('/'))
+        .extend(file_path.split('/'));
+    url.set_fragment(Some(&format!("L{line_num}")));
+    Some(url.into())
 }
 
 fn parse_github_slug(remote: &str) -> Option<String> {
@@ -267,7 +251,6 @@ pub async fn reveal_er_folder(
         .map_err(failed)?
 }
 
-/// The view bucket of the tab `wire` names: its content's `context.er_dir`.
 pub(crate) fn view_bucket(
     desktop: &DesktopState,
     wire: er_protocol::TabKey,
@@ -275,8 +258,6 @@ pub(crate) fn view_bucket(
     Ok(super::content_of(desktop, wire)?.context.er_dir.clone())
 }
 
-/// Shows `dir` in the file manager, created first so reveal never fails on a
-/// fresh or empty bucket.
 fn reveal_folder(dir: &str) -> Result<(), ErError> {
     let target = Path::new(dir);
     let _ = std::fs::create_dir_all(target);
@@ -333,9 +314,6 @@ mod tests {
         assert_eq!(local_root(&pr).as_deref(), Some("/wt"));
     }
 
-    /// The page names the file and the line; a checkout that holds the file
-    /// opens it there, VS Code never falls back to GitHub, and a remote tab
-    /// opens the file at the line on GitHub.
     #[test]
     fn the_target_is_the_file_the_page_names() {
         let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
@@ -366,8 +344,6 @@ mod tests {
         );
     }
 
-    /// A PR tab whose overview has not loaded asks the tab's GitHub port for
-    /// the head branch, so a scripted port answers and `gh` is not run.
     #[test]
     fn a_pr_tab_asks_the_port_for_its_head_branch() {
         let github = Arc::new(
@@ -403,6 +379,14 @@ mod tests {
                 "{name} must run its body with {moves}"
             );
         }
+    }
+
+    #[test]
+    fn a_github_url_encodes_the_branch_and_path_and_keeps_the_line() {
+        assert_eq!(
+            github_blob_url("o/r", "feat/x#1", "docs/C#/a?b%.md", 4).as_deref(),
+            Some("https://github.com/o/r/blob/feat/x%231/docs/C%23/a%3Fb%25.md#L4")
+        );
     }
 
     #[test]

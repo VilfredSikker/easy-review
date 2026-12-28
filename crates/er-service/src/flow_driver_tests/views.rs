@@ -74,7 +74,7 @@ fn tab(repo_root: &str, er_dir: &str) -> Tab {
     }
 }
 
-// The lint gate reads this file alone, without the module's `cfg(test)`.
+// ADR 0038
 #[cfg(test)]
 fn git(root: &Path, args: &[&str]) {
     let output = std::process::Command::new("git")
@@ -139,8 +139,6 @@ fn linked_checkout_review_flow_keeps_execution_separate_from_target_identity() {
             std::fs::write(checkout.join("src/lib.rs"), "feature checkout\n").unwrap();
             let log = dir.path().join("execution.log");
             let primary = if deep { "arena" } else { "expert" };
-            // Every actual subprocess records the source it can read. The
-            // arena response satisfies all three round schemas.
             let script = format!(
                 r#"
 record() {{ printf '%s|%s\n%s\n' "$1" "$(pwd -P)" "$(cat src/lib.rs)" >> '{log}'; }}
@@ -202,9 +200,6 @@ fn pr_view_without_checkout_reviews_from_the_head_ref() {
         let paths = dirs(dir.path());
         let log = dir.path().join("execution.log");
         let primary = if deep { "arena" } else { "expert" };
-        // Each subprocess records where it ran and whether its prompt names
-        // the PR head ref and how to fetch it, since the working tree holds
-        // another branch. The general finding gives verification work.
         let script = format!(
             r#"
 record() {{ case "$2" in *refs/er/pr/7/head*pull/7/head*|*pull/7/head*refs/er/pr/7/head*) r=ref ;; *) r=noref ;; esac; printf '%s|%s|%s\n' "$1" "$(pwd -P)" "$r" >> '{log}'; }}
@@ -254,8 +249,6 @@ esac
     }
 }
 
-/// Staged and unstaged diffs exist only in a checkout of the viewed branch,
-/// so a view without one is refused, and a start on that refusal fails.
 #[test]
 fn view_without_checkout_still_rejects_working_tree_scopes() {
     let dir = tempfile::tempdir().unwrap();

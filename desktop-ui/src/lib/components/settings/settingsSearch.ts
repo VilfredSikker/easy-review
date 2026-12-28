@@ -1,3 +1,4 @@
+// ADR 0185
 import type { AiProviderInfo, ConfigHubField, ProjectView, SettingsTab } from "$lib/pageTypes";
 import { groupInboxFields } from "./inboxGroups";
 import { tierLabel, type RiskFileRow, type RiskRuleRow } from "./riskRules";
@@ -10,12 +11,6 @@ import {
   unclaimedSections,
   type ConfigValueField,
 } from "./settingsModel";
-
-/*
- * The search runs twice: each row filters itself on the text it renders, and
- * the nav counts matches on tabs that are not mounted. Both read the copy and
- * layouts below, so the nav never points at a tab whose rows hide the match.
- */
 
 export interface RowCopy {
   label?: string;
@@ -66,8 +61,6 @@ export const CONCURRENCY_DESCRIPTIONS: DescriptionOverrides = {
     "The slot cap across both. It covers review agents only; other subprocesses take no slot.",
 };
 
-// The engine titles these for the TUI's own config hub; the page uses the
-// prototype's sentence-case names and names each view by the key that opens it.
 export const TERMINAL_TITLES: Record<string, string> = { Views: "View modes", "Key Hints": "Key hints" };
 
 export const VIEW_KEY_DESCRIPTIONS: DescriptionOverrides = {
@@ -79,8 +72,6 @@ export const VIEW_KEY_DESCRIPTIONS: DescriptionOverrides = {
   "features.view_hidden": "Key 6",
 };
 
-/** The text FieldRows renders for one engine field. A list-add row shows only
- *  its input, so its label is that row's keyword. */
 export function fieldRowCopy(field: ConfigValueField, descriptions: DescriptionOverrides = {}): RowCopy {
   if (field.kind === "listAdd") return { keywords: [field.label] };
   if (field.kind === "listEntry") return { label: field.label };
@@ -183,7 +174,6 @@ export const PROJECT_ROWS = {
   },
 } satisfies Record<string, RowCopy>;
 
-/** The rows ProjectSettingsCard shows for `project`, under the same conditions. */
 export function projectRows(project: ProjectView): RowCopy[] {
   return [
     project.remote ? PROJECT_ROWS.sizeLimit : PROJECT_ROWS.sizeLimitNoRemote,

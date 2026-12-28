@@ -20,6 +20,20 @@ A create has three outcomes: GitHub accepted it, GitHub refused it before doing 
 
 GitHub allows one pending review per reviewer per PR. A standalone line comment is refused while it exists. A **reply** while it exists was tested on a real pull request: GitHub refuses it with HTTP 422 ("user_id can only have one pending review per pull request") and does **not** attach it to the pending review. The reply path therefore needs no pre-check; the 4xx classification reports it as not posted, with the same message as the line-comment path.
 
+## A write reaches GitHub before the local row changes (2026-12-27)
+
+Added with the quality pass (2026-12-27).
+
+"Deciding a retry" covers creating a comment. The same question comes up for every other write to a GitHub comment: the network call can fail, end with an unknown outcome, or succeed while the local write after it fails, and whichever side is written first is the one that survives. In every case GitHub goes first (`crates/er-service/src/github_comments.rs`).
+
+- **A promote posts first and removes its source only once GitHub holds the comment.** A failure keeps the question, note or finding, and the retry finds and adopts the earlier post instead of posting a second copy. When a create adopts a post whose body differs from the current text, it reports that, so the composer keeps the edit. A promote ignores the difference, because GitHub holds the comment and the source must go either way.
+- **A delete removes the posted replies first, then the root, then the local rows.** A refused delete removes no local row. Because the root goes last, a failure part way leaves the root on GitHub with the replies that were not deleted, and the error says how many went. A retry finds the deleted replies already gone, which the port reads as done.
+- **An edit to a posted comment reaches GitHub before the local row.** A local-only edit would be overwritten by the next pull. A row that was never posted, or whose pull request is not recorded, is edited locally. The effect decides from the stored row, not the page's copy, so a page that has not loaded the row cannot skip GitHub.
+- **A write that reached GitHub drops the pull's cached comment list,** whether or not a local row was recorded. A warm cache would otherwise drop the new comment from the sidecar on the next pull.
+- **Approving the viewer's own pull request is refused before GitHub is asked.** The check compares the viewer's login with the PR's author. When either is unknown the submit goes ahead and GitHub has the last word.
+
+A failure in the local write after a successful call leaves GitHub ahead of the sidecar until the next pull or retry, never the other way round.
+
 ## Consequences
 
 - **Creation now needs the network.** A GitHub-kind composer keeps its text and shows the error when the post fails; it closes only on success. The desktop's diff composer already worked this way through the pending review (ADR 0049).

@@ -494,6 +494,13 @@ struct OverlayEntry {
     value: Option<(OverlayPoint, wire::ArchOverlay)>,
     failed_at: Option<u64>,
     running: Option<OverlayPoint>,
+    queued: Option<QueuedOverlay>,
+}
+
+struct QueuedOverlay {
+    at: OverlayAt,
+    base: wire::ArchOverlay,
+    wake: Wake,
 }
 
 #[derive(Default)]
@@ -849,6 +856,7 @@ impl ArchResources {
                 };
                 entry.value = Some((Err(reason), value.clone()));
                 entry.failed_at = None;
+                entry.queued = None;
                 (version, value)
             }
             Ok(at) => {
@@ -859,10 +867,14 @@ impl ArchResources {
                     merge_base: Some(at.merge_base.clone()),
                     ..base.clone()
                 };
-                if entry.running.as_ref() != Some(&point) {
-                    entry.running = Some(point);
-                    drop(held);
-                    self.spawn_overlay(git, key.clone(), at, base, wake);
+                match &entry.running {
+                    Some(running) if *running == point => entry.queued = None,
+                    Some(_) => entry.queued = Some(QueuedOverlay { at, base, wake }),
+                    None => {
+                        entry.running = Some(point);
+                        drop(held);
+                        self.spawn_overlay(git, key.clone(), at, base, wake);
+                    }
                 }
                 (version, value)
             }
@@ -1032,20 +1044,25 @@ impl ArchResources {
                     ..base
                 },
             };
-            {
+            let queued = {
                 let mut held = this.held();
                 let stamp = held.bump();
                 let runs = held.runs(&key.0);
-                let entry = held.overlays.entry(key).or_default();
-                let point = Ok((at.head, at.merge_base));
-                if entry.running.as_ref() == Some(&point) {
-                    entry.running = None;
-                }
-                entry.value = Some((point, value));
+                let entry = held.overlays.entry(key.clone()).or_default();
+                entry.value = Some((Ok((at.head, at.merge_base)), value));
                 entry.failed_at = failed.then_some(runs);
                 entry.version = stamp;
-            }
+                entry.running = None;
+                let queued = entry.queued.take();
+                if let Some(next) = &queued {
+                    entry.running = Some(Ok((next.at.head.clone(), next.at.merge_base.clone())));
+                }
+                queued
+            };
             wake();
+            if let Some(next) = queued {
+                this.spawn_overlay(git, key, next.at, next.base, next.wake);
+            }
         });
     }
 

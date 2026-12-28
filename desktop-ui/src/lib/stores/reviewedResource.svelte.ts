@@ -1,4 +1,4 @@
-// The diff overlay lays the file rows down first; the marks go over them.
+// ADR 0186
 import { diffResource } from "./diffResource.svelte";
 import type { TabKey } from "$lib/protocol/generated/TabKey";
 import { app } from "./app.svelte";

@@ -65,3 +65,25 @@ pub fn write_executable_script(path: &Path, body: &str) -> std::io::Result<()> {
 pub fn write_executable_script(path: &Path, body: &str) -> std::io::Result<()> {
     std::fs::write(path, body)
 }
+
+pub fn claude_shell(name: &str, script: &str) -> std::io::Result<String> {
+    use sha2::{Digest, Sha256};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static STAGED: AtomicUsize = AtomicUsize::new(0);
+    let quoted = script.replace('\'', r"'\''");
+    let body =
+        format!("#!/bin/sh\nprompt=\"$(cat)\"\nexec /bin/sh -c '{quoted}' '{name}' \"$prompt\"\n");
+    let digest = format!("{:x}", Sha256::digest(body.as_bytes()));
+    let dir = std::env::temp_dir().join(format!("er-claude-shell-{digest}"));
+    let path = dir.join("claude");
+    if !path.exists() {
+        let staged = dir.join(format!(
+            "claude.{}.{}",
+            std::process::id(),
+            STAGED.fetch_add(1, Ordering::SeqCst)
+        ));
+        write_executable_script(&staged, &body)?;
+        std::fs::rename(&staged, &path)?;
+    }
+    Ok(path.to_string_lossy().into_owned())
+}

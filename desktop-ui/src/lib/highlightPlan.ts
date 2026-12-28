@@ -1,6 +1,7 @@
 import type { HunkHighlight } from "./highlightCache";
 import { isLongLine } from "./lineWrap";
 import type { FileView, Line, SpanView } from "./pageTypes";
+import type { HighlightWorkerRequest } from "./highlightWorker";
 
 interface LineRef {
   hunkIdx: number;
@@ -10,6 +11,20 @@ interface LineRef {
 interface HighlightSide {
   texts: string[];
   refs: LineRef[];
+}
+
+// ADR 0176
+export function highlightableText(text: string): string {
+  return isLongLine(text) ? "" : text;
+}
+
+export function highlightRequest(
+  id: number,
+  lines: string[],
+  lang: string | null,
+  themeName: string,
+): HighlightWorkerRequest {
+  return { kind: "highlight", id, lang, themeName, lines: lines.map(highlightableText) };
 }
 
 export function buildHighlightSides(file: FileView): {
@@ -25,7 +40,7 @@ export function buildHighlightSides(file: FileView): {
       const line = hunk.lines[lineIdx];
       if (line.kind === "fold") continue;
       const ref = { hunkIdx, lineIdx };
-      const text = isLongLine(line.text) ? "" : line.text;
+      const text = highlightableText(line.text);
       if (line.kind !== "del") {
         newSide.texts.push(text);
         newSide.refs.push(ref);
@@ -166,11 +181,6 @@ export function withHunkSpansIfChanged(file: FileView, hunks: HunkHighlight[]): 
   return { ...file, hunks: newHunks };
 }
 
-/**
- * Skip re-applying cached highlights only when spans are already on the live file.
- * After a backend poll replaces the snapshot, lines lose client-side spans but the
- * applied-key may still be set — do not skip in that case.
- */
 export function shouldSkipHighlightApply(
   file: FileView,
   spanKeyAlreadyApplied: boolean,

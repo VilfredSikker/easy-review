@@ -73,10 +73,6 @@ fn in_storage(test: impl FnOnce()) {
     er_store::root::with_test_storage_root(tmp.path(), test);
 }
 
-/// A refresh that gives one project's branch a worktree moves that
-/// project's branches and nothing else. The cache's fingerprint counts
-/// branches and does not see the change, so a version that followed it
-/// would stay put.
 #[test]
 fn a_refresh_moves_only_the_branches_it_changed() {
     in_storage(|| {
@@ -161,8 +157,6 @@ fn pr(number: u64, head: &str, author: &str) -> PrInfo {
     .unwrap()
 }
 
-/// A branch carries the number of the open PR whose head it is, among the
-/// PRs the sidebar lists as mine or to review; a dismissed PR names none.
 #[test]
 fn a_branch_carries_its_open_pr_number() {
     in_storage(|| {
@@ -223,9 +217,6 @@ fn prs_key(remote: &str) -> ResourceKey {
     }
 }
 
-/// A head probe's patch through the owner moves the remote's `prs` with no
-/// tick between, and the row carries the new commit. The patch changes no
-/// row count and no fetch time, so a version that followed those would stay.
 #[test]
 fn a_head_oid_patch_moves_the_remote_prs() {
     in_storage(|| {
@@ -263,8 +254,6 @@ fn a_head_oid_patch_moves_the_remote_prs() {
     });
 }
 
-/// A saved or recent PR the cache does not hold becomes a title-only row,
-/// so every number a list names has a row; one with no title is left out.
 #[test]
 fn an_uncached_saved_pr_has_a_title_only_row() {
     in_storage(|| {
@@ -293,8 +282,6 @@ fn an_uncached_saved_pr_has_a_title_only_row() {
     });
 }
 
-/// The owner keeps the worktree lists of roots an open tab shows and drops
-/// the rest, so the keys do not grow with every tab ever opened.
 #[test]
 fn the_owner_keeps_the_worktrees_of_open_roots_only() {
     in_storage(|| {
@@ -325,8 +312,6 @@ fn the_owner_keeps_the_worktrees_of_open_roots_only() {
     });
 }
 
-/// Which project and branch are active is the frontend's to derive from
-/// `tabs`; no sidebar wire type or builder carries it.
 #[test]
 fn no_sidebar_resource_says_what_is_active() {
     let protocol =
@@ -353,9 +338,6 @@ fn the_owner_never_names_the_app() {
     }
 }
 
-/// An inbox write publishes before it answers: the owner's version of
-/// `inbox` moves with no publish between, and the read shows the write.
-/// Before the owner reads the prefs it publishes no inbox at all.
 #[test]
 fn an_inbox_write_moves_the_inbox() {
     in_storage(|| {
@@ -408,8 +390,6 @@ fn inbox_item(id: &str, kind: &str) -> crate::app_records::inbox::InboxItem {
     }
 }
 
-/// A PR-list refresh tells the change hook about each remote it fetched and
-/// about the sweep's end, with their fields; the desktop logs what it hears.
 #[test]
 fn a_pr_list_refresh_reports_to_the_change_hook() {
     in_storage(|| {
@@ -443,9 +423,6 @@ fn a_pr_list_refresh_reports_to_the_change_hook() {
     });
 }
 
-/// Each kick starts through its guard and fetches on a thread of its own, so
-/// a caller (a resource read, a command) never waits on `gh`. Reads the
-/// source, so no `gh` runs.
 #[test]
 fn each_kick_fetches_on_its_own_thread_under_its_guard() {
     let text = production_source("src/app_records/app_owner/fetches.rs");
@@ -476,8 +453,6 @@ fn each_kick_fetches_on_its_own_thread_under_its_guard() {
         assert!(begun < spawned, "{name} spawns before {begin}");
         assert!(spawned < fetched, "{name} fetches on its caller's thread");
     }
-    // The fetch an action waits for runs on its caller's thread, under its
-    // guard all the same.
     let name = "refresh_status_now";
     let body = text
         .split_once(&format!("fn {name}("))
@@ -506,10 +481,6 @@ fn status_key(number: u64) -> super::StatusKey {
     ("acme".into(), "widgets".into(), number)
 }
 
-/// A stored status reaches `pr_status` at a new version with no other
-/// publish after it. A status fetch ends with only a guard drop, which
-/// moves the status clock; without this publish the page would read the
-/// old status at the moved version (ADR 0072).
 #[test]
 fn a_stored_status_moves_pr_status_by_itself() {
     in_storage(|| {
@@ -525,8 +496,6 @@ fn a_stored_status_moves_pr_status_by_itself() {
     });
 }
 
-/// A prune drops each status outside the keep-set from `pr_status` at once,
-/// so the page never holds a status the cache no longer has.
 #[test]
 fn a_pruned_status_leaves_pr_status_by_itself() {
     in_storage(|| {
@@ -548,9 +517,6 @@ fn a_pruned_status_leaves_pr_status_by_itself() {
     });
 }
 
-/// A refresh on the caller's thread stores what it fetched and publishes
-/// before it returns, so a command that answers after it shows the result,
-/// and its guard ends with it.
 #[test]
 fn a_refresh_now_shows_its_status_before_it_returns() {
     in_storage(|| {
@@ -623,15 +589,12 @@ fn a_failed_status_fetch_holds_reads_off_longer_after_each_failure() {
     });
 }
 
-/// A status fetch moves the revision of its own PR alone, on its start and on
-/// its end, so no other PR's `pr_status` is pushed for it.
 #[test]
 fn a_status_fetch_moves_only_its_own_revision() {
     in_storage(|| {
         let owner = Arc::new(owner());
         let (mine, other) = (status_key(7), status_key(8));
         assert_eq!(owner.status_fetch_revision(&mine), 0);
-        // The other PR has fetched before, so it has a count to wrongly move.
         drop(owner.begin_status_fetch(&other));
         assert_eq!(owner.status_fetch_revision(&other), 2);
 

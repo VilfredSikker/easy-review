@@ -25,3 +25,30 @@ A merge always carries `--match-head-commit`. On a PR Diff or remote PR view it 
 - Repository merge settings come from one GraphQL query rather than `gh repo view --json`, which has no `autoMergeAllowed` field.
 - A merge-method flag missing from the settings response reads as allowed, so the merge box never hides a method GitHub would accept; GitHub still refuses a disallowed one server-side.
 - A branch tip is looked up through the singular `git/ref` endpoint, which matches exactly. The plural `git/refs` prefix-matches, so it would also return every branch whose name starts with this one, and the tip check could compare against the wrong branch.
+
+## A PR branch action is checked before it runs, and the desktop offers an action only when GitHub would accept it (2026-12-27)
+
+Added with the quality pass (2026-12-27).
+
+### The service checks before it writes
+
+A refusal that arrives after a GitHub write reads as "refused" for something that half happened. So every check an action can fail runs before its first write.
+
+- **The tab must still show the PR.** The match on the card's PR is on owner, repository and number, with the names compared case-insensitively, since GitHub treats them so.
+- **Merge with "delete branch" checks the branch first.** The fork check and the loaded-status check run before the merge, so the person never sees a refusal after a merge that already happened. An auto-merge never deletes: it has not merged yet, and the box offers Delete once it has.
+- **The branch deleted after a merge must still point at the pinned head.** The merge was pinned to the head the page showed, so that, not the live head, is the tip the branch must have to be safe to delete.
+- A new branch action that can fail after a GitHub write does its checks first.
+
+### The page offers only what GitHub would accept
+
+A control GitHub would refuse, or that would promise a no-op, is hidden or shown disabled with the reason as its tooltip; it is never left to fail on click. The view models hold these rules, so each state is tested without a DOM.
+
+- **Pending review.** GitHub keeps one pending review per reviewer per PR and refuses a standalone review comment while one exists, so "Add single comment" waits until that review is submitted. A Comment or Request changes review that says nothing is refused, so Submit needs a summary or a pending line comment. The decision starts on Approve unless GitHub would refuse it.
+- **Approve.** GitHub refuses an approval from the PR's author, so the button is shown disabled with that reason.
+- **Merge queue.** On a queue base, "delete branch" is not offered, and a queued PR shows as queued rather than offering Merge again.
+- **Bypass.** "Merge without waiting for requirements" is offered only to a viewer GitHub lets bypass, only on a blocked PR, and never on a queue base. A bypass merge lands now, so it is never sent as an auto-merge.
+- **Auto-merge** is offered on a blocked PR only where the repository enables it.
+- **Forks.** Neither delete nor restore is offered for a fork's branch, as above.
+- **Checks.** GitHub reports a check's conclusion as `SUCCESS` or `FAILURE`, or as `gh pr checks`' `pass` and `fail` buckets, depending on the source; both spellings count, and the card's check row and the merge box headline share one tally.
+
+These rules repeat GitHub's behaviour and drift when GitHub changes it. A refusal the view model did not predict is a bug in this list.

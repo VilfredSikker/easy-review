@@ -1,9 +1,7 @@
-/** Registry entry for a syntax-highlighting theme (Shiki bundled name or custom JSON). */
 export interface SyntaxTheme {
   id: string;
   label: string;
   shikiName: string;
-  customJson?: Record<string, unknown>;
 }
 
 export const SYNTAX_THEMES: SyntaxTheme[] = [

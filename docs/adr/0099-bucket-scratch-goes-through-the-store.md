@@ -19,6 +19,18 @@ The run inputs followed. `diff-tmp`, `diff-annotated`, their markers, `change-fa
 - **The reload watcher's bucket stat stays a stat.** `er_mtimes` (`crates/er-store/src/mtime.rs`) reads only the modification times of the listed sidecars and of the `experts/` and `diagrams/` listings. It reads no content, so it does not go through the scratch list, and it stays a plain stat until the store owns change events everywhere.
 - **Neither a directory nor a scratch write takes the scope lock.** The `std::fs` calls they replace took none. A scratch write is an exception to ADR 0057's rule that every store write takes the lock. That lock exists so two `er` processes cannot interleave a read-modify-write or a pair of related writes, and a scratch write is neither: it replaces one whole file, no read precedes it, and the list keeps `.lock` and `.lease` out of its reach. Taking the lock would let a scoped run time out behind an unrelated artifact writer, which it never did before. A scratch write still renames a uniquely named temporary into place (ADR 0057).
 
+## Cleanups and reads of unnamed files (2026-12-27)
+
+Some files in a bucket belong to no registered kind and to no scratch name: a snapshot left behind, a directory an older kind wrote, a screenshot beside a bucket's rows, a link that points out of the bucket. Cleanups list and remove them, and the browser reads screenshots by path. A link inside the bucket could carry either operation outside it.
+
+- **A cleanup lists, removes a directory or removes a link only under the caller's scope lock (ADR 0057),** and resolves each path below the guard's directory through `checked_below`, which refuses a link on the way. A cleanup never lists or deletes through a link out of the bucket.
+- **Removing a link removes the link, never what it points at.** A real file or directory at that path is left alone, and the call answers that nothing was removed.
+- **A missing directory lists as empty and removes without error,** so one cleanup runs the same on a bucket that never had the directory.
+- **An entry whose name is not a valid relative path is skipped, not an error,** so one odd name does not hide the rest of the directory from a cleanup.
+- **A read of an unnamed file takes its full path,** which may start with the scope's directory as given or as resolved through links, because callers build it either way. A path outside the scope or through a link is refused, and so is a file over the size the caller allows. The read takes no lock: its writer renames each file into place, so a reader sees a whole old file or a whole new one.
+
+A file that a link brought into a bucket cannot be read or removed through the store; only the link itself can be removed.
+
 ## Consequences
 
 - An empty bucket path is refused, as `Scope::dir` refuses it. Only the tour run can reach these methods with one, because every other caller passes `admit` or its own empty check first. The old `create_dir_all` made `tour-input` relative to the process's working directory; the store writes only below its root, so it cannot keep that.

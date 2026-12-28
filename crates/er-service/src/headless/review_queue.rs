@@ -1,17 +1,12 @@
-//! Heuristic PR review-queue ranking and status labels.
-//!
-//! Pure scoring — no network I/O. Callers supply GitHub metadata (and optionally
-//! production-only line counts) from `gh` / diff stats.
-
 use serde::{Deserialize, Serialize};
 
-use er_github::parse_github_updated_at;
+use er_core::diff::{classify_path, FileKind};
 pub use er_github::QueuePr;
+use er_github::{parse_github_updated_at, PrFileChange};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RankedPr {
     pub pr: QueuePr,
-    /// Higher = review sooner.
     pub priority_score: i32,
     pub status: ReviewStatus,
     pub reasons: Vec<String>,
@@ -32,23 +27,14 @@ pub enum SizeBucket {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ReviewStatus {
-    /// Open, not draft, looks reviewable.
     ReadyToReview,
-    /// Author marked draft.
     Draft,
-    /// Needs rebase onto base (`mergeStateStatus == BEHIND`).
     Outdated,
-    /// Merge conflicts (`CONFLICTING` / `DIRTY`).
     BlockedConflicts,
-    /// Reviewer requested changes — waiting on author.
     WaitingOnAuthor,
-    /// Already approved (less urgent for reviewers).
     Approved,
-    /// Approved + clean merge state.
     MergeReady,
-    /// Closed / merged — usually filtered out of active queues.
     Inactive,
-    /// Catch-all when signals conflict or are incomplete.
     Unknown,
 }
 
@@ -110,6 +96,20 @@ fn classify_status(pr: &QueuePr) -> ReviewStatus {
         return ReviewStatus::ReadyToReview;
     }
     ReviewStatus::Unknown
+}
+
+pub fn production_lines_from_files(pr: &QueuePr, files: &[PrFileChange]) -> Option<u64> {
+    let listed = u64::try_from(files.len()).unwrap_or(u64::MAX);
+    if listed < pr.changed_files {
+        return None;
+    }
+    Some(
+        files
+            .iter()
+            .filter(|file| classify_path(&file.path) == FileKind::Production)
+            .map(|file| file.additions.saturating_add(file.deletions))
+            .fold(0, u64::saturating_add),
+    )
 }
 
 fn size_lines(pr: &QueuePr) -> u64 {
@@ -174,7 +174,6 @@ pub fn score_pr(pr: &QueuePr) -> RankedPr {
         reasons.push("has pending reviewers".into());
     }
 
-    // Smaller production surface → higher priority (low-hanging fruit).
     let size_bonus = match size_bucket {
         SizeBucket::Xsmall => 45,
         SizeBucket::Small => 30,
@@ -227,7 +226,6 @@ pub fn rank_priority(prs: &[QueuePr], limit: usize) -> Vec<RankedPr> {
     ranked
 }
 
-/// Smallest reviewable PRs (skips drafts / inactive by default).
 pub fn rank_low_hanging(prs: &[QueuePr], limit: usize, include_drafts: bool) -> Vec<RankedPr> {
     let mut ranked: Vec<_> = prs
         .iter()
@@ -314,7 +312,6 @@ pub fn filter_stale(
         .map(score_pr)
         .collect();
     ranked.sort_by(|a, b| {
-        // Oldest first.
         let age_a = age_days(&a.pr, now_epoch_secs).unwrap_or(0);
         let age_b = age_days(&b.pr, now_epoch_secs).unwrap_or(0);
         age_b
@@ -335,7 +332,6 @@ fn has_merge_conflicts(pr: &QueuePr) -> bool {
     mergeable == "CONFLICTING" || mss == "DIRTY"
 }
 
-/// GitHub reports merge state blocked (often CI / review gates).
 fn is_merge_state_blocked(pr: &QueuePr) -> bool {
     pr.merge_state_status
         .as_deref()
@@ -459,6 +455,34 @@ mod tests {
         let ranked = score_pr(&p);
         assert_eq!(ranked.total_lines, 12);
         assert_eq!(ranked.size_bucket, SizeBucket::Xsmall);
+    }
+
+    fn file(path: &str, additions: u64, deletions: u64) -> PrFileChange {
+        PrFileChange {
+            path: path.into(),
+            additions,
+            deletions,
+        }
+    }
+
+    #[test]
+    fn production_lines_count_only_production_files_of_the_summary() {
+        let p = pr(1, 140, 10);
+        let files = [
+            file("src/ledger.rs", 20, 5),
+            file("src/ledger_test.rs", 100, 0),
+            file("docs/ledger.md", 20, 5),
+        ];
+        assert_eq!(production_lines_from_files(&p, &files), Some(25));
+    }
+
+    #[test]
+    fn a_truncated_file_list_leaves_the_pr_ranked_on_its_totals() {
+        let mut p = pr(1, 300, 20);
+        p.changed_files = 101;
+        let files = [file("src/ledger.rs", 1, 0)];
+        assert_eq!(production_lines_from_files(&p, &files), None);
+        assert_eq!(score_pr(&p).total_lines, 320);
     }
 
     #[test]

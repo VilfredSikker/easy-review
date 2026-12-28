@@ -54,9 +54,6 @@ impl ProdDiffStats {
         Self::from_headers(&super::parse_diff_headers(raw))
     }
 
-    /// Totals only, no per-file list, with the caller's classifier — the
-    /// header path, where a repo's `[file_kinds]` overrides apply and the
-    /// per-file breakdown would be an allocation per refresh nobody reads.
     pub fn summarize<'a>(
         files: impl IntoIterator<Item = (&'a str, usize, usize)>,
         classify: impl Fn(&str) -> FileKind,
@@ -90,7 +87,6 @@ impl ProdDiffStats {
         }
     }
 
-    /// Compact summary without the per-file list (cheaper over MCP).
     #[must_use]
     pub fn summary_only(&self) -> Self {
         Self {

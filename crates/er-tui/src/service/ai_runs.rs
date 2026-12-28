@@ -1,15 +1,8 @@
-//! The AI hub's run rows, the Verify and package hubs, and the prompts that
-//! ask whether to clear a last run first. A run is planned on the service
-//! host's worker and queued on its task host (ADR 0074): a key only asks for
-//! it, and the reply says whether the planner took it.
-
 use er_service::front_end::config::ErConfig;
 use er_service::{Command, ReviewArtifact, RunRequest, TabContent};
 
 use super::ai_picker::HubFacts;
 
-/// A run that asks first when its last run left output behind: `y` clears
-/// it and runs once the clear lands, `k` keeps it and runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Rerun {
     Review,
@@ -28,7 +21,6 @@ impl Rerun {
         }
     }
 
-    /// The clear `y` sends before the run.
     pub fn clear(self, content: &TabContent) -> Command {
         let context = content.context.clone();
         match self {
@@ -41,9 +33,7 @@ impl Rerun {
         }
     }
 
-    /// Why `y` leaves the last output alone: a review of a diff with no
-    /// file would clear and then find nothing to review. An ignored-only
-    /// diff still clears first, since only the planner filters it.
+    // ADR 0188
     pub fn refused_before_clear(self, content: &TabContent) -> Option<String> {
         let empty = self == Self::Review && content.diff.files.is_empty();
         empty.then(|| self.refused("Nothing to review"))
@@ -87,9 +77,6 @@ pub fn next(start: Start, content: &TabContent) -> Next {
     }
 }
 
-/// The start notice for a run the host tells nothing about: the tab
-/// commands and named commands, which take no queue place. A queued run's
-/// start or queue place comes from the host, and validate tells its own.
 pub fn started(request: &RunRequest) -> Option<String> {
     let name = match request {
         RunRequest::Questions => "questions",
@@ -265,8 +252,6 @@ fn command_row(label: &str, name: String, line: Option<String>, unset: &str) -> 
     row(label, description, enabled, choice)
 }
 
-/// The Verify hub: the packages first when any are
-/// configured, then the global `[commands]`.
 pub fn verify_rows(config: &ErConfig) -> Vec<Row> {
     let mut rows = Vec::new();
     if config.has_packages() {
@@ -308,8 +293,6 @@ pub fn package_rows(config: &ErConfig, id: &str) -> Option<(String, Vec<Row>)> {
     Some((format!("VERIFY / {label}"), rows))
 }
 
-/// The row the Verify hubs select first: the first live row, else the
-/// first that is no header.
 pub fn first_selected(rows: &[Row]) -> usize {
     rows.iter()
         .position(|row| !row.header && row.enabled)

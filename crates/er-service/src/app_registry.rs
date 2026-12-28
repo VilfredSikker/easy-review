@@ -1,17 +1,3 @@
-//! The app registry: the one service-level owner of the tab list and the PR
-//! open caches.
-//!
-//! `tabs.json` and `pr-open-cache.json` are app records, so no workspace actor
-//! can own them: two workspaces would be two writers of one file. The service
-//! creates one registry per process at a fixed place, never chosen from a tab;
-//! every write to either file goes through it, and workspace actors read or
-//! request through it (ADR 0067). App-scoped state has one service-level
-//! owner; workspace actors own per-repo state.
-//!
-//! Its locks cover in-memory changes only. A save takes its own turn lock,
-//! snapshots the state under a brief lock and writes after releasing it, so
-//! saves land in order; port calls run on effect threads.
-
 use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, RwLock};
@@ -79,15 +65,10 @@ impl TabsView {
     }
 }
 
-/// The wire's name for `key`. The engine key has no constructor beside
-/// `TabKey::next`, so this goes one way; [`resolve_tab_key`] goes back.
 pub fn wire_tab_key(key: TabKey) -> er_protocol::TabKey {
     er_protocol::TabKey(key.get())
 }
 
-/// The open tab a wire key names, looked up in `view`. A number the list does
-/// not hold, a closed tab's or one from an earlier process, answers
-/// `NotFound`: a wire key never becomes a new engine key.
 pub fn resolve_tab_key(
     view: &TabsView,
     wire: er_protocol::TabKey,
@@ -109,11 +90,6 @@ pub fn tabs_resource(view: &TabsView) -> er_protocol::Tabs {
     }
 }
 
-/// Two descriptors of one PR, whatever the tab kind (A15): the same PR number
-/// in the same repo. The repo is `owner/repo` when both carry it, since a
-/// local PR's actor is its clone and a remote PR's is the repo; a descriptor
-/// without it (a local PR saved by an older build) is matched by its actor.
-/// Both front ends open a PR that is already open by selecting its tab.
 pub fn same_pr(open: &TabDescriptor, tab: &TabDescriptor) -> bool {
     fn repo(d: &TabDescriptor) -> Option<(&String, &String)> {
         d.pr_owner.as_ref().zip(d.pr_repo.as_ref())
@@ -128,9 +104,6 @@ pub fn same_pr(open: &TabDescriptor, tab: &TabDescriptor) -> bool {
         }
 }
 
-/// A tab's strip row, from its descriptor alone. The label follows
-/// `tab_name`, apart from a Working tab, whose live branch no descriptor holds:
-/// it names its repo folder.
 fn tab_row(entry: &TabEntry) -> er_protocol::TabRow {
     use er_core::tabs_record::TabKind;
 
@@ -177,11 +150,6 @@ fn tab_row(entry: &TabEntry) -> er_protocol::TabRow {
     }
 }
 
-/// A tab's strip row with what its descriptor does not hold. A loaded tab
-/// takes its name, its task branch and its branch diff hash from `content`
-/// (the task branch by the task host's rule); a local PR takes its
-/// `owner/repo` from `slug`, which reads its clone's `origin`. A tab not
-/// loaded yet keeps its descriptor's label.
 pub fn live_tab_row(
     entry: &TabEntry,
     content: Option<&TabContent>,
@@ -204,9 +172,6 @@ pub fn live_tab_row(
     row
 }
 
-/// The tab name for a resolved tab: a branch view by its branch, a
-/// remote PR by its repo and number, else the checked-out branch, else the
-/// folder.
 fn tab_name(tab: &ResolvedTab) -> String {
     if let Some(branch) = &tab.local_branch_view {
         return branch.clone();
@@ -229,9 +194,6 @@ fn tab_name(tab: &ResolvedTab) -> String {
         )
 }
 
-/// A write or warm-up the registry runs. Commands that act on an existing tab
-/// name it by key; a position travels beside the key only where the command
-/// needs one.
 #[derive(Clone, Debug)]
 pub enum AppCommand {
     NewTab {
@@ -240,8 +202,6 @@ pub enum AppCommand {
     CloseTab {
         key: TabKey,
     },
-    /// Put `tab` in `key`'s place and make it active. It gets a new key, so
-    /// content loaded for the old tab is never read as the new one's.
     ReplaceTab {
         key: TabKey,
         tab: TabDescriptor,
@@ -249,7 +209,6 @@ pub enum AppCommand {
     SelectTab {
         key: TabKey,
     },
-    /// Move the tab to `to_idx`; the active tab stays active.
     ReorderTabs {
         key: TabKey,
         to_idx: usize,
@@ -278,8 +237,6 @@ type OpenCache = Arc<Mutex<HashMap<PrOpenCacheKey, PrOpenCacheEntry>>>;
 
 pub struct AppRegistry {
     ports: Ports,
-    /// Whether the tab list and the open cache are read from and saved to
-    /// their app records. A registry that does not persist starts empty.
     persists: bool,
     tabs: OnceLock<Mutex<TabsView>>,
     view: RwLock<Arc<TabsView>>,
@@ -288,7 +245,6 @@ pub struct AppRegistry {
     pr_open: OnceLock<OpenCache>,
     pr_open_in_flight: Mutex<HashSet<(String, u64)>>,
     pr_open_save: Mutex<()>,
-    /// Never persisted: remote opens are rare and freshness matters more.
     remote: RemotePrOpenCache,
     remote_in_flight: RemotePrOpenInFlight,
     failed: Mutex<HashMap<PrefetchKey, Instant>>,
@@ -322,10 +278,6 @@ impl AppRegistry {
         }
     }
 
-    /// A registry that never reads or writes `tabs.json` or
-    /// `pr-open-cache.json`. A front end whose tabs come from its own start
-    /// uses this, so it neither opens another front end's saved tabs nor
-    /// overwrites them.
     pub fn in_memory(ports: Ports) -> Self {
         Self {
             persists: false,
@@ -333,9 +285,6 @@ impl AppRegistry {
         }
     }
 
-    /// Runs one command. Tab commands answer with the new [`TabsView`] after
-    /// the save is tried; a prefetch answers at once and warms on its own
-    /// thread.
     pub fn send(self: &Arc<Self>, command: AppCommand) -> Result<Reply, WorkspaceError> {
         match command {
             AppCommand::PrefetchOpenTarget {
@@ -394,7 +343,6 @@ impl AppRegistry {
         lock(self.pr_open()).get(key).cloned()
     }
 
-    /// A warmed remote entry; a hit counts as a use for the LRU.
     pub fn remote_pr_open_entry(
         &self,
         owner: &str,
@@ -421,9 +369,6 @@ impl AppRegistry {
         })
     }
 
-    /// A change that applied is published even when its save fails: the list
-    /// in memory already holds it, and the next save writes it. The failure
-    /// goes out as `CommandFailed`, and the list carries on.
     fn apply_tabs(&self, command: AppCommand) -> Result<TabsView, WorkspaceError> {
         let view = {
             let mut state = lock(self.loaded_tabs());
@@ -441,8 +386,7 @@ impl AppRegistry {
         Ok(view)
     }
 
-    /// Saves the current list. The turn lock orders saves, and the state is
-    /// read inside the turn, so the last save always writes the newest list.
+    // ADR 0070
     fn save_tabs_record(&self) -> Result<(), WorkspaceError> {
         if !self.persists {
             return Ok(());
@@ -511,7 +455,7 @@ impl AppRegistry {
             return;
         }
         let (registry, release) = (Arc::clone(self), claim.clone());
-        // Unnamed, like every effect thread (see `actor::spawn_effect`).
+        // ADR 0163
         let spawned = thread::Builder::new().spawn(move || {
             match fetch_local(&registry.ports.background(), &key, &freshness) {
                 Ok((raw_diff, commits)) => {
@@ -545,6 +489,7 @@ impl AppRegistry {
         }
         let registry = Arc::clone(self);
         let (claim_owner, claim_repo) = (owner.clone(), repo.clone());
+        // ADR 0163
         let spawned = thread::Builder::new().spawn(move || {
             match fetch_remote(&registry.ports.background(), &owner, &repo, number) {
                 Ok(entry) => {
@@ -585,8 +530,6 @@ impl AppRegistry {
     }
 }
 
-/// The local open inputs, through the ports: the diff, the base ref and the
-/// commits in parallel. The comment bundle warms on its own thread.
 fn fetch_local(
     ports: &Ports,
     key: &PrOpenCacheKey,
@@ -612,9 +555,6 @@ fn fetch_local(
     })
 }
 
-/// The remote open inputs, through the GitHub port. The diff is kept only with
-/// the head oid it was fetched at, and only when the head did not move during
-/// the fetch.
 fn fetch_remote(
     ports: &Ports,
     owner: &str,
@@ -656,8 +596,7 @@ fn fetch_remote(
     })
 }
 
-/// Warms the PR comment cache the post-open sync reads, detached so the
-/// prefetch claim releases as soon as its own inputs are cached.
+// ADR 0163
 fn warm_comment_bundle(
     ports: &Ports,
     repo_root: Option<String>,
@@ -679,7 +618,6 @@ fn warm_comment_bundle(
     });
 }
 
-/// A loaded record with a fresh key per tab. Keys are never saved (ADR 0068).
 fn restored_view(file: er_core::tabs_record::TabsFile) -> TabsView {
     let tabs: Vec<TabEntry> = file
         .tabs
@@ -699,8 +637,6 @@ fn restored_view(file: er_core::tabs_record::TabsFile) -> TabsView {
     }
 }
 
-/// Applies one tab command to the list. Closing keeps one rule: the
-/// last tab stays, and closing the active tab focuses its left neighbour.
 fn apply_tab_command(state: &mut TabsView, command: AppCommand) -> Result<(), WorkspaceError> {
     match command {
         AppCommand::NewTab { tab } => {
@@ -775,9 +711,6 @@ pub struct CachedPr {
 }
 
 impl AppRegistry {
-    /// The cached PR `number`: the remote cache's entry for `remote`, or a
-    /// local entry for `repo_root` under any project. The diff stays in the
-    /// cache.
     pub fn cached_pr(
         &self,
         remote: Option<(&str, &str)>,

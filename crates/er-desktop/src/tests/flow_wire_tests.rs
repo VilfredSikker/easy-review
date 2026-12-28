@@ -219,9 +219,11 @@ fn deep_config() -> String {
         "esac".to_owned(),
     ]
     .join("\n");
+    let command = er_agent::test_support::claude_shell("fake-flow", &script)
+        .unwrap_or_else(|e| panic!("{e}"));
     let provider = |id: &str| {
         format!(
-            "[ai_hub.providers.{id}]\ncommand = \"/bin/sh\"\nargs = [\"-c\", '''{script}''', \"fake-flow\", \"{{prompt}}\"]\n\n[[ai_hub.providers.{id}.models]]\nid = \"fake-model\"\n"
+            "[ai_hub.providers.{id}]\ncommand = {command:?}\nargs = [\"{{prompt}}\"]\n\n[[ai_hub.providers.{id}.models]]\nid = \"fake-model\"\n"
         )
     };
     let model = |id: &str| format!("{{ provider_id = \"{id}\", model_id = \"fake-model\" }}");

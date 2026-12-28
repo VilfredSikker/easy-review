@@ -236,6 +236,38 @@ fn a_ring_of_maximal_entries_still_appends_and_stays_under_the_size_bound() {
 }
 
 #[test]
+fn the_size_trim_tracks_the_stored_size_without_measuring_again() {
+    let mut journal = ActivityJournal::empty("northwind/ledger");
+    journal.entries = (0..MAX_ENTRIES).map(maximal).collect();
+    let before = journal.stored_bytes();
+    assert!(before > MAX_JOURNAL_BYTES);
+    let tracked = journal.trim_to_size(before);
+    assert_eq!(tracked, journal.stored_bytes());
+    assert!(tracked <= MAX_JOURNAL_BYTES);
+    assert!(journal.entries.len() < MAX_ENTRIES);
+}
+
+#[test]
+fn the_undo_budget_still_trims_when_the_journal_is_over_it() {
+    let mut journal = ActivityJournal::empty("northwind/ledger");
+    let per = MAX_UNDO_BYTES - 64;
+    let fits = MAX_UNDO_TOTAL_BYTES / per;
+    for n in 0..fits {
+        let mut held = entry(&format!("m{n}"));
+        held.undo = Some(snapshot(per));
+        journal.append(held).unwrap();
+    }
+    assert!(journal.entries.iter().all(|e| !e.undo_dropped));
+    let mut last = entry("m-last");
+    last.undo = Some(snapshot(per));
+    journal.append(last).unwrap();
+    assert!(journal.entries[0].undo_dropped);
+    let total: usize = journal.entries.iter().map(ActivityEntry::undo_bytes).sum();
+    assert!(total <= MAX_UNDO_TOTAL_BYTES);
+    assert!(journal.stored_bytes() <= MAX_JOURNAL_BYTES);
+}
+
+#[test]
 fn an_append_refuses_unknown_variants_and_extra_fields() {
     let mut journal = ActivityJournal::empty("northwind/ledger");
     let mut area = entry("m1");

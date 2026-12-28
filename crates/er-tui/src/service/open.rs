@@ -1,7 +1,3 @@
-//! The Open hub's worktree picker and folder browser. The worktrees come
-//! from the list the hub's opening asked the service for; a folder is one
-//! local directory read, made on the loop at the key press.
-
 use crate::dir_browse::read_directory;
 use er_service::front_end::git::Worktree;
 
@@ -40,6 +36,7 @@ impl Worktrees {
 
 pub struct Directory {
     pub current_path: String,
+    pub title: String,
     pub entries: Vec<DirEntry>,
     pub selected: usize,
 }
@@ -52,7 +49,13 @@ impl Directory {
     }
 
     fn at(current_path: String) -> Self {
-        let entries = read_directory(&current_path)
+        let listing = read_directory(&current_path);
+        let title = match listing.left_out {
+            0 => current_path.clone(),
+            left_out => format!("{current_path} ({left_out} more not shown)"),
+        };
+        let entries = listing
+            .entries
             .into_iter()
             .map(|entry| DirEntry {
                 name: entry.name,
@@ -62,6 +65,7 @@ impl Directory {
             .collect();
         Self {
             current_path,
+            title,
             entries,
             selected: 0,
         }

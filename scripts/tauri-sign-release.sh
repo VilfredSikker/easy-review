@@ -73,15 +73,23 @@ resolve_team_id() {
   return 1
 }
 
-require_notarization_creds() {
+choose_notarization_credentials() {
   if [[ "${ER_SKIP_NOTARIZE}" == "1" ]]; then
+    NOTARIZE_WITH=none
+    return 0
+  fi
+  if [[ -n "${APPLE_KEYCHAIN_PROFILE:-}" ]]; then
+    NOTARIZE_WITH=keychain-profile
+    unset APPLE_ID APPLE_PASSWORD APPLE_API_KEY APPLE_API_ISSUER APPLE_API_KEY_PATH
     return 0
   fi
   if [[ -n "${APPLE_API_KEY:-}" && -n "${APPLE_API_ISSUER:-}" && -n "${APPLE_API_KEY_PATH:-}" ]]; then
-    if [[ ! -f "${APPLE_API_KEY_PATH}" ]]; then
-      echo "error: APPLE_API_KEY_PATH does not exist: ${APPLE_API_KEY_PATH}" >&2
+    if [[ ! -s "${APPLE_API_KEY_PATH}" ]]; then
+      echo "error: APPLE_API_KEY_PATH is missing or empty: ${APPLE_API_KEY_PATH}" >&2
       return 1
     fi
+    NOTARIZE_WITH=api-key
+    unset APPLE_ID APPLE_PASSWORD
     return 0
   fi
   if [[ -n "${APPLE_ID:-}" && -n "${APPLE_PASSWORD:-}" ]]; then
@@ -93,15 +101,17 @@ require_notarization_creds() {
         return 1
       fi
     fi
+    NOTARIZE_WITH=apple-id
+    unset APPLE_API_KEY APPLE_API_ISSUER APPLE_API_KEY_PATH
     return 0
   fi
   cat >&2 <<'EOF'
 error: notarization credentials missing.
 
-Set either:
-  APPLE_ID + APPLE_PASSWORD (app-specific) + APPLE_TEAM_ID
-or:
+Set one of:
+  APPLE_KEYCHAIN_PROFILE (saved with xcrun notarytool store-credentials)
   APPLE_API_KEY + APPLE_API_ISSUER + APPLE_API_KEY_PATH
+  APPLE_ID + APPLE_PASSWORD (app-specific) + APPLE_TEAM_ID
 
 Put them in .env.signing (see .env.signing.example), or export them.
 To sign without notarizing: ER_SKIP_NOTARIZE=1
@@ -111,19 +121,42 @@ EOF
 
 notarytool_submit() {
   local path="$1"
-  if [[ -n "${APPLE_API_KEY:-}" && -n "${APPLE_API_ISSUER:-}" && -n "${APPLE_API_KEY_PATH:-}" ]]; then
-    xcrun notarytool submit "$path" \
-      --key "$APPLE_API_KEY_PATH" \
-      --key-id "$APPLE_API_KEY" \
-      --issuer "$APPLE_API_ISSUER" \
-      --wait
-  else
-    xcrun notarytool submit "$path" \
-      --apple-id "$APPLE_ID" \
-      --password "$APPLE_PASSWORD" \
-      --team-id "$APPLE_TEAM_ID" \
-      --wait
-  fi
+  case "${NOTARIZE_WITH:-}" in
+    keychain-profile)
+      xcrun notarytool submit "$path" \
+        --keychain-profile "$APPLE_KEYCHAIN_PROFILE" \
+        --wait
+      ;;
+    api-key)
+      xcrun notarytool submit "$path" \
+        --key "$APPLE_API_KEY_PATH" \
+        --key-id "$APPLE_API_KEY" \
+        --issuer "$APPLE_API_ISSUER" \
+        --wait
+      ;;
+    apple-id)
+      xcrun notarytool submit "$path" \
+        --apple-id "$APPLE_ID" \
+        --password "$APPLE_PASSWORD" \
+        --team-id "$APPLE_TEAM_ID" \
+        --wait
+      ;;
+    *)
+      echo "error: no notarization credentials were chosen" >&2
+      return 1
+      ;;
+  esac
+}
+
+notarize_app() {
+  local app="$1" zip
+  echo "Notarizing app (zipping for upload) …" >&2
+  zip="$(mktemp "${TMPDIR:-/tmp}/er-app-notarize.XXXXXX.zip")"
+  ditto -c -k --keepParent "$app" "$zip"
+  notarytool_submit "$zip"
+  rm -f "$zip"
+  xcrun stapler staple "$app"
+  spctl -a -vv "$app"
 }
 
 resign_and_notarize_app() {
@@ -138,14 +171,7 @@ resign_and_notarize_app() {
     echo "ER_SKIP_NOTARIZE=1 — skipping app notarization" >&2
     return 0
   fi
-  echo "Notarizing app (zipping for upload) …" >&2
-  local zip
-  zip="$(mktemp "${TMPDIR:-/tmp}/er-app-notarize.XXXXXX.zip")"
-  ditto -c -k --keepParent "$app" "$zip"
-  notarytool_submit "$zip"
-  rm -f "$zip"
-  xcrun stapler staple "$app"
-  spctl -a -vv "$app"
+  notarize_app "$app"
 }
 
 patch_macos_bundle_plist() {
@@ -288,7 +314,7 @@ if team="$(resolve_team_id)"; then
   export APPLE_TEAM_ID="${APPLE_TEAM_ID:-$team}"
 fi
 
-require_notarization_creds
+choose_notarization_credentials
 
 preflight_desktop "$ROOT"
 "$ROOT/scripts/cargo-gc.sh" --quiet
@@ -309,7 +335,9 @@ if patch_macos_bundle_plist; then
 else
   echo "Verifying existing signature …" >&2
   codesign --verify --deep --strict --verbose=2 "$APP_PATH"
-  if [[ "${ER_SKIP_NOTARIZE}" != "1" ]]; then
+  if [[ "$NOTARIZE_WITH" == "keychain-profile" ]]; then
+    notarize_app "$APP_PATH"
+  elif [[ "${ER_SKIP_NOTARIZE}" != "1" ]]; then
     xcrun stapler staple "$APP_PATH" 2>/dev/null \
       || echo "note: stapler could not staple yet (notarization may still be processing)" >&2
     spctl -a -vv "$APP_PATH" || true

@@ -1,9 +1,3 @@
-//! Native OS notifications for inbox events.
-//!
-//! macOS posts through `UNUserNotificationCenter` so banners still appear while
-//! Easy Review is focused. Other platforms use `tauri-plugin-notification`
-//! from this module.
-
 use std::sync::{Arc, Mutex};
 
 #[cfg(not(target_os = "macos"))]
@@ -18,8 +12,6 @@ pub fn initialize(app: &AppHandle) {
     imp::initialize(app);
 }
 
-/// Queue a banner. Returns `false` when this process cannot deliver (no app
-/// bundle, or the platform backend refused the request).
 #[cfg(target_os = "macos")]
 pub fn show(title: &str, body: &str) -> bool {
     imp::show(title, body)
@@ -48,8 +40,7 @@ mod imp {
     static DELEGATE: OnceLock<Retained<ErInboxNotificationDelegate>> = OnceLock::new();
     static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 
-    /// `UNUserNotificationCenter` aborts if `NSBundle` has no identifier, which
-    /// is the case for `tauri-dev` and `cargo test` binaries.
+    // ADR 0182
     fn is_bundled() -> bool {
         NSBundle::mainBundle().bundleIdentifier().is_some()
     }
@@ -210,15 +201,12 @@ fn show_native_notification(app: Option<&tauri::AppHandle>, title: &str, body: &
     }
 }
 
-/// The owner's notifier: shows an item the owner decided to notify, through
-/// the app handle once setup has stored it.
 pub fn native_notifier(
     app_handle_state: Arc<Mutex<Option<tauri::AppHandle>>>,
 ) -> impl Fn(&InboxItem) -> bool + Send + Sync + 'static {
     move |item| maybe_send_native_notification(&app_handle_state, item)
 }
 
-/// Shows `item`, and answers whether it was shown.
 fn maybe_send_native_notification(
     app_handle_state: &Arc<Mutex<Option<tauri::AppHandle>>>,
     item: &InboxItem,
@@ -227,7 +215,6 @@ fn maybe_send_native_notification(
     show_native_notification(handle.as_ref(), &item.title, &item.body)
 }
 
-/// Shows a test banner, or says how to get one when the system would not.
 pub(crate) fn show_test_notification(state: &DesktopState) -> Result<(), String> {
     let handle = state.tauri_app_handle.lock().ok().and_then(|g| g.clone());
     if show_native_notification(handle.as_ref(), "Easy Review", "Test notification") {

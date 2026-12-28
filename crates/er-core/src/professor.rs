@@ -6,7 +6,6 @@ pub const PROFESSOR_ID: &str = "professor";
 pub const PROFESSOR_LABEL: &str = "Professor";
 pub const PROFESSOR_ID_PREFIX: &str = "prof";
 
-/// `.er/professor.json` — teaching insights anchored to hunks.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub struct ProfessorReview {
     pub version: u32,
@@ -17,7 +16,6 @@ pub struct ProfessorReview {
     pub created_at: String,
     #[serde(default)]
     pub focus_prompt: String,
-    /// 2–3 short markdown paragraphs on what the diff implements (teaching tone).
     #[serde(default)]
     pub summary: String,
     #[serde(default)]

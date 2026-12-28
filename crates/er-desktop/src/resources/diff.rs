@@ -1,10 +1,4 @@
-//! `diff(tab)`: a listed tab's file list and diff summary,
-//! answered from the content its workspace last published.
-//!
-//! A fetch never waits on an actor (ADR 0067). A loaded key answers its
-//! content; a listed key nothing loaded posts `LoadTab` and answers an empty
-//! diff at version 0, below any published section, so the push after the
-//! load brings the rows; a key whose first load failed answers why.
+//! ADR 0067
 
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
@@ -52,7 +46,6 @@ pub fn diff(desktop: &DesktopState, wire: er_protocol::TabKey) -> Result<(u64, R
     Ok((version, Resource::Diff(Box::new(diff))))
 }
 
-/// `wire`'s diff version, read without building it or loading anything.
 pub fn version(desktop: &DesktopState, wire: er_protocol::TabKey) -> Result<u64, ErError> {
     let entry = listed(desktop, wire)?;
     Ok(published_version(desktop, entry.key, &entry.descriptor))
@@ -109,9 +102,6 @@ pub(super) fn published(desktop: &DesktopState, entry: &TabEntry) -> Published {
     }
 }
 
-/// The rule tables come from the settings actor's config, when it is up; a
-/// diff read never starts it. Its revision is part of the version, so a rule
-/// edit moves every tab's diff.
 fn config(desktop: &DesktopState) -> Option<Arc<er_service::SettingsView>> {
     desktop.service.settings_if_started().map(|s| s.view())
 }
@@ -126,9 +116,7 @@ pub(super) fn settings_revision(desktop: &DesktopState) -> u64 {
     config(desktop).map_or(0, |view| view.revision + 1)
 }
 
-/// Three owners write what a diff shows: the workspace (its sections), the
-/// settings actor (the rule tables) and the desktop (the filter). Each
-/// revision only rises, so their sum does too.
+// ADR 0072
 fn content_version(desktop: &DesktopState, content: &TabContent, filter: &TabFilter) -> u64 {
     diff_version(content) + settings_revision(desktop) + filter.tick
 }
@@ -215,10 +203,6 @@ pub fn apply(desktop: &DesktopState, command: Command, effects: &Effects<'_>) ->
     Routed::Applied(applied)
 }
 
-/// A refresh, or a sync, which also fetches the tab's refs, lines the stale
-/// mark up with the PR list and refreshes what the sync moved: the branch
-/// metadata and the PR's GitHub status. A sync says where it landed and which
-/// reviewed marks it cleared.
 fn refresh(
     desktop: &DesktopState,
     key: TabKey,
@@ -277,9 +261,6 @@ fn sync_pr(
     Ok(ack)
 }
 
-/// Warms the open cache for a synced local PR at the head its diff now
-/// shows, so the next open of it reads the cache. The registry fetches the
-/// diff on its own thread. A remote tab's diff has no local open key.
 fn remember_synced_diff(
     desktop: &DesktopState,
     project: &er_service::app_records::projects::ProjectRecord,
@@ -339,7 +320,6 @@ fn sync_branch(
     sync_each(desktop, &keys, effects)
 }
 
-/// Syncs each tab; one that fails is logged and the rest go on.
 fn sync_each(
     desktop: &DesktopState,
     keys: &[TabKey],
@@ -407,9 +387,6 @@ fn not_found(message: &str) -> ErError {
     }
 }
 
-/// Kick off an async meta-cache refresh so the *next* poll reflects the
-/// mutation that just happened. The refresh runs on a background thread and
-/// does NOT block the caller.
 fn kick_meta_refresh(desktop: &DesktopState, root: String) {
     let owner = Arc::clone(&desktop.app_owner);
     let desktop_revision = Arc::clone(&desktop.desktop_revision);
@@ -434,10 +411,6 @@ fn refresh_status_after_sync(desktop: &DesktopState, key: Option<(String, String
 mod tests {
     #[test]
     fn diff_syncs_refresh_the_github_status() {
-        // The merge box blocks a merge when the synced diff's head and the
-        // cached PR head differ; without a refresh it stays blocked after a
-        // Sync and tells the user to sync again. The sync takes its key from
-        // the tab's content.
         let src = include_str!("diff.rs");
         let (_, from) = src.split_once("fn refresh(").expect("the diff refresh");
         let (body, _) = from.split_once("\n}\n").expect("function end");

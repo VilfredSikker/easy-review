@@ -6,6 +6,7 @@ export type SelectionSide = "old" | "new" | null;
 
 export { DRAG_SLOP_PX };
 
+// ADR 0184
 export class DiffSelection {
   start = $state<number | null>(null);
   end = $state<number | null>(null);
@@ -13,30 +14,13 @@ export class DiffSelection {
   text = $state("");
   dragging = $state(false);
   file = $state<string | null>(null);
-  /**
-   * Which diff side the selection was captured on. Unified mode also sets
-   * this so old/new rows with the same line number do not both highlight.
-   */
   side = $state<SelectionSide>(null);
-  /** Flat-model row index where drag started. Used by FlatDiffView for file-clamp. */
   startRowIdx = $state<number | null>(null);
-  /** Source index of the file the drag started in. Used by FlatDiffView to clamp cross-file. */
   startFileIndex = $state<number | null>(null);
   anchorClientX = $state(0);
   anchorClientY = $state(0);
-  /**
-   * Set when a selection opens the composer; the composer consumes it to focus
-   * its textarea exactly once. It lives here rather than in the component so a
-   * remount (the composer's anchor row scrolling out of the render window and
-   * back) cannot re-focus — `focus()` scrolls the focused element into view,
-   * which would drag the diff back to the comment every time.
-   */
   focusPending = $state(false);
 
-  /**
-   * Start (or extend, when shift is held) a selection at the given line.
-   * `e.preventDefault()` suppresses native text selection while dragging.
-   */
   begin(
     line: number,
     shift: boolean,
@@ -126,7 +110,6 @@ export class DiffSelection {
     return this.hasSelection && !this.dragging;
   }
 
-  /** @deprecated Use {@link hasSelection} or {@link composerOpen}. */
   get active(): boolean {
     return this.hasSelection;
   }

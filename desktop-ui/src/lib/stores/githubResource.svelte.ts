@@ -18,7 +18,6 @@ function sentTab(): TabKey | null {
   return tabsResource.activeKey;
 }
 
-/** A refusal as the old commands reject: its text. */
 async function asText<T>(run: () => Promise<T>): Promise<T> {
   try {
     return await run();

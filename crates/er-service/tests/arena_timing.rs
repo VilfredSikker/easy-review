@@ -39,7 +39,7 @@ fn write_fake_provider(dir: &Path) -> PathBuf {
         &format!(
             r#"#!/bin/sh
 # Phase 0 fake provider: sleep, then echo the fixture for this round.
-case "$*" in
+case "$(cat)" in
   *"arena arbiter"*) sleep {arb}; exec cat "{f}/round3.json" ;;
   *"cross-check"*)   sleep {rev}; exec cat "{f}/round2.json" ;;
   *)                 sleep {rev}; exec cat "{f}/round1.json" ;;
@@ -60,6 +60,7 @@ fn config_with_provider(script: &Path) -> ErConfig {
         "fake".to_string(),
         AiProviderConfig {
             command: script.to_string_lossy().to_string(),
+            family: Some("claude".to_string()),
             args: vec!["{prompt}".to_string()],
             models: vec![AiModelConfig {
                 id: "fake-1".to_string(),

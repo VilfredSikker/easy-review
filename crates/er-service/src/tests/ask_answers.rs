@@ -60,8 +60,6 @@ fn target() -> AnnotationTarget {
     }
 }
 
-/// Has the actor show a remote PR of another repo, so a write for
-/// `/repo-b` names a workspace it does not show.
 fn show_another_repo(handle: &WorkspaceHandle) -> anyhow::Result<()> {
     let opened = handle.send_and_wait_with(
         Command::OpenTarget {
@@ -117,7 +115,6 @@ fn an_ai_reply_lands_in_the_captured_bucket_while_the_workspace_shows_another_re
     in_bucket(|bucket, _| {
         let handle = actor();
         let ctx = context(bucket, "/repo-b");
-        // Written before the actor shows a target, which accepts any tab.
         let asked = handle.send_and_wait_with(
             Command::AddQuestion {
                 context: ctx.clone(),
@@ -241,8 +238,6 @@ fn an_ai_assisted_finding_reply_creates_the_thread_once_and_writes_no_reply() ->
     })
 }
 
-/// The tab's context with GitHub comments in their own bucket, as a local PR
-/// tab in Branch view has them.
 fn split_context(bucket: &str, comments_dir: &str) -> TabContext {
     TabContext {
         comments_dir: comments_dir.to_string(),
@@ -348,7 +343,6 @@ fn a_finding_reply_retried_after_its_root_landed_writes_one_reply() -> anyhow::R
             client_id: Some("c-retry".to_string()),
         };
         handle.send_and_wait_with(reply(), WAIT)?;
-        // The state a failed reply write leaves: the root alone.
         let mut rows = github_rows(bucket)?.ok_or_else(|| anyhow::anyhow!("no rows"))?;
         rows.comments.retain(|row| row.in_reply_to.is_none());
         er_store::sidecar_fixtures::write_sidecar(path, &rows);
@@ -364,7 +358,6 @@ fn a_finding_reply_retried_after_its_root_landed_writes_one_reply() -> anyhow::R
         assert_eq!(ids, ["c-retry", reply_id.as_str()], "{rows:?}");
         assert_eq!(rows[1].in_reply_to.as_deref(), Some("c-retry"));
 
-        // A later reply under the same thread keeps the id it was painted.
         let second = Command::ReplyToFinding {
             context: context(bucket, bucket),
             finding_id: "f-1".to_string(),

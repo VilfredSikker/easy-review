@@ -2,6 +2,8 @@
 
 _Area: tooling._
 
+_Amended by ADR 0207: with a keychain profile the script notarizes the `.app` itself, since Tauri cannot._
+
 Tauri can bundle a DMG and sign the app, but on macOS its DMG step is
 unreliable and its output needs fixing after the bundle is built.
 `scripts/tauri-build.sh` (local builds) and `scripts/tauri-sign-release.sh`

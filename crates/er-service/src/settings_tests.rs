@@ -1,9 +1,3 @@
-//! The settings actor: live rows, the file split, and versioned risk views.
-//!
-//! Every actor here gets an explicit config path in a temp dir and runs under a
-//! process-wide temp storage root, so neither the actor nor its effect threads
-//! can reach the owner's files.
-
 use std::path::Path;
 use std::time::Duration;
 
@@ -43,8 +37,6 @@ fn text(value: &str) -> ConfigFieldValue {
     ConfigFieldValue::String(value.to_string())
 }
 
-/// The published rows carry the actor's config after a patch, not a config
-/// rebuilt from scratch.
 #[test]
 fn the_config_hub_view_carries_the_live_rows() -> anyhow::Result<()> {
     in_temp_storage(|dir| {
@@ -105,7 +97,6 @@ fn the_risk_view_versions_once_per_change() -> anyhow::Result<()> {
         let SettingsReply::RiskRulesLoaded { key, version } = load()? else {
             anyhow::bail!("the load answered with another reply");
         };
-        // No remote is scripted, so the key falls back to the root's name.
         assert_eq!(key, "er");
 
         let edit = r#"{"source":"project","repo":"er","pattern":"db/**","tier":"high"}"#;
@@ -180,10 +171,6 @@ fn a_refused_edit_changes_nothing() -> anyhow::Result<()> {
     })
 }
 
-/// Breaks `file` after a good save, repairs it with `repaired` swapped in for
-/// `first`, and checks that reopening Settings adopts the repair and unlocks
-/// saves. The broken file is found by a save, not a load, so the actor's own
-/// load error stays empty throughout.
 fn recover_from_a_file_broken_mid_session(
     dir: &Path,
     file: &str,

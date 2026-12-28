@@ -1,12 +1,3 @@
-//! `pr(tab)` and `pr_status(remote, number)`, and the two
-//! PR card commands.
-//!
-//! `pr(tab)` follows `diff(tab)`'s rule: a loaded key answers its content's PR
-//! section, a listed key nothing loaded posts `LoadTab` and answers empty at
-//! version 0. `pr_status` is the app owner's, stamped from the status cache.
-//! Which PR a tab's status is read for comes from the registry, the tab's
-//! published content and the PR cache.
-
 use er_protocol::{
     Ack, Command, ErError, ErErrorKind, Resource, ResourceChanged, ResourceKey, ResourceVersion,
     TabPr,
@@ -42,9 +33,6 @@ pub fn published_version(desktop: &DesktopState, entry: &TabEntry) -> u64 {
     }
 }
 
-/// One PR's status as the owner last stamped it. A PR the cache holds no
-/// status for answers none at version 0 and starts one background fetch,
-/// which the push then brings, unless its last one is within its retry wait.
 pub fn pr_status(desktop: &DesktopState, remote: &str, number: u64) -> (u64, Resource) {
     let (version, mut status) = desktop.app_owner.pr_status(remote, number);
     if status.status.is_none() {
@@ -57,8 +45,6 @@ pub fn pr_status(desktop: &DesktopState, remote: &str, number: u64) -> (u64, Res
     (version, Resource::PrStatus(Box::new(status)))
 }
 
-/// `pr_status`'s version: the owner's for the stored status, plus each start
-/// and end of a status fetch of this PR, which `fetching` follows.
 pub fn status_version(desktop: &DesktopState, remote: &str, number: u64, stored: u64) -> u64 {
     match status_key_of(remote, number) {
         Some(key) => stored + desktop.app_owner.status_fetch_revision(&key),
@@ -131,8 +117,6 @@ fn refresh_stack(desktop: &DesktopState, wire: er_protocol::TabKey) -> Result<Ac
     })
 }
 
-/// Starts a fetch of the status the tab's card shows. Answers at once; the
-/// push brings `pr_status`.
 fn refresh_status(desktop: &DesktopState, wire: er_protocol::TabKey) -> Result<Ack, ErError> {
     let key = resolve_tab_key(&desktop.service.registry().tabs_view(), wire)?;
     if let Some((owner, repo, number)) = status_key(desktop, key) {

@@ -85,7 +85,6 @@ describe("mergeBoxModel — open PR", () => {
     const on = mergeBoxModel(gh({ merge_state_status: "BLOCKED", repo_merge: repo }));
     expect(on.merge).toEqual({ enabled: true, auto: true, reason: null });
 
-    // Off is GitHub's default; the button would be refused.
     const off = mergeBoxModel(gh({ merge_state_status: "BLOCKED" }));
     expect(off.merge).toEqual({
       enabled: false,
@@ -158,12 +157,10 @@ describe("mergeBoxModel — open PR", () => {
     expect(m.headline).toBe("Auto-merge enabled");
     expect(m.autoMerge).toBe("squash");
     expect(m.merge).toBeNull();
-    // Disable is the box's own button; the menu does not repeat it.
     expect(kinds(m.menu)).not.toContain("disable_auto_merge");
   });
 
   it("offers no method or delete on a merge-queue base, where both are ignored", () => {
-    // The queue picks the method, and a delete would drop the PR from the queue.
     const g = gh({ base_has_merge_queue: true });
     const m = mergeBoxModel(g);
     expect(m.mergeQueue).toBe(true);
@@ -175,7 +172,6 @@ describe("mergeBoxModel — open PR", () => {
   });
 
   it("shows a queued PR without offering Merge again", () => {
-    // On a merge-queue branch, merging only enqueues and the PR stays open.
     const m = mergeBoxModel(gh({ in_merge_queue: true }));
     expect(m.headline).toBe("Queued to merge");
     expect(m.merge).toBeNull();
@@ -183,7 +179,6 @@ describe("mergeBoxModel — open PR", () => {
   });
 
   it("hides the delete-on-merge option when the repo deletes branches itself", () => {
-    // A second delete after GitHub's own would fail with "Reference does not exist".
     const repo = { ...gh().repo_merge!, delete_branch_on_merge: true };
     expect(mergeBoxModel(gh({ repo_merge: repo })).offerDeleteOnMerge).toBe(false);
     expect(mergeBoxModel(gh()).offerDeleteOnMerge).toBe(true);
@@ -239,17 +234,13 @@ describe("mergeBoxModel — merged or closed PR", () => {
   });
 
   it("does not offer Reopen once the branch is gone", () => {
-    // GitHub refuses to reopen a PR without its head branch.
     const m = mergeBoxModel(gh({ state: "CLOSED", head_branch_exists: false }));
     expect(kinds(m.primaryActions)).toEqual(["restore_branch"]);
   });
 
   it("offers no branch action for a fork PR", () => {
-    // The branch lives in the fork; a same-named branch in the base repo is
-    // someone else's.
     const merged = mergeBoxModel(gh({ state: "MERGED", is_cross_repository: true, head_branch_exists: true }));
     expect(merged.primaryActions).toEqual([]);
-    // The status fetch never looks a fork's branch up, so existence is unknown.
     const closed = mergeBoxModel(gh({ state: "CLOSED", is_cross_repository: true, head_branch_exists: null }));
     expect(kinds(closed.primaryActions)).toEqual(["reopen"]);
   });
@@ -301,7 +292,6 @@ describe("mergeRequest", () => {
   });
 
   it("pins the reviewed PR diff's head when one is on screen", () => {
-    // A push after the review must make GitHub refuse the merge (ADR 0040).
     const req = mergeRequest(gh({ head_oid: "pushed-later" }), "merge", {
       auto: false,
       deleteBranch: false,
@@ -324,12 +314,9 @@ describe("mergeHeadNote", () => {
   it("blocks the merge when the PR head and the diff on screen differ", () => {
     const note = mergeHeadNote(gh({ head_oid: "def4567890" }), "abc1234");
     expect(note?.warn).toBe(true);
-    // GitHub would refuse the merge, pinned as it is to the reviewed head.
     expect(note?.blocksMerge).toBe(true);
     expect(note?.text).toContain("def4567");
     expect(note?.text).toContain("abc1234");
-    // Right after a Sync the diff is the newer side, so the text must not
-    // claim the PR moved or that syncing again is the only fix.
     expect(note?.text).not.toContain("moved");
     expect(note?.text).toContain("wait for the status to refresh");
   });
@@ -390,8 +377,6 @@ describe("bypass rules", () => {
   });
 
   it("turns an auto-merge into a direct merge that may delete the branch", () => {
-    // The confirm step rebuilds the request from the pending one, so `admin`
-    // must survive that round trip.
     const first = mergeRequest(blocked(), "squash", { auto: true, deleteBranch: true, bypass: true });
     expect(first).toEqual({
       kind: "merge",

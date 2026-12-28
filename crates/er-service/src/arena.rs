@@ -1,9 +1,3 @@
-//! The arena use cases, run as actor effects over the actor's live runs.
-//!
-//! Each effect fetches the diff it needs through the ports and calls the
-//! engine's arena functions. The runs' jobs go to the actor's sink, so every
-//! reviewer and arbiter a run starts is a job the actor holds.
-
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -28,6 +22,13 @@ fn failed(context: &str, error: impl std::fmt::Display) -> WorkspaceError {
     WorkspaceError::Failed(format!("{context}: {error:#}"))
 }
 
+fn not_started(context: &str, error: &anyhow::Error) -> WorkspaceError {
+    match error.downcast_ref::<arena::CostLimitExceeded>() {
+        Some(refusal) => WorkspaceError::CostLimit(refusal.to_string()),
+        None => failed(context, error),
+    }
+}
+
 struct ArenaDiff {
     raw: String,
     view_hash: String,
@@ -50,10 +51,8 @@ fn raw_diff(
     Ok(ArenaDiff { raw, view_hash })
 }
 
-/// The bucket lease a standalone arena action holds until its last run
-/// drains. Admission is probed first, so a flow that owns the bucket refuses
-/// the start instead of making it wait.
 fn standalone_workflow(er_dir: &str, raw_diff: &str) -> Result<ArenaWorkflow, WorkspaceError> {
+    // ADR 0191
     static SEQUENCE: AtomicU64 = AtomicU64::new(1);
     arena::check_bucket_admission(er_dir).map_err(|error| failed("admit the run", error))?;
     let scope = Scope::dir(er_dir).map_err(|error| failed("open the bucket", error))?;
@@ -122,9 +121,6 @@ pub struct Estimate<'a> {
     pub arbiter: Option<&'a ReviewerRef>,
 }
 
-/// What one run would cost on the tab's diff. The diff is read through the
-/// ports on the caller's thread, so a reader prices a run without waiting on
-/// an actor's queue (ADR 0067).
 pub fn estimate(
     ports: &Ports,
     arena: &ArenaContext,
@@ -167,9 +163,6 @@ pub(crate) fn is_flow_run(run: &er_core::arena::model::ArenaRun) -> bool {
     run.config.run_kind == ArenaRunKind::ReviewFlow
 }
 
-/// One run's snapshot for a reader: the record on disk with the live status
-/// the view published. Reads the store and the published view only, so the
-/// caller never waits on the actor (ADR 0067).
 pub fn read_run(
     view: &WorkspaceView,
     arena: &ArenaContext,
@@ -187,7 +180,6 @@ pub fn read_run(
         .map_err(|error| failed("read the run", error))
 }
 
-/// The active bucket's run summaries on the tab's branch, newest first.
 pub fn read_runs(arena: &ArenaContext) -> Result<Vec<ArenaRunSummary>, WorkspaceError> {
     arena::list_summaries(Path::new(&arena.tab.er_dir), Some(&arena.branch_ref))
         .map_err(|error| failed("list the runs", error))
@@ -199,7 +191,6 @@ pub fn read_progress(view: &WorkspaceView, run_id: &str) -> ArenaProgressState {
         .unwrap_or_default()
 }
 
-/// Runs one arena command. Called on an effect thread.
 pub(crate) fn run(
     deps: &WorkspaceDeps,
     controls: &ArenaRunControls,
@@ -241,7 +232,7 @@ pub(crate) fn run(
                 params,
                 Some(workflow),
             )
-            .map_err(|error| failed("start the arena run", error))?;
+            .map_err(|error| not_started("start the arena run", &error))?;
             Ok(Reply::ArenaStarted {
                 run_ids: vec![run_id],
             })
@@ -259,7 +250,7 @@ pub(crate) fn run(
                 params,
                 Some(workflow),
             )
-            .map_err(|error| failed("start the arena runs", error))?;
+            .map_err(|error| not_started("start the arena runs", &error))?;
             Ok(Reply::ArenaStarted { run_ids })
         }
         ArenaCommand::ValidateFindings { arena } => {

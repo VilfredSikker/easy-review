@@ -148,3 +148,13 @@ impl Harness {
         );
     }
 }
+
+#[test]
+fn an_advance_whose_thread_did_not_spawn_lets_the_next_request_through() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let pending = AtomicBool::new(true);
+    super::release_if_not_spawned(&pending, Ok(()));
+    assert!(pending.load(Ordering::Acquire));
+    super::release_if_not_spawned::<()>(&pending, Err(std::io::Error::other("no threads")));
+    assert!(!pending.load(Ordering::Acquire));
+}

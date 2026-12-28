@@ -1,9 +1,4 @@
-//! The arena's commands. Each command names a tab, or takes the
-//! registry's active one, and builds its context from that tab's published
-//! content and the settings actor's view, then sends the command to the tab's
-//! workspace actor, which runs the arena and its jobs. Reads never wait on the
-//! actor (ADR 0067): progress and live status come from its published view,
-//! and run records from the store. Every function takes `DesktopState`.
+//! ADR 0067
 
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
@@ -14,33 +9,28 @@ use er_service::front_end::arena::{
     ArenaStartParams, ReviewerRef, Verdict,
 };
 use er_service::front_end::config::ErConfig;
-use er_service::{ArenaCommand, ArenaContext, Command, Reply, TabContent, TabEntry, WorkspaceView};
+use er_service::{
+    ArenaCommand, ArenaContext, Command, Reply, TabContent, TabEntry, WorkspaceError, WorkspaceView,
+};
 
 use crate::service::actor_key;
 use crate::state::DesktopState;
 
-/// The tab an arena command acts on, with the content it shows.
 pub struct ArenaTab {
     pub entry: TabEntry,
     pub content: Arc<TabContent>,
 }
 
 impl ArenaTab {
-    /// The actor that holds this tab's content.
     pub fn workspace(&self) -> String {
         actor_key(&self.entry.descriptor)
     }
 }
 
-/// The tab `wire` names in the registry, else the registry's active one, with
-/// its published content. A key the registry does not list is `NotFound`; a
-/// listed tab nothing has loaded is sent a load and refused for now.
 pub fn tab(desktop: &DesktopState, wire: Option<er_protocol::TabKey>) -> Result<ArenaTab, ErError> {
     loaded(desktop, wire)?.ok_or_else(|| error(ErErrorKind::Refused, "The tab has not loaded yet"))
 }
 
-/// Like [`tab`], with none for a listed tab nothing has loaded yet, which is
-/// sent a load, as a read of it answers before the push brings the content.
 pub fn loaded(
     desktop: &DesktopState,
     wire: Option<er_protocol::TabKey>,
@@ -65,9 +55,6 @@ pub fn loaded(
     Ok(Some(ArenaTab { entry, content }))
 }
 
-/// A listed tab's bucket: its content's when it is loaded, since a loaded tab
-/// may have left the mode it was restored in, and otherwise the bucket its
-/// descriptor resolves to, read with no load.
 pub fn listed_bucket(desktop: &DesktopState, entry: &TabEntry) -> Option<String> {
     match desktop.service.tab_content(entry.key, &entry.descriptor) {
         Some(content) => Some(content.context.er_dir.clone()),
@@ -75,7 +62,6 @@ pub fn listed_bucket(desktop: &DesktopState, entry: &TabEntry) -> Option<String>
     }
 }
 
-/// `tab`'s bucket, then every other listed tab's, each once.
 fn buckets(desktop: &DesktopState, tab: &ArenaTab) -> Vec<String> {
     let mut buckets = vec![tab.content.context.er_dir.clone()];
     let tabs = desktop.service.registry().tabs_view();
@@ -89,12 +75,10 @@ fn buckets(desktop: &DesktopState, tab: &ArenaTab) -> Vec<String> {
     buckets
 }
 
-/// The settings actor's config, which owns `config.toml` (ADR 0069).
 pub fn config(desktop: &DesktopState) -> Arc<ErConfig> {
     Arc::clone(&desktop.service.settings().view().config)
 }
 
-/// The run's effort: the one asked for, else the saved selection's (A18).
 pub fn resolve_effort(config: &ErConfig, requested: Option<&str>) -> Option<String> {
     let saved = config
         .ai_hub
@@ -108,9 +92,6 @@ pub fn resolve_effort(config: &ErConfig, requested: Option<&str>) -> Option<Stri
     )
 }
 
-/// `context` with the tab's own bucket alone, for a read that looks no run
-/// up across tabs. It resolves no unloaded tab's bucket, which costs git
-/// calls a list refetched on every progress tick would repeat.
 fn own_context(tab: &ArenaTab, config: Arc<ErConfig>) -> ArenaContext {
     let content = &tab.content;
     ArenaContext {
@@ -122,8 +103,6 @@ fn own_context(tab: &ArenaTab, config: Arc<ErConfig>) -> ArenaContext {
     }
 }
 
-/// What an arena effect reads from `tab`, from its content and the
-/// settings view.
 pub fn context(desktop: &DesktopState, tab: &ArenaTab, config: Arc<ErConfig>) -> ArenaContext {
     let content = &tab.content;
     ArenaContext {
@@ -159,21 +138,23 @@ fn unexpected(answer: impl std::fmt::Debug) -> ErError {
     )
 }
 
-/// Sends one arena command to the tab's actor and waits for its bounded
-/// reply. A command that changes a run bumps the desktop revision, which
-/// the backend tick wakes on.
+fn send_failed(error: WorkspaceError) -> ErError {
+    match error {
+        WorkspaceError::CostLimit(_) => ErError::from(error),
+        other => failed(other),
+    }
+}
+
 fn send(desktop: &DesktopState, key: &str, command: ArenaCommand) -> Result<Reply, ErError> {
     let reply = desktop
         .service
         .send_and_wait(key, Command::Arena(command))
-        .map_err(failed)?;
+        .map_err(send_failed)?;
     desktop.desktop_revision.fetch_add(1, Ordering::Relaxed);
     Ok(reply)
 }
 
-/// The published view that holds `run_id` live, else the tab's actor's. A
-/// run keeps running on the actor that started it after the page moved to a
-/// tab of another project.
+// ADR 0181
 fn live_view(desktop: &DesktopState, tab: &ArenaTab, run_id: &str) -> Arc<WorkspaceView> {
     desktop
         .service
@@ -183,7 +164,6 @@ fn live_view(desktop: &DesktopState, tab: &ArenaTab, run_id: &str) -> Arc<Worksp
         .unwrap_or_else(|| desktop.service.handle_for(&tab.workspace()).view())
 }
 
-/// The actor running `run_id`, else the tab's.
 fn live_key(desktop: &DesktopState, tab: &ArenaTab, run_id: &str) -> String {
     desktop
         .service
@@ -191,7 +171,6 @@ fn live_key(desktop: &DesktopState, tab: &ArenaTab, run_id: &str) -> String {
         .unwrap_or_else(|| tab.workspace())
 }
 
-/// One run's reviewers and scope, as the launcher prices them.
 pub struct Plan {
     pub scope: ArenaScope,
     pub files: Option<Vec<String>>,
@@ -200,8 +179,6 @@ pub struct Plan {
     pub arbiter: Option<ReviewerRef>,
 }
 
-/// What `plan` would cost on the tab's diff. The diff is read here, through
-/// the ports, so the estimate never waits on the actor's queue.
 pub fn estimate(
     desktop: &DesktopState,
     tab: &ArenaTab,
@@ -234,7 +211,6 @@ fn check_scope(tab: &ArenaTab, scope: ArenaScope) -> Result<(), ErError> {
         .map_err(failed)
 }
 
-/// Starts one run. A run with no effort of its own takes the saved one.
 pub fn start(
     desktop: &DesktopState,
     tab: &ArenaTab,
@@ -331,7 +307,6 @@ pub fn cancel(desktop: &DesktopState, tab: &ArenaTab, run_id: String) -> Result<
     send(desktop, &key, ArenaCommand::Cancel { run_id }).map(|_| ())
 }
 
-/// Records the verdict beside the arbiter's.
 pub fn override_finding(
     desktop: &DesktopState,
     tab: &ArenaTab,
@@ -352,8 +327,6 @@ pub fn override_finding(
     send(desktop, &key, command).map(|_| ())
 }
 
-/// The wiring between the desktop and an actor's live runs: progress
-/// reaches the front end through the desktop revision.
 #[cfg(test)]
 mod tests {
     use er_service::test_support::{er_agent, er_git, er_github, er_store};
@@ -387,14 +360,10 @@ diff --git a/src/lib.rs b/src/lib.rs
  fn c() {}
 ";
 
-    /// Holds every job unanswered, so a run stays mid-round until the test
-    /// lets go. A dropped answer fails its job; once released, the sink fails
-    /// each new job at once, so the run ends whatever stage it had reached.
     struct HoldingSink {
         held: Mutex<Option<Vec<HeldJob>>>,
     }
 
-    /// A job and the answer the sink has not sent.
     type HeldJob = (JobSubmission, Sender<JobResult>);
 
     impl Default for HoldingSink {
@@ -435,13 +404,22 @@ diff --git a/src/lib.rs b/src/lib.rs
             Arc::default(),
             Default::default(),
         );
-        // The relay `main.rs` gives the host: each published view bumps the
-        // desktop revision.
         let relay = move |_| {
             crate::profile_log::bump_desktop_revision(&revision, "service_view");
         };
         let settings = dir.join("config.toml");
         Arc::new(crate::service::host(deps, settings, &owner, relay, None))
+    }
+
+    #[test]
+    fn a_cost_refusal_reaches_the_page_as_its_own_kind() {
+        let message = "estimated batch cost $31.00 exceeds limit $25.00; pass confirm=true";
+        let cost = send_failed(WorkspaceError::CostLimit(message.to_string()));
+        assert_eq!(cost.kind, ErErrorKind::CostLimit);
+        assert_eq!(cost.message, message);
+        let other = send_failed(WorkspaceError::Failed("no reviewers".to_string()));
+        assert_eq!(other.kind, ErErrorKind::Refused);
+        assert_eq!(other.message, "no reviewers");
     }
 
     fn fake_ref() -> ReviewerRef {
@@ -490,8 +468,6 @@ diff --git a/src/lib.rs b/src/lib.rs
         }
     }
 
-    /// Starts a run through the actor directly. `ServiceHost::send_and_wait`
-    /// never bumps the desktop revision itself, unlike the routed commands.
     fn start_run(service: &ServiceHost, bucket: &str) -> String {
         let reply = service
             .send_and_wait(
@@ -545,9 +521,6 @@ diff --git a/src/lib.rs b/src/lib.rs
         bucket.to_string_lossy().into_owned()
     }
 
-    /// A run's progress and its end publish from the actor after the start
-    /// command has answered, so they reach the page only if a published view
-    /// bumps the desktop revision.
     #[test]
     fn a_published_arena_view_bumps_the_desktop_revision() {
         let dir = tempfile::tempdir().unwrap();

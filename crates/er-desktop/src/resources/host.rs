@@ -1,6 +1,3 @@
-//! The dispatch from each key to its owner, and the versions the relay
-//! compares. Only the service build has owners to ask.
-
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -152,8 +149,6 @@ pub fn fetch(desktop: &DesktopState, key: ResourceKey) -> Result<Versioned<Resou
     })
 }
 
-/// Each key's content, in the order asked. The unparsed files the keys ask
-/// for are parsed first, one parse per tab.
 pub fn fetch_all(
     desktop: &DesktopState,
     keys: Vec<ResourceKey>,
@@ -162,14 +157,11 @@ pub fn fetch_all(
     keys.into_iter().map(|key| fetch(desktop, key)).collect()
 }
 
-/// `key`'s version, read without building its content.
 pub fn version(desktop: &DesktopState, key: ResourceKey) -> Result<ResourceVersion, ErError> {
     let version = match &key {
         ResourceKey::Tabs => super::tabs::tabs_version(desktop),
         ResourceKey::Projects => sidebar(desktop).projects().0,
         ResourceKey::Branches { project } => sidebar(desktop).branches(project).0,
-        // Computed on each read, or immutable under their key, so they never
-        // have a newer version to announce.
         ResourceKey::AvailableBranches { .. }
         | ResourceKey::AvailablePrs { .. }
         | ResourceKey::Hunks { .. }
@@ -246,12 +238,6 @@ pub fn version(desktop: &DesktopState, key: ResourceKey) -> Result<ResourceVersi
     Ok(ResourceVersion(version))
 }
 
-/// Applies `command` and answers the versions it moved. A branch change
-/// refreshes its project's metadata before the answer, so the `Ack` names
-/// that project's `branches` and the frontend refetches them at once. A PR
-/// list refresh fetches in the background, and the push brings what it moved.
-/// An inbox write publishes before the answer, so the `Ack` names `inbox`;
-/// an inbox open also names `tabs` and the tab it left active.
 pub fn send(desktop: &DesktopState, command: Command) -> Result<Ack, ErError> {
     let before = sidebar(desktop).versions();
     let git = &*desktop.ports.git;
@@ -424,7 +410,6 @@ pub fn send(desktop: &DesktopState, command: Command) -> Result<Ack, ErError> {
         Command::SetRepoSetupSettings { remote, settings } => {
             super::setup::set_settings(desktop, &remote, settings)?;
         }
-        // Other owners apply these; `send::apply` routes them there.
         other @ (Command::ReloadSettings
         | Command::ApplyConfigPatch { .. }
         | Command::SetReviewFlowModels { .. }
@@ -549,8 +534,6 @@ pub fn send(desktop: &DesktopState, command: Command) -> Result<Ack, ErError> {
             });
         }
     }
-    // A publish that moves a version bumps the desktop revision through the
-    // host's events, which is how the tick follows the command.
     desktop.app_owner.publish();
     let mut changed: Vec<_> = sidebar(desktop)
         .versions()
@@ -583,9 +566,6 @@ fn refused(message: String) -> ErError {
     }
 }
 
-/// One inbox write through the sidebar's owner, which publishes before it
-/// saves. The inbox's kind filter is the settings actor's, so this starts
-/// the actor, and the publish builds `inbox` for the `Ack` to name.
 fn write_inbox(
     desktop: &DesktopState,
     write: impl FnOnce(&AppOwner) -> Result<(), String>,
@@ -597,8 +577,6 @@ fn write_inbox(
     })
 }
 
-/// Starts a PR-list fetch. The inbox prefs come from the settings actor,
-/// which owns the config.
 fn refresh_prs(desktop: &DesktopState, remote: Option<String>) -> Result<(), ErError> {
     let service = desktop.service.clone();
     let prefs = move || service.settings().view().config.inbox.clone();
@@ -608,10 +586,6 @@ fn refresh_prs(desktop: &DesktopState, remote: Option<String>) -> Result<(), ErE
     })
 }
 
-/// Starts a PR-list fetch through the sidebar's owner, of every project
-/// remote or of `remote` alone, and runs the inbox over the result before
-/// the fetch ends. A fetch already running absorbs it. `prefs` reads the
-/// inbox prefs once the fetch is done.
 fn kick_pr_list_refresh(
     desktop: &DesktopState,
     remote: Option<String>,
@@ -658,8 +632,6 @@ fn sidebar(desktop: &DesktopState) -> &dyn SidebarOwner {
     &*desktop.app_owner
 }
 
-/// The settings actor's published view. The first read starts the actor,
-/// which loads the config on this thread.
 fn settings(desktop: &DesktopState) -> (u64, Resource) {
     let view = desktop.service.settings().view();
     (
@@ -668,9 +640,6 @@ fn settings(desktop: &DesktopState) -> (u64, Resource) {
     )
 }
 
-/// One rules key's risk view, as the settings actor last published it. A
-/// key no load named is not there: the load is what resolves a repo to its
-/// key, so the frontend sends `load_risk` before it reads.
 fn risk(desktop: &DesktopState, key: &str) -> Result<(u64, Resource), ErError> {
     let view = desktop.service.settings().view();
     let version = view.risk.get(key).map(|risk| risk.version);
@@ -687,9 +656,6 @@ fn risk_not_loaded(key: &str) -> ErError {
     }
 }
 
-/// What the relay compares between publishes: each resource with a wire key,
-/// and each section of a loaded tab, which that tab's resources are built
-/// from.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Watched {
     Tabs,
@@ -702,27 +668,18 @@ pub enum Watched {
     Reviewed(TabKey),
     Ai(TabKey),
     Pr(TabKey),
-    /// A view the tab records without loading it.
     Mode(TabKey),
-    /// A tab's desktop view, under the key the registry issued.
     View(TabKey),
-    /// A listed tab's `diff(tab)`: every section its rows read, or its load
-    /// failure.
     TabDiff(TabKey),
-    /// A loaded tab's `annotations(tab)`: its AI section, reviewed marks
-    /// and mode.
     Annotations(TabKey),
     BrowserAnnotations(TabKey),
     Log(TabKey),
     Jobs,
     RepoSetup(String),
-    /// A listed tab's `reviewed(tab)`: its marks, the file list they are
-    /// counted over and the view, or its load failure.
     TabReviewed(TabKey),
 }
 
 impl Watched {
-    /// The wire key a change here moves; none while no resource reads it.
     pub fn wire(&self) -> Option<ResourceKey> {
         match self {
             Self::Tabs => Some(ResourceKey::Tabs),
@@ -751,7 +708,6 @@ impl Watched {
             Self::TabReviewed(key) => Some(ResourceKey::Reviewed {
                 tab: er_service::wire_tab_key(*key),
             }),
-            // `pr(tab)`'s version is its PR section's revision.
             Self::Pr(key) => Some(ResourceKey::Pr {
                 tab: er_service::wire_tab_key(*key),
             }),
@@ -760,8 +716,6 @@ impl Watched {
     }
 }
 
-/// Every watched version as its owner last published it. Starts no actor:
-/// until something reads `settings`, the settings actor is not watched.
 pub fn watched(desktop: &DesktopState) -> BTreeMap<Watched, u64> {
     let tabs = desktop.service.registry().tabs_view();
     let settings = desktop.service.settings_if_started().map(|s| s.view());
@@ -797,8 +751,6 @@ pub fn watched(desktop: &DesktopState) -> BTreeMap<Watched, u64> {
         };
         (Watched::Sidebar(key), v)
     }));
-    // A status whose fetches stored nothing has no stored version, and stays
-    // watched after the fetch ends so its `fetching: false` is pushed.
     for key in super::pr::fetched_keys(desktop) {
         let ResourceKey::PrStatus { remote, number } = &key else {
             continue;
@@ -820,8 +772,6 @@ pub fn watched(desktop: &DesktopState) -> BTreeMap<Watched, u64> {
                 .map(|(key, risk)| (Watched::Risk(key.clone()), risk.version)),
         );
     }
-    // Only a tab that loaded or failed has a diff to announce; a tab still
-    // at version 0 announces nothing until it does.
     versions.extend(tabs.tabs.iter().filter_map(|entry| {
         let version = super::diff::published_version(desktop, entry.key, &entry.descriptor);
         (version > 0).then_some((Watched::TabDiff(entry.key), version))

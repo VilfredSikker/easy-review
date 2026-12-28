@@ -1,12 +1,3 @@
-//! The card asks on `er_send`. Each names its tab, and the `Ack` names
-//! `jobs`, which shows the reply being written until it lands; an
-//! AI-assisted finding reply also names the tab's `annotations(tab)`, which
-//! holds the thread it asks in, and creates that thread's root id.
-//!
-//! er-service plans and runs the asks (`er_service::card_asks`); this module
-//! hands it the tab and the desktop's hooks, and keeps the pending set it
-//! fills in `DesktopState`, which `jobs` reads.
-
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
@@ -146,8 +137,6 @@ pub fn elaborate(
     wire: Option<er_protocol::TabKey>,
     thread_id: String,
 ) -> Result<(), ErError> {
-    // The kind is checked before the tab, so a GitHub comment is refused
-    // with this text even when the tab does not resolve.
     er_service::card_asks::card_action_prompt(
         &thread_id,
         er_service::front_end::ai::AI_ACTION_ELABORATE,
@@ -183,9 +172,7 @@ pub fn ask_on_finding(
     client_id: Option<String>,
 ) -> Result<String, ErError> {
     let tab = crate::arena_service::tab(desktop, wire)?;
-    let context::FindingFields {
-        title, description, ..
-    } = context::lookup_finding_fields(&tab.content.ai.state, &finding_id).map_err(refused)?;
+    context::lookup_finding_fields(&tab.content.ai.state, &finding_id).map_err(refused)?;
     let thread = finding_id.clone();
     let (reply, _) = content_routes::write_on_key(desktop, tab.entry.key, view, |content| {
         Ok(er_service::Command::ReplyToFinding {
@@ -200,14 +187,12 @@ pub fn ask_on_finding(
     let Reply::FindingReplied { root_id, .. } = reply else {
         return Err(refused(format!("unexpected reply: {reply:?}")));
     };
-    // The content the write published holds the thread it created.
     let tab = crate::arena_service::tab(desktop, Some(er_service::wire_tab_key(tab.entry.key)))?;
     run::ask_on_finding_thread(
         &hooks(desktop),
         &desktop.pending_ai_replies,
         &asked(&tab),
         root_id.clone(),
-        (&title, &description),
         &body,
     )
     .map_err(refused)?;

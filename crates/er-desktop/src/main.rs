@@ -36,7 +36,6 @@ fn reveal_main_window(
     app: &tauri::AppHandle,
     reason: &str,
 ) -> tauri::Result<()> {
-    // Pre-show clamp: best-effort, avoids a visible flash at a stale position.
     if let Err(e) = window_placement::ensure_window_visible(window) {
         log::warn!("window placement failed during {reason}, recentering: {e}");
         if let Err(center_err) = window.center() {
@@ -53,10 +52,6 @@ fn reveal_main_window(
 
     window.show()?;
 
-    // Post-show clamp: a hidden macOS NSWindow can report a stale position, so
-    // the pre-show pass may no-op and `show()` then reveals the window at the
-    // restored (possibly off-screen) coordinates. Re-running after show reads
-    // the real position and reliably pulls it back onto a monitor.
     if let Err(e) = window_placement::ensure_window_visible(window) {
         log::warn!("post-show window placement failed during {reason}, recentering: {e}");
         if let Err(center_err) = window.center() {
@@ -87,7 +82,6 @@ fn reveal_main_window(
     Ok(())
 }
 
-// Only reachable from the macOS `Reopen` run event.
 #[cfg(target_os = "macos")]
 fn reveal_main_window_from_handle(app: &tauri::AppHandle, reason: &str) {
     match app.get_window("main") {
@@ -105,7 +99,6 @@ fn install_app_menu(app: &tauri::AppHandle) -> tauri::Result<()> {
     let pkg = app.package_info();
     let app_name = pkg.name.clone();
 
-    // Select All with the native accelerator. Wired in `on_menu_event` below.
     let select_all = MenuItemBuilder::with_id("er.select_all", "Select All")
         .accelerator("CmdOrCtrl+A")
         .build(app)?;
@@ -208,10 +201,7 @@ fn install_app_menu(app: &tauri::AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
-/// Geometry the `window-state` plugin *saves*. MAXIMIZED is kept so the plugin
-/// detects the maximized state and preserves the last *windowed* size+position
-/// (it skips overwriting them while maximized) instead of persisting the zoomed
-/// dimensions as if they were the windowed size.
+// ADR 0182
 fn window_state_save_flags() -> tauri_plugin_window_state::StateFlags {
     use tauri_plugin_window_state::StateFlags;
     StateFlags::SIZE
@@ -221,9 +211,6 @@ fn window_state_save_flags() -> tauri_plugin_window_state::StateFlags {
         | StateFlags::DECORATIONS
 }
 
-/// Geometry we *restore* on launch. MAXIMIZED is dropped so the window always
-/// reopens as a normal resizable window at its last windowed size+position,
-/// never auto-zoomed to fill the screen.
 fn window_state_restore_flags() -> tauri_plugin_window_state::StateFlags {
     use tauri_plugin_window_state::StateFlags;
     StateFlags::SIZE | StateFlags::POSITION | StateFlags::FULLSCREEN | StateFlags::DECORATIONS
@@ -237,9 +224,7 @@ fn window_state(window: &tauri::Window, focused: bool) -> er_desktop::cadence::W
     )
 }
 
-/// Whether the pr-head-probe loop should SKIP the `gh` subprocess this tick: it
-/// already probed this PR less than `ttl` ago (the throttle), regardless of
-/// whether the OID changed. Pure so the throttle is unit-testable.
+// ADR 0127
 fn probe_recently_done(
     last_probe: Option<&std::time::Instant>,
     now: std::time::Instant,
@@ -255,8 +240,6 @@ fn main() {
     let ports = er_service::front_end::Ports::cli();
     let cwd_repo_root = ports.git.repo_root_cwd().ok();
 
-    // With no saved tab, or every saved tab broken, the restore opens a
-    // Working tab here, and the launch root falls back to it for a remote PR.
     let restore_root: Option<String> = cwd_repo_root
         .clone()
         .or_else(|| startup_root_from_projects(&projects::load()));
@@ -273,19 +256,20 @@ fn main() {
         Arc::clone(&gh_user),
         inbox::load_inbox_state(),
     ));
-    app_owner.restore_statuses(
-        gh_status_cache::load_persisted_gh_status_cache()
-            .ok()
-            .flatten()
-            .unwrap_or_default(),
-    );
+    let persisted_statuses =
+        gh_status_cache::load_persisted_gh_status_cache().unwrap_or_else(|e| {
+            dev_log::startup_record(
+                log::Level::Warn,
+                format!("failed to load persisted GitHub status cache: {e}"),
+            );
+            None
+        });
+    app_owner.restore_statuses(persisted_statuses.unwrap_or_default());
     let arch_queue = er_service::arch::ArchQueue::for_app();
     app_owner.set_map_queue(move |moved| arch_queue.queue(moved));
     let watch_status: WatchStatusState = Arc::new(Mutex::new(WatchStatusRecord::default()));
     let tauri_app_handle: Arc<Mutex<Option<tauri::AppHandle>>> = Arc::new(Mutex::new(None));
 
-    // Resolve the gh user login once at launch in a background thread.
-    // Don't block startup; if it fails, leave as None.
     {
         let gh_user_bg = Arc::clone(&gh_user);
         let github = Arc::clone(&ports.github);
@@ -307,12 +291,9 @@ fn main() {
     let terminals_for_exit = Arc::clone(&terminals);
     let desktop_revision: Arc<std::sync::atomic::AtomicU64> =
         Arc::new(std::sync::atomic::AtomicU64::new(0));
-    // The resource relay's wakes; the relay starts with the window.
     let (resource_wake, resource_wakes) = std::sync::mpsc::channel();
     let session = er_desktop::state::SessionClock::default();
     session.wake_with(resource_wake.clone());
-    // One task host for the desktop's runs and the actors' flows, so a flow
-    // sees the tasks writing into its bucket.
     let tasks = {
         let clock = session.clock();
         er_service::TaskHost::new(move |_| clock.bump())
@@ -323,7 +304,6 @@ fn main() {
         er_service::front_end::config::managed_config_path(),
         &app_owner,
         {
-            // The revision watcher wakes the tick for this bump.
             let desktop_revision = Arc::clone(&desktop_revision);
             move |_| {
                 profile_log::bump_desktop_revision(&desktop_revision, "service_view");
@@ -336,7 +316,6 @@ fn main() {
     app_owner.set_notifier(native_notify::native_notifier(Arc::clone(
         &tauri_app_handle,
     )));
-    // The registry loads the saved tabs and issues every tab key.
     tabs::restore(
         &view_arc,
         service.registry(),
@@ -353,8 +332,6 @@ fn main() {
     tabs::follow_terminals(&service, Arc::clone(&terminals));
     let launch_root =
         er_desktop::app_owner::startup::launch_root(service.registry(), restore_root.as_deref());
-    // Each listed tab's flow bucket, resolved from its descriptor: no tab has
-    // loaded yet.
     er_desktop::flow_service::reconcile_on_load(&service.registry().tabs_view(), &ports, &service);
     let desktop = er_desktop::state::DesktopState {
         ports: ports.clone(),
@@ -392,29 +369,22 @@ fn main() {
         }
         Ok(None) => {}
         Err(e) => {
-            log::warn!("failed to load persisted PR cache: {e}");
+            dev_log::startup_record(
+                log::Level::Warn,
+                format!("failed to load persisted PR cache: {e}"),
+            );
         }
     }
 
-    // Prune both persisted caches to each project's `saved ∪ top-10 recent` PRs
-    // so the on-disk files stay small across launches. Skip entirely when no
-    // projects are known: an empty keep-set would wipe otherwise-valid caches
-    // (e.g. a missing/corrupt projects.json), and the in-memory caps
-    // (the registry's PR-open cap; gh_status is memory-only at runtime) already
-    // bound in-session growth. The two caches live in different key spaces, so
-    // each is pruned against its own derived keep-set.
     {
         let projects_file = projects::load();
         if !projects_file.projects.is_empty() {
             use std::collections::HashSet;
             const KEEP_RECENT: usize = 10;
+            // ADR 0070
             let mut pr_open_keep: HashSet<(String, u64)> = HashSet::new();
             let mut gh_status_keep: HashSet<(String, String, u64)> = HashSet::new();
             for proj in &projects_file.projects {
-                // gh_status keep-set holds lowercased (owner, repo). Cache keys
-                // preserve the opening URL's casing (`tab.remote_repo`), so
-                // `prune_gh_status_cache` folds case before comparing — the
-                // keep-set must be lowercase, which `normalize_remote_slug` gives.
                 let owner_repo = proj
                     .remote
                     .as_deref()
@@ -435,19 +405,12 @@ fn main() {
                     }
                 }
             }
-            // The app registry owns the PR-open cache file and prunes it.
             let prune = er_service::AppCommand::PrunePrOpenCache { keep: pr_open_keep };
-            // A prune always acknowledges, so there is no reply to read.
             let _ = state.service.registry().send(prune);
             app_owner.prune_statuses(&gh_status_keep);
         }
     }
 
-    // Background base-branch staleness probe on a 60s cadence. The ONLY new
-    // network cost for branch ("Local Diff") freshness. It reads its target
-    // from the registry, runs `git ls-remote origin <base>` with no lock held
-    // (ANY failure no-ops), and posts origin's tip to the tab's actor
-    // (`spawn_base_probe`).
     spawn_base_probe(
         Arc::clone(&service),
         Arc::clone(&ports.git),
@@ -555,15 +518,6 @@ fn main() {
     er_desktop::comment_tick::spawn(state.clone());
     er_desktop::direct::github_usage::spawn_minute_summary();
 
-    // Spawn background GitHub comment sync. Three-phase design so network I/O
-    // never holds the app mutex:
-    //   Phase 1 (brief lock) — snapshot identity + files from active tab.
-    //   Phase 2 (no lock)   — fetch comments, review threads, PR overview.
-    //   Phase 3 (brief lock) — apply results to the correct tab.
-
-    // Spawn the desktop active-branch watcher. Follows the currently active
-    // tab's local-branch checkout (project root or linked worktree) and
-    // refreshes the diff when tracked files in that checkout change.
     std::thread::spawn({
         let watcher_status = Arc::clone(&watch_status);
         let watcher_session = session.clone();
@@ -588,8 +542,6 @@ fn main() {
     let bg_state = state.clone();
     let bg_github = ports.github.background();
     std::thread::spawn(move || {
-        // Inbox native notifications need `tauri_app_handle`; setup stores it after
-        // this thread starts (release builds are especially tight on timing).
         for _ in 0..200 {
             if bg_handle.lock().ok().and_then(|g| g.clone()).is_some() {
                 break;
@@ -644,7 +596,6 @@ fn main() {
             refresh_one(active_remote, "pr_cache_active_remote");
         }
 
-        // Full sweep across all remotes — skip when persisted cache is still fresh.
         if pr_cache::startup_full_refresh_due(&bg_fetched_at) {
             run_refresh();
         } else {
@@ -697,8 +648,6 @@ fn main() {
         }
     });
 
-    // Spawn background meta-cache refresh: keeps per-project git metadata
-    // (branches, worktrees, current/base branch) fresh.
     let meta_owner = Arc::clone(&app_owner);
     let meta_desktop_rev = Arc::clone(&desktop_revision);
     let meta_state = state.clone();
@@ -713,16 +662,12 @@ fn main() {
             .build()
             .expect("failed to build tokio runtime");
         rt.block_on(async move {
-            // Startup: refresh only the active project so its sidebar is ready
-            // ASAP. Then a short delay before the full sweep covers everyone else.
             let active_id = projects::load().active_id.clone();
             if let Some(id) = active_id.as_deref() {
                 if meta_owner.refresh_project_meta(&*meta_ports.git, id) {
                     profile_log::bump_desktop_revision(&meta_desktop_rev, "meta_startup_project");
                 }
             }
-            // First full pass — slight delay so we don't compete with the
-            // active tab's diff refresh for git CPU during the first frame.
             tokio::time::sleep(std::time::Duration::from_secs(3)).await;
             if meta_owner.refresh_meta(&*meta_ports.git, &launch_root) {
                 profile_log::bump_desktop_revision(&meta_desktop_rev, "meta_startup_full");
@@ -741,18 +686,10 @@ fn main() {
         });
     });
 
-    // Background warmer: loads the registry's tabs that belong to the active
-    // project through the service, after a grace period.
     tabs::spawn_warmer(Arc::clone(&service), std::time::Duration::from_secs(2));
 
-    // Throttles eager geometry saves on move/resize (see the on_window_event
-    // handler below). Init to now() so the programmatic resizes fired during the
-    // startup restore_state don't trigger a redundant save.
     let window_geom_last_save = Arc::new(Mutex::new(std::time::Instant::now()));
-    // Gates eager saves until the window has been placed + shown. The plugin's
-    // restore_state fires Moved/Resized while it sets the (possibly off-screen,
-    // pre-clamp) position; saving then would persist that bad geometry. Flipped
-    // true at the end of the startup reveal.
+    // ADR 0182
     let window_ready = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let window_ready_event = Arc::clone(&window_ready);
     #[expect(
@@ -805,12 +742,6 @@ fn main() {
                 tauri::WindowEvent::Focused(false) => {
                     er_desktop::cadence::shared().set_window(window_state(window, false));
                 }
-                // The window-state plugin only writes geometry to disk on a
-                // graceful RunEvent::Exit; move/resize merely update its in-memory
-                // cache. A `tauri dev` rebuild (or a crash) hard-kills the app, so
-                // that cache is lost and the window reopens at the last *cleanly*
-                // saved geometry. Persist eagerly here (throttled to one write per
-                // 400ms) so the last position+size survive rebuilds and crashes.
                 tauri::WindowEvent::Moved(_) | tauri::WindowEvent::Resized(_) => {
                     use tauri_plugin_window_state::AppHandleExt;
                     if !window_ready_event.load(std::sync::atomic::Ordering::Acquire) {
@@ -830,6 +761,7 @@ fn main() {
             }
         })
         .setup(move |app| {
+            dev_log::replay_startup_records();
             if cfg!(debug_assertions) {
                 er_service::front_end::store_registry::startup_audit(
                     er_service::front_end::FrontEnd::Desktop,
@@ -847,8 +779,6 @@ fn main() {
                 }
                 native_notify::initialize(app.handle());
                 er_desktop::app_owner::startup::flush_pending_notifications(&state);
-                // Revision watcher: each advance of `desktop_revision` wakes
-                // the backend tick, which runs the duties that move resources.
                 {
                     use er_desktop::resources::tick;
                     let desktop = state.inner().clone();
@@ -906,12 +836,7 @@ fn main() {
                 .title_bar_style(tauri::TitleBarStyle::Overlay)
                 .hidden_title(true);
             let window = window_builder
-                // Tauri's OS drag-drop handler unconditionally reports every
-                // drag as handled, so wry never forwards to WKWebView's own
-                // NSDraggingDestination. That swallows in-page HTML5 drag and
-                // drop everywhere (tab strip, sidebar reordering): dragstart
-                // fires, the drag session is refused, dragend lands in the same
-                // tick. Nothing here consumes tauri://drag-drop file drops.
+                // ADR 0182
                 .disable_drag_drop_handler()
                 .visible(false)
                 .transparent(true)
@@ -923,17 +848,9 @@ fn main() {
                 .build()?;
 
             use tauri_plugin_window_state::WindowExt;
-            // Restore size+position only — NOT visibility. The window stays
-            // hidden (`.visible(false)`) until we've clamped it onto a valid
-            // monitor, then we show. Restoring VISIBLE would flash the window at
-            // the stale off-screen position.
             window.restore_state(window_state_restore_flags())?;
             reveal_main_window(&window.as_ref().window(), app.handle(), "startup")?;
-            // The window is placed and shown; eager geometry saves may now run.
             window_ready.store(true, std::sync::atomic::Ordering::Release);
-            // Heal any stale off-screen/maximized geometry the restore clamped
-            // away: persist the now-valid on-screen position so the next launch
-            // restores it directly instead of re-clamping a poisoned prev_x.
             {
                 use tauri_plugin_window_state::AppHandleExt;
                 let _ = app.handle().save_window_state(window_state_save_flags());
@@ -1000,8 +917,6 @@ fn main() {
         let _ = handle;
         match event {
             tauri::RunEvent::ExitRequested { .. } => {
-                // Kill any live shell sessions. Drop runs PtySession::drop on
-                // each, which kills + reaps the child.
                 if let Ok(mut map) = terminals_for_exit.lock() {
                     map.clear();
                 }
@@ -1023,11 +938,7 @@ fn main() {
     });
 }
 
-/// Root to open when the CWD is not a repo, which is every Finder launch.
-///
-/// The active project comes first, but only while its folder still exists:
-/// a repo that was moved or deleted would otherwise abort startup before any
-/// window appears. Falls back to the first saved project that is still on disk.
+// ADR 0181
 fn startup_root_from_projects(file: &projects::ProjectsFile) -> Option<String> {
     let on_disk = |p: &&projects::ProjectRecord| {
         !p.root_path.is_empty() && std::path::Path::new(&p.root_path).is_dir()
@@ -1095,10 +1006,6 @@ mod tests {
         assert!(menu.contains("!tab_menu::handle_menu_event("));
     }
 
-    // ── comment_sync_recently_synced (skip gate) ──
-    // `base` is the synced-at instant; `base + elapsed` is "now", so the gate
-    // sees exactly `elapsed` since the last sync without depending on wall time.
-
     #[test]
     fn comment_sync_skips_when_same_oid_within_ttl() {
         let base = Instant::now();
@@ -1125,7 +1032,6 @@ mod tests {
 
     #[test]
     fn comment_sync_syncs_when_oid_differs_even_if_recent() {
-        // A new push (different head OID) must sync immediately regardless of TTL.
         let base = Instant::now();
         let entry = ("oid-old".to_string(), base);
         assert!(!comment_sync_recently_synced(
@@ -1138,7 +1044,6 @@ mod tests {
 
     #[test]
     fn comment_sync_never_skips_on_empty_oid() {
-        // Fail open: an unknown/empty cached OID must keep syncing every tick.
         let base = Instant::now();
         let entry = ("".to_string(), base);
         assert!(!comment_sync_recently_synced(
@@ -1158,8 +1063,6 @@ mod tests {
             Duration::from_secs(300),
         ));
     }
-
-    // ── probe_recently_done (throttle) ──
 
     #[test]
     fn probe_skips_within_throttle_window() {
@@ -1183,7 +1086,6 @@ mod tests {
 
     #[test]
     fn probe_at_exactly_ttl_boundary_runs() {
-        // age == ttl → `<` excludes it → not throttled (probe runs).
         let base = Instant::now();
         assert!(!probe_recently_done(
             Some(&base),
@@ -1200,8 +1102,6 @@ mod tests {
             Duration::from_secs(60),
         ));
     }
-
-    // ── startup_root_from_projects ──
 
     fn projects_file(active: &str, roots: &[(&str, &str)]) -> projects::ProjectsFile {
         let projects: Vec<_> = roots
@@ -1223,8 +1123,6 @@ mod tests {
 
     #[test]
     fn startup_root_skips_active_project_whose_folder_is_gone() {
-        // A moved repo left the active project pointing at a missing folder,
-        // and the Finder launch exited before any window appeared.
         let live = tempfile::tempdir().expect("tempdir");
         let live = live.path().to_str().unwrap();
         let gone = std::env::temp_dir().join("er-startup-root-missing-repo");

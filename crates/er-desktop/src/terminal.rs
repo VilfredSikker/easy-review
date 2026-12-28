@@ -1,5 +1,3 @@
-//! PTY sessions for the in-app terminal drawer, one per tab.
-
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::sync::mpsc::{self, Sender};

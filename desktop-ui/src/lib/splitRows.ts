@@ -1,15 +1,3 @@
-/**
- * Partition a unified-diff hunk's lines into aligned left/right rows
- * for side-by-side ("split") rendering.
- *
- * Rules:
- * - A `context` line appears identically on both sides.
- * - A standalone `add` puts the line on the right with an empty left placeholder.
- * - A standalone `del` puts the line on the left with an empty right placeholder.
- * - A run of consecutive `del` then `add` lines pairs up by index (classic
- *   modify alignment). Extras on either side fall through as unpaired rows.
- * - `fold` lines pass through on both sides.
- */
 import type { Line } from "./pageTypes";
 
 export interface SplitRow {
@@ -17,6 +5,7 @@ export interface SplitRow {
   right: Line | null;
 }
 
+// ADR 0190
 export function splitRows(lines: Line[]): SplitRow[] {
   const rows: SplitRow[] = [];
   let i = 0;
@@ -28,7 +17,6 @@ export function splitRows(lines: Line[]): SplitRow[] {
       continue;
     }
 
-    // Collect a run of consecutive del lines, then a run of consecutive add lines.
     const dels: Line[] = [];
     while (i < lines.length && lines[i].kind === "del") {
       dels.push(lines[i]);

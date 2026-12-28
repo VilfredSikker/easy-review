@@ -1,11 +1,3 @@
-//! The actor loop.
-//!
-//! One thread owns the state and processes one message at a time. Anything
-//! that can block (the ports) runs on a fresh effect thread; its typed result
-//! comes back as another message, so the actor never waits on a subprocess.
-//! The guard in [`crate::guard`] turns a port call on this thread into a
-//! panic at the call site.
-
 use er_github::preview_read::MAX_PREVIEW_BYTES;
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex, RwLock};
@@ -30,10 +22,6 @@ use crate::sidecar_reload::SidecarReloads;
 use crate::workspace::{WorkspaceState, WorkspaceView};
 use crate::worktree::{Watched, Write};
 
-/// Starts the actor for one workspace and returns its handle.
-///
-/// The actor thread runs until every sender is dropped. A command whose
-/// effect thread cannot be started answers with a dropped reply channel.
 pub fn spawn(deps: WorkspaceDeps) -> WorkspaceHandle {
     let (tx, rx) = std::sync::mpsc::channel();
     let subscribers = Arc::new(Mutex::new(Vec::new()));
@@ -78,8 +66,6 @@ fn run(
             }
             ActorMsg::LoadFailed { key, message } => state.record_load_error(key, message),
             ActorMsg::EffectDone { result, reply } => {
-                // An arena effect may have started, cancelled or removed a run;
-                // the revision it publishes carries the runs as they are now.
                 state.set_arena_runs(jobs.live_arena_runs());
                 apply(&mut state, result, reply, &subscribers, &view);
             }
@@ -95,8 +81,6 @@ fn run(
                 let revision = state.bump_revision();
                 publish(&view, &state);
                 broadcast(&subscribers, Event::ViewPublished { revision });
-                // A flow waits on its arena run; the run's progress and end
-                // are what move it on.
                 if !state.view().review_flows.is_empty() {
                     flows.request_advance();
                 }
@@ -129,10 +113,7 @@ fn run(
                         event,
                         patch,
                     }) => {
-                        // A plain read changes nothing, so it publishes nothing.
                         if let Some(event) = event {
-                            // A sync's sidecar reaches the tabs that read it
-                            // in the same revision as its event.
                             let revision = match patch.map(|patch| state.apply_patch(patch)) {
                                 Some(Ok((revision, _))) => revision,
                                 Some(Err(_)) | None => state.bump_revision(),
@@ -160,7 +141,6 @@ fn apply_flows(
     let changed = state.set_review_flows(update.flows);
     let earlier_changed = state.set_earlier_deep_runs(update.earlier_deep_runs);
     if earlier_changed || !changed.is_empty() {
-        // A flow's arena run may have started or ended in the same call.
         state.set_arena_runs(jobs.live_arena_runs());
         let revision = state.bump_revision();
         publish(view, state);
@@ -174,8 +154,6 @@ fn apply_flows(
     }
 }
 
-/// Runs one GitHub read for the tab off the actor thread and sends what it
-/// read back for the actor to apply. A tab the workspace has left is refused.
 fn spawn_fetch(
     deps: &WorkspaceDeps,
     state: &WorkspaceState,
@@ -200,22 +178,19 @@ fn tell_missed(tx: &Sender<ActorMsg>, missed: Option<String>) {
     }
 }
 
+// ADR 0163
 pub(crate) fn spawn_effect<R: Into<Effected>>(
     tx: &Sender<ActorMsg>,
     reply: ReplySender,
     work: impl FnOnce() -> Result<R, WorkspaceError> + Send + 'static,
 ) {
     let tx = tx.clone();
-    // Unnamed on purpose: the storage guard lets only unnamed worker threads
-    // use a process-wide test root, and production spawns unnamed threads too.
     let _ = thread::Builder::new().spawn(move || {
         let result = work().map(Into::into);
         let _ = tx.send(ActorMsg::EffectDone { result, reply });
     });
 }
 
-/// Loads `key`'s content off the actor. A refresh or a mode switch starts
-/// from the content the key holds now, and is applied only over it.
 fn spawn_load(
     deps: &WorkspaceDeps,
     state: &WorkspaceState,
@@ -231,8 +206,6 @@ fn spawn_load(
     let deps = deps.clone();
     let failed = tx.clone();
     spawn_effect(tx, reply, move || {
-        // A first load that fails is recorded for its key, so a reader of
-        // the key sees why instead of an empty tab.
         let loaded = load(&deps, current.as_deref())
             .and_then(|input| crate::effect::load_tab(&deps, input))
             .inspect_err(|error| {
@@ -252,20 +225,14 @@ fn spawn_load(
     });
 }
 
-/// The input that shows loaded content in another view. Its reviewed marks
-/// are kept: the views show different diffs, so a mark whose hash differs in
-/// the new view still holds.
 fn mode_input(content: &TabContent, mode: DiffMode, pr_number: Option<u64>) -> LoadInput {
     let mut input = reload_input(content, mode);
     input.tab.pr_number = input.tab.pr_number.or(pr_number);
     let is_remote = content.tab.identity().is_remote();
-    // A tour entered from the PR diff stays on the PR.
     if mode == DiffMode::Tour {
         let from_pr = content.tab.mode == DiffMode::PrDiff;
         input.tab.tour_is_pr = from_pr || is_remote;
     }
-    // History returns to the view it was entered from; entered from the
-    // other source, it lists its commits again.
     if mode == DiffMode::History && content.tab.mode != DiffMode::History {
         let from = content.tab.mode;
         input.history.return_mode =
@@ -274,7 +241,6 @@ fn mode_input(content: &TabContent, mode: DiffMode, pr_number: Option<u64>) -> L
     input.auto_unmark = false;
     input.recheck_branch = false;
     input.context.clear();
-    // The first entry into a local PR's diff fetches its refs.
     input.fetch_pr_refs = mode == DiffMode::PrDiff
         && content.tab.mode != DiffMode::PrDiff
         && !content.pr_refs_fetched;
@@ -284,12 +250,7 @@ fn mode_input(content: &TabContent, mode: DiffMode, pr_number: Option<u64>) -> L
     input
 }
 
-/// Whether an annotation command's tab belongs to the workspace the actor is
-/// showing: both name the same workspace key.
-///
-/// A command for another workspace is a stale view: the user switched tabs
-/// between the paint and the write (ADR 0081). An actor with no opened target
-/// accepts any tab, since annotations do not require the workspace view.
+// ADR 0081
 fn context_matches(state: &WorkspaceState, context: &TabContext) -> bool {
     let view = state.view();
     let Some(target) = view.active.and_then(|index| view.targets.get(index)) else {
@@ -320,9 +281,6 @@ fn shown_place(
         .map(|finding| finding.place)
 }
 
-/// Runs a finding, checklist or review write on an effect thread, then reads
-/// the AI state of every tab that reads a bucket it writes, so each holds the
-/// write under its own stamp and the next tick reads nothing back.
 fn spawn_ai_write(
     deps: &WorkspaceDeps,
     state: &WorkspaceState,
@@ -337,8 +295,6 @@ fn spawn_ai_write(
     spawn_bucket_write(deps, state, tx, reply, context, write);
 }
 
-/// [`spawn_ai_write`] for any view of the workspace: the write lands in
-/// `context`'s buckets whatever target the actor shows.
 fn spawn_bucket_write(
     deps: &WorkspaceDeps,
     state: &WorkspaceState,
@@ -374,8 +330,6 @@ fn refuse_stale(reply: ReplySender) {
     )));
 }
 
-/// Dispatches one command on the actor thread. This function must not touch a
-/// port: only the effects it spawns may, and they run on new threads.
 fn handle_command(
     deps: &WorkspaceDeps,
     state: &WorkspaceState,
@@ -426,10 +380,6 @@ fn handle_command(
             if !context_matches(state, &context) {
                 return refuse_stale(reply);
             }
-            // The tour the sending tab shows, which `resolve_view_tour` may
-            // have taken from the other tour bucket: the reader whose context
-            // is the command's first, then any reader on the bucket. The
-            // bucket's own file only when no reader shows a tour.
             let readers = crate::sidecar_reload::readers(state, &context.er_dir);
             let sender = readers.iter().find(|content| content.context == context);
             let shown = sender
@@ -680,8 +630,6 @@ fn handle_command(
                 })
             });
         }
-        // No `context_matches` for an ask's answer: it belongs to the view
-        // the ask captured, which the workspace may have left since.
         Command::SubmitAiReply {
             key: _,
             context,
@@ -798,9 +746,6 @@ fn handle_command(
             crate::finding_writes::delete_finding_response(context, &finding_id, &response_id)
         }),
         Command::ToggleChecklistItem { context, index } => {
-            // The item is the one the AI section holds at the index; an index
-            // it no longer holds writes nothing. The new flag comes from the
-            // stored item, since this section lags a toggle still in flight.
             let item_id = crate::sidecar_reload::readers(state, &context.er_dir)
                 .first()
                 .and_then(|content| {
@@ -1050,9 +995,6 @@ fn handle_command(
             });
         }
         Command::LoadTab { key, tab, mode } => {
-            // A key the app registry no longer lists belongs to a closed tab.
-            // Its drop reached no actor when this one was not up yet, so the
-            // closed keys cannot tell; the registry's list can.
             if deps
                 .app_registry()
                 .is_some_and(|registry| !registry.tabs_view().tabs.iter().any(|t| t.key == key))
@@ -1091,9 +1033,6 @@ fn handle_command(
             let Some(content) = state.view().tabs.get(&key).cloned() else {
                 return refuse_unknown_tab(reply);
             };
-            // Measured again even with the same tips: a local commit or fetch
-            // moves the counts. A measure that changed nothing publishes
-            // nothing.
             let deps = deps.clone();
             spawn_effect(tx, reply, move || {
                 let freshness = crate::freshness::remeasure(&deps, &content, tips);
@@ -1156,7 +1095,6 @@ fn handle_command(
             spawn_effect(tx, reply, move || {
                 let tab = &content.tab;
                 let loaded = Reply::BranchPrLoaded { key };
-                // A PR GitHub cannot describe leaves the section as it was.
                 let Some(overview) = crate::tab_pr::branch_overview(&deps, tab, number) else {
                     return Ok(Effected::from(loaded));
                 };
@@ -1270,8 +1208,6 @@ fn handle_command(
                     .ok_or_else(|| WorkspaceError::Failed("no loaded tab has that key".into()))?;
                 let mut input = reload_input(content, content.tab.mode);
                 input.tab.base_branch = crate::effect::resolve_base(deps, &content.tab, &base)?;
-                // The diff's scope moved, so a mark whose hash differs still
-                // holds; a local PR fetches its refs against the new base later.
                 input.auto_unmark = false;
                 input.pr_refs_fetched = false;
                 input.context.clear();
@@ -1339,7 +1275,6 @@ fn handle_command(
                 ))
             });
         }
-        // The loop hands reloads to their gate before dispatch.
         Command::ReloadSidecars { key } => {
             let reloaded = false;
             let _ = reply.send(Ok(Reply::SidecarsReloaded { key, reloaded }));
@@ -1349,8 +1284,6 @@ fn handle_command(
                 let content = state.view().tabs.get(&key).cloned();
                 registry.recent_prs().remember(key, content);
             }
-            // A key not loaded yet may have a first load in flight; the patch
-            // records the close, so that load is refused when it lands.
             spawn_effect(tx, reply, move || {
                 Ok(Effected::patched(
                     Reply::ContentDropped { key },
@@ -1385,19 +1318,14 @@ fn handle_command(
         }
         #[cfg(test)]
         Command::PortProbe => {
-            // Deliberate: the guard is the thing under test.
             let _ = deps.ports();
         }
         #[cfg(any(test, feature = "test-support"))]
         Command::Stall => {
-            // Hold the reply sender so the caller's own timeout fires. Leaked
-            // on purpose; this command exists only in tests.
             std::mem::forget(reply);
         }
         #[cfg(any(test, feature = "test-support"))]
         Command::Hold => {
-            // Hold the actor thread, so every later command queues behind
-            // this one. Exists only in tests.
             std::mem::forget(reply);
             loop {
                 thread::park();
@@ -1413,8 +1341,6 @@ fn apply(
     subscribers: &Mutex<Vec<Sender<Event>>>,
     view: &RwLock<Arc<WorkspaceView>>,
 ) {
-    // A drop of a key that holds no content changes no view, so it moves no
-    // revision and publishes nothing.
     let result = match result {
         Ok(Effected {
             reply: value,
@@ -1425,8 +1351,6 @@ fn apply(
         }
         other => other,
     };
-    // A content patch lands before the reply, so a caller that reads the view
-    // after its reply sees the change. A refused patch answers with why.
     let result = result.and_then(|Effected { reply, patch }| match patch {
         None => Ok((reply, None)),
         Some(patch) => state
@@ -1439,8 +1363,6 @@ fn apply(
             let revision = match (&reply_value, patched) {
                 (Reply::TargetOpened(target), _) => state.apply_opened(target.clone()),
                 (_, Some(revision)) => revision,
-                // An annotation write does not change the workspace view, but
-                // readers still need a revision to refresh on.
                 (_, None) => state.bump_revision(),
             };
             publish(view, state);

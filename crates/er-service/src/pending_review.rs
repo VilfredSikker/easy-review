@@ -1,14 +1,9 @@
-//! The viewer's pending review on the tab's PR, run as actor effects.
-//!
-//! GitHub holds the draft, so every command is a round trip. A write reads
-//! the review back, so the reply carries the view the popover renders.
-
 use crate::deps::WorkspaceDeps;
 use crate::error::WorkspaceError;
 use crate::github_sync::{pr_target, pr_target_with, Fetched};
 use crate::protocol::{PrRef, ReviewEvent, ReviewLineTarget, TabContext};
 
-/// The refusal for approving a PR the viewer opened, as GitHub words the rule.
+// ADR 0053
 pub const OWN_PR_APPROVAL_REFUSED: &str = "GitHub does not allow approving your own pull request.";
 
 pub const NO_REVIEWED_HEAD: &str =
@@ -37,8 +32,6 @@ pub(crate) fn get(deps: &WorkspaceDeps, context: TabContext) -> Result<Fetched, 
     read_back(deps, context, pr, false)
 }
 
-/// The viewer's pending review on the tab's PR, read on the caller's thread.
-/// It writes nothing, so a reader needs no actor.
 pub fn read_pending_review(
     deps: &WorkspaceDeps,
     github: &dyn er_github::GitHub,
@@ -74,7 +67,6 @@ pub(crate) fn add_comment(
     refuse_moved_head(deps, &context, &pr, expected_head)?;
     let github = &deps.ports().github;
     github.pending_review_add_comment(&pr.owner, &pr.repo, pr.number, &entry)?;
-    // A posted comment changes what the next pull returns.
     github.invalidate_comments();
     read_back(deps, context, pr, true)
 }
@@ -117,9 +109,6 @@ pub(crate) fn submit(
     Ok(Fetched::ReviewSubmitted { context, pr })
 }
 
-/// Refuses an approval of the viewer's own PR before GitHub does. The author
-/// comes from the overview the sync reads; when either side is unknown the
-/// submit goes ahead and GitHub has the last word.
 pub(crate) fn refuse_own_pr(
     deps: &WorkspaceDeps,
     context: &TabContext,

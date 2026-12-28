@@ -2,6 +2,7 @@
 
 use std::io::{Read, Write};
 use std::process::{Child, Command, Output, Stdio};
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 pub const GH_TIMEOUT: Duration = Duration::from_secs(10);
@@ -11,6 +12,12 @@ pub const GIT_FETCH_TIMEOUT: Duration = Duration::from_secs(30);
 pub const GIT_PUSH_TIMEOUT: Duration = Duration::from_mins(10);
 
 pub const GIT_LOCAL_TIMEOUT: Duration = Duration::from_secs(20);
+
+// ADR 0093
+pub const GIT_LAZY_DIFF_TIMEOUT: Duration = Duration::from_mins(2);
+
+// ADR 0093
+const DESCENDANT_PIPE_GRACE: Duration = Duration::from_millis(500);
 
 pub fn run_with_timeout(cmd: &mut Command, timeout: Duration) -> std::io::Result<Output> {
     run(cmd, timeout, None, kill_child)
@@ -76,8 +83,8 @@ fn run(
 
     let stdout_pipe = child.stdout.take();
     let stderr_pipe = child.stderr.take();
-    let stdout_reader = std::thread::spawn(move || drain(stdout_pipe));
-    let stderr_reader = std::thread::spawn(move || drain(stderr_pipe));
+    let stdout_reader = spawn_chunk_reader(stdout_pipe);
+    let stderr_reader = spawn_chunk_reader(stderr_pipe);
 
     let start = Instant::now();
     let status = loop {
@@ -97,11 +104,46 @@ fn run(
         }
     };
 
+    let deadline = Instant::now() + DESCENDANT_PIPE_GRACE;
     Ok(Output {
         status,
-        stdout: stdout_reader.join().unwrap_or_default(),
-        stderr: stderr_reader.join().unwrap_or_default(),
+        stdout: collect_until(&stdout_reader, deadline),
+        stderr: collect_until(&stderr_reader, deadline),
     })
+}
+
+fn spawn_chunk_reader<R: Read + Send + 'static>(pipe: Option<R>) -> Receiver<Vec<u8>> {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let Some(mut pipe) = pipe else {
+            return;
+        };
+        let mut chunk = vec![0; 64 * 1024];
+        loop {
+            match pipe.read(&mut chunk) {
+                Ok(0) => break,
+                Ok(read) => {
+                    if sender.send(chunk[..read].to_vec()).is_err() {
+                        break;
+                    }
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(_) => break,
+            }
+        }
+    });
+    receiver
+}
+
+fn collect_until(chunks: &Receiver<Vec<u8>>, deadline: Instant) -> Vec<u8> {
+    let mut out = Vec::new();
+    loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        match chunks.recv_timeout(left) {
+            Ok(chunk) => out.extend_from_slice(&chunk),
+            Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => return out,
+        }
+    }
 }
 
 pub fn run_with_bounded_stdout(
@@ -179,14 +221,6 @@ pub fn run_with_bounded_stdout(
     result
 }
 
-fn drain<R: Read>(pipe: Option<R>) -> Vec<u8> {
-    let mut buf = Vec::new();
-    if let Some(mut pipe) = pipe {
-        let _ = pipe.read_to_end(&mut buf);
-    }
-    buf
-}
-
 pub trait CommandTimeoutExt {
     fn output_timed(&mut self, timeout: Duration) -> std::io::Result<Output>;
 }
@@ -248,6 +282,23 @@ mod tests {
         .unwrap_err();
         assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
         assert!(start.elapsed() < Duration::from_millis(800));
+    }
+
+    #[test]
+    fn a_descendant_holding_the_pipes_does_not_hold_the_caller() {
+        let start = Instant::now();
+        let out = run_with_timeout(
+            Command::new("sh").args(["-c", "echo done; sleep 5 & exit 0"]),
+            GH_TIMEOUT,
+        )
+        .expect("the command exited");
+        assert!(out.status.success());
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "done");
+        assert!(
+            start.elapsed() < Duration::from_secs(3),
+            "{:?}",
+            start.elapsed()
+        );
     }
 
     #[test]

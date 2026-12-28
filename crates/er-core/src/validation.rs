@@ -9,9 +9,7 @@ pub struct ValidationReview {
     pub version: u32,
     #[serde(default)]
     pub diff_hash: String,
-    /// The review's `created_at` this pass read. A scoped general rerun keeps
-    /// the base's `created_at`, so the earlier outcomes survive; a full rerun
-    /// writes a new value, so an old file is ignored even if it survives.
+    // ADR 0059
     #[serde(default)]
     pub review_created_at: String,
     #[serde(default)]
@@ -24,8 +22,6 @@ pub struct ValidationReview {
 pub struct ValidationOutcome {
     pub key: String,
     pub result: ValidationResult,
-    /// The finding's path, copied from the table. Validation never changes a
-    /// row's file, and the host uses it to drop outcomes for re-reviewed paths.
     #[serde(default)]
     pub file: String,
     #[serde(default)]
