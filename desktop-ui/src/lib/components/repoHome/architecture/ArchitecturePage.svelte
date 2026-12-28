@@ -12,6 +12,7 @@
   import ChangeStrip from "./ChangeStrip.svelte";
   import DocsPanel from "./DocsPanel.svelte";
   import MapCanvas, { type MapTarget } from "./MapCanvas.svelte";
+  import MapEmpty from "./MapEmpty.svelte";
   import PartPanel from "./PartPanel.svelte";
   import { prChange, releaseChange, staleBehind } from "./archChange";
   import { focusOf, type Link } from "./archFocus";
@@ -124,6 +125,9 @@
       view.failure,
     ].filter((note): note is string => note !== null),
   );
+
+  const runtimeShown = $derived(map !== null && map.commit !== null && runtimeHint(map) !== null);
+  const errorShown = $derived(map?.error && !(map.commit === null && map.runtime === "missing") ? map.error : null);
 
   let search: HTMLInputElement | undefined = $state();
   let draft = $state<string | null>(null);
@@ -379,13 +383,13 @@
       </div>
     {/if}
 
-    {#if runtimeHint(map) || map.error || notes.length > 0 || view.canCompare}
+    {#if runtimeShown || errorShown || notes.length > 0 || view.canCompare}
       <div class="flex flex-col gap-1 border-b border-line bg-surface px-3.5 py-2 text-[12.5px]">
-        {#if runtimeHint(map)}
+        {#if runtimeShown}
           <p class="m-0 text-warning" data-testid="arch-runtime">{runtimeHint(map)}</p>
         {/if}
-        {#if map.error}
-          <p class="m-0 text-error" data-testid="arch-error">{map.error}</p>
+        {#if errorShown}
+          <p class="m-0 text-error" data-testid="arch-error">{errorShown}</p>
         {/if}
         {#each notes as note, index (index)}
           <p class="m-0 text-fg-3" data-testid="arch-note">{note}</p>
@@ -421,6 +425,14 @@
               {hits}
               onselect={selected}
             />
+            {#if lens === "pr" && overlay?.extracting}
+              <div
+                class="pointer-events-none absolute top-1/2 left-1/2 z-10 -translate-x-1/2 -translate-y-1/2 rounded-md bg-bg/85 px-3 py-1.5 text-[12.5px] text-fg-3"
+                data-testid="arch-reading"
+              >
+                The map stays as it is until the PR is read.
+              </div>
+            {/if}
             {#if staleShown && drawn && behind !== null && map.commit && drawn.mergeBase}
               <div
                 class="absolute top-2.5 right-3 left-3 z-10 flex flex-col items-start gap-1.5 rounded-lg border border-warning/35 bg-[color-mix(in_srgb,var(--color-warning)_12%,var(--color-bg))] px-3 py-[7px] text-[12.5px] text-warning"
@@ -429,7 +441,7 @@
               >
                 <span><span class="font-semibold">The map is older than this PR's base.</span> {staleText(drawn.pr, map.commit, drawn.mergeBase, behind)}</span>
                 <span class="flex flex-wrap gap-1.5">
-                  <button type="button" class={BUTTON_PRIMARY} disabled={map.extracting} onclick={() => view.extract()}>Extract again at main's head</button>
+                  <button type="button" class={BUTTON_PRIMARY} disabled={map.extracting} onclick={() => view.extract()}>Extract again</button>
                   <button type="button" class={BUTTON} onclick={() => (dismissed = staleKey)}>Show it anyway</button>
                 </span>
               </div>
@@ -439,7 +451,13 @@
           {:else if map.commit}
             <p class="m-0 p-6 text-[13px] text-muted">The map has no parts.</p>
           {:else}
-            <p class="m-0 p-6 text-[13px] text-muted">No map yet. Extract one from this repo, or import an architecture.json.</p>
+            <MapEmpty
+              repo={map.repo}
+              runtimeMissing={map.runtime === "missing"}
+              extracting={map.extracting}
+              onextract={() => view.extract()}
+              onimport={(json) => view.importJson(json)}
+            />
           {/if}
         </div>
         <div class="flex flex-none items-center gap-4 border-t border-line bg-bg px-3.5 py-1.5 text-[11.5px] text-fg-3" data-testid="arch-legend">

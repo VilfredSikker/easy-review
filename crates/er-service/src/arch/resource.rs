@@ -803,13 +803,7 @@ impl ArchResources {
         remote: &str,
         root: &str,
         merge_base: &str,
-        main: Option<&(String, ArchFacts)>,
     ) -> Result<Arc<ArchFacts>, String> {
-        if let Some((commit, facts)) = main {
-            if commit == merge_base {
-                return Ok(Arc::new(facts.clone()));
-            }
-        }
         let held = self
             .bases
             .lock()
@@ -845,15 +839,14 @@ impl ArchResources {
         key: &OverlayKey,
         at: &OverlayAt,
     ) -> Result<wire::ArchOverlay, String> {
-        let main = change::main_map(&self.store(), &key.0);
+        let main = change::main_commit(&self.store(), &key.0);
         let change = ChangeAt {
             head: &at.head,
             merge_base: &at.merge_base,
             model: &at.model,
         };
         let (head, base) = std::thread::scope(|scope| {
-            let base =
-                scope.spawn(|| self.base_facts(&key.0, &key.1, &at.merge_base, main.as_ref()));
+            let base = scope.spawn(|| self.base_facts(&key.0, &key.1, &at.merge_base));
             let head = self.runner.extract_change(&key.1, change);
             let base = base
                 .join()
@@ -869,9 +862,9 @@ impl ArchResources {
         let paths = change::changed_paths(git, &key.1, at);
         let map = MapAt {
             behind: main
-                .as_ref()
-                .and_then(|(commit, _)| change::map_behind(git, &key.1, commit, &at.merge_base)),
-            commit: main.map(|(commit, _)| commit),
+                .as_deref()
+                .and_then(|commit| change::map_behind(git, &key.1, commit, &at.merge_base)),
+            commit: main,
         };
         Ok(change::with_change(
             overlay,

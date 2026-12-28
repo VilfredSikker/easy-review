@@ -91,6 +91,23 @@ describe("a PR that changes nothing on the map", () => {
     expect(nothingText(quiet)).toBe("PR #421 changes only files no part covers: docs/setup.md, README.md. Nothing on the map moves.");
     expect(nothingText({ ...quiet, unowned: ["a", "b", "c", "d"], unownedMore: 6 })).toContain("a, b, c, and 7 more");
   });
+
+  it("still changes a part when only its files that are not code change", () => {
+    const docsOnly = prChange(
+      {
+        ...ledgerOverlay,
+        touched: ["payments"],
+        importing: [],
+        newEdges: [],
+        newBypasses: [],
+        changed: [{ part: "payments", files: 2, paths: ["src/payments/README.md", "src/payments/rates.json"] }],
+        unowned: [],
+      },
+      ledgerMap,
+    );
+    expect(changesNothing(docsOnly)).toBe(false);
+    expect(said(docsOnly)).toBe("PR #421 changes 1 part.");
+  });
 });
 
 describe("a release's change", () => {

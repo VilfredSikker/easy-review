@@ -30,7 +30,7 @@ present at the base and gone at the head.
 
 **The base is read in parallel with the head, and held in memory, never
 stored.** When the merge base is the commit of the stored default-branch map,
-that map is the base. Otherwise a stored run at that commit is used, and
+and that map came from the current extractor, that map is the base. Otherwise a stored run at that commit is used, and
 failing both, the extractor runs at the merge base with no `--base`. The head
 and the base extractions run at once, so an overlay costs one extraction's
 time, not two. The last two bases are kept in memory. They are not written to
@@ -40,12 +40,14 @@ become "the map".
 
 **A failed base does not hide the head.** The overlay still draws the calls
 the head adds, and says the base was not read. An extraction with no change
-block and no `--base` warning changes no part; only the warning is an error.
+block and no `--base` warning adds no call; only the warning is an error.
 
 **Changed files come from git, not from the map.** The overlay counts the
 files the PR changes per part from `diff --numstat` between the merge base and
-the head, and names up to 20 changed files that no part covers, so a PR that
-touches only docs says so instead of drawing nothing.
+the head, matched to parts by their path globs, and names up to 20 changed
+files that no part covers. The extractor's change block lists code files only,
+so a part whose README or config changed is still a changed part, and a PR
+that touches only files no part covers says so instead of drawing nothing.
 
 **The map is stale when the PR's base is ahead of it.** The overlay records
 the commit of the map it was read against and how many commits the merge base

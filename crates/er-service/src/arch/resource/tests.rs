@@ -513,6 +513,15 @@ fn a_change_compares_the_head_with_its_base_and_names_what_no_part_covers() {
     assert!(compare.gone_parts.iter().all(|part| !part.layer.is_empty()));
     assert_eq!(found.unowned, ["README.md", "docs/notes.md"]);
     assert_eq!(found.unowned_more, 0);
+    assert_eq!(found.touched, ["ledger"]);
+    assert_eq!(
+        found.changed,
+        [wire::ArchChangedPart {
+            part: "ledger".into(),
+            files: 1,
+            paths: vec!["src/ledger/post.ts".into()],
+        }]
+    );
     assert_eq!(found.map_behind, Some(6));
     assert_eq!(found.map_commit, Some("b".repeat(40)));
 
@@ -530,19 +539,76 @@ fn a_change_compares_the_head_with_its_base_and_names_what_no_part_covers() {
 }
 
 #[test]
+fn a_pr_that_changes_only_files_that_are_not_code_still_changes_the_parts_that_cover_them() {
+    let at = OverlayAt {
+        head: commit_of(DECLARED),
+        merge_base: "a".repeat(40),
+        model: EMPTY_MODEL.to_vec(),
+    };
+    let (head, overlay) = read_overlay(DECLARED, &at).unwrap();
+    assert!(overlay.touched.is_empty() && overlay.changed.is_empty());
+    let paths = vec![
+        "src/ledger/README.md".to_string(),
+        "src/ledger/rates.json".to_string(),
+        "src/store/schema.json".to_string(),
+    ];
+
+    let found = change::with_change(
+        overlay,
+        &head,
+        Ok(&head),
+        &at,
+        Some(&paths),
+        MapAt::default(),
+    );
+
+    assert_eq!(found.touched, ["ledger", "store"]);
+    let counts: Vec<(&str, u64)> = found
+        .changed
+        .iter()
+        .map(|part| (part.part.as_str(), part.files))
+        .collect();
+    assert_eq!(counts, [("ledger", 2), ("store", 1)]);
+    assert!(found.unowned.is_empty());
+}
+
+#[test]
 fn the_base_is_the_stored_map_when_the_merge_base_is_its_commit() {
     let world = World::new();
     let resources = ArchResources::in_store(no_runtime(&world), world.store.clone());
-    let facts = er_core::arch::ArchFacts::parse(DECLARED).unwrap();
-    let commit = facts.commit.clone();
-    let main = (commit.clone(), facts);
-
-    let found = resources
-        .base_facts(REMOTE, "/nowhere", &commit, Some(&main))
+    let commit = commit_of(DECLARED);
+    let store_run = |source| {
+        let run = er_core::arch_map::ArchRun {
+            extractor: ArchRunner::extractor_sha(),
+            ..er_core::arch_map::ArchRun::parse(DECLARED, source, "2026-12-25T00:00:00Z".into())
+                .unwrap()
+        };
+        let key = er_store::kinds::arch_map::arch_map_key("northwind", "ledger").unwrap();
+        let guard = world
+            .store
+            .lock_scope(key.scope(), er_store::DEFAULT_LOCK_TIMEOUT)
+            .unwrap();
+        er_store::kinds::arch_map::store_arch_run_locked(
+            &world.store,
+            &guard,
+            "northwind",
+            "ledger",
+            run,
+        )
         .unwrap();
+    };
+
+    store_run(er_core::arch_map::ArchSource::Import);
+    let imported = resources
+        .base_facts(REMOTE, "/nowhere", &commit)
+        .unwrap_err();
+    assert_eq!(imported, NO_RUNTIME);
+
+    store_run(er_core::arch_map::ArchSource::Extract);
+    let found = resources.base_facts(REMOTE, "/nowhere", &commit).unwrap();
     assert_eq!(found.commit, commit);
     let missed = resources
-        .base_facts(REMOTE, "/nowhere", &"d".repeat(40), Some(&main))
+        .base_facts(REMOTE, "/nowhere", &"d".repeat(40))
         .unwrap_err();
     assert_eq!(missed, NO_RUNTIME);
 }

@@ -82,6 +82,10 @@ export const DocFreshness: Story = { args: { backend: backend(ledgerMap), start:
 
 export const SinceRelease: Story = { args: { backend: backend({ ...ledgerMap, compare: ledgerCompare }), start: { lens: "release" } } };
 
+export const NoMap: Story = {
+  args: { backend: backend({ ...ledgerMap, commit: null, parts: [], edges: [], findings: [], prs: [], release: null }) },
+};
+
 export const RuntimeMissing: Story = {
   args: { backend: backend({ ...ledgerMap, commit: null, runtime: "missing", parts: [], edges: [], findings: [], prs: [], release: null }) },
 };

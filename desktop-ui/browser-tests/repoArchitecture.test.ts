@@ -219,6 +219,21 @@ describe("repo architecture page", () => {
     expect(await panel.getByTestId("arch-change-fix").textContent()).toContain("Mobile app no longer calls Stripe around payments.");
     expect(await panel.getByTestId("arch-change-check").textContent()).toContain("Nothing reaches src/payments/legacy-refunds after this PR.");
     expect(await page.getByTestId("arch-legend").textContent()).toContain("New call that breaks a rule");
+    const tones = await panel.evaluate((root) => {
+      const color = (id: string, side: "color" | "borderLeftColor") => {
+        const found = root.querySelector(`[data-testid="${id}"]`);
+        return found ? getComputedStyle(found)[side] : null;
+      };
+      return {
+        breaks: [color("arch-change-heading-breaks", "color"), color("arch-change-break", "borderLeftColor")],
+        fixes: [color("arch-change-heading-fixes", "color"), color("arch-change-fix", "borderLeftColor")],
+        checks: [color("arch-change-heading-checks", "color"), color("arch-change-check", "borderLeftColor")],
+      };
+    });
+    for (const [heading, border] of Object.values(tones)) {
+      expect(heading).not.toBeNull();
+      expect(heading).toBe(border);
+    }
 
     await page.getByTestId("arch-strip-item").first().click();
     await page.waitForURL((url) => url.searchParams.get("edge") === "refund-queue>x-svc-stripe");
@@ -239,6 +254,7 @@ describe("repo architecture page", () => {
     await open(ledgerMap, { arch: { map: ledgerMap, overlays: { 421: { ...ledgerOverlay, extracting: true } } } }, "/repo/ledger/architecture?lens=pr&pr=421");
     await page.getByText("Reading PR #421 at c0ffee1 against its base 4f2c9a1. This takes up to a minute.").waitFor();
     expect(await page.getByTestId("arch-tile").count()).toBe(9);
+    expect(await page.getByTestId("arch-reading").textContent()).toContain("The map stays as it is until the PR is read.");
     await page.close();
 
     await open(ledgerMap, { arch: { map: ledgerMap, overlays: { 421: { ...ledgerOverlay, mergeBase: "7d3e5b2a90", mapBehind: 4 } } } }, "/repo/ledger/architecture?lens=pr&pr=421");
@@ -266,6 +282,31 @@ describe("repo architecture page", () => {
       "PR #421 changes only files no part covers: docs/setup.md, README.md. Nothing on the map moves.",
     );
     expect(await page.getByTestId("arch-strip-item").count()).toBe(0);
+    expect(app.errors).toEqual([]);
+  }, 60_000);
+
+  it("offers to extract or import when there is no map, and to check again when there is no runtime", async () => {
+    const empty = { ...ledgerMap, commit: null, parts: [], edges: [], findings: [], prs: [], release: null };
+    await open(empty, {}, "/repo/ledger/architecture", "arch-no-map");
+    const none = page.getByTestId("arch-no-map");
+    expect(await none.getByRole("heading").textContent()).toBe("No map of northwind/ledger yet");
+    expect(await none.getByRole("button", { name: "Import architecture.json" }).count()).toBe(1);
+    await none.getByRole("button", { name: "Extract the map" }).click();
+    await page.waitForFunction(() =>
+      (Reflect.get(window, "__fakeBackend") as { requests: { command: string | null }[] }).requests.some((r) => r.command === "extract_arch"),
+    );
+    await page.close();
+
+    await open({ ...empty, runtime: "missing", error: "er Map needs node 18 or later, or bun, on PATH" }, {}, "/repo/ledger/architecture", "arch-no-runtime");
+    const missing = page.getByTestId("arch-no-runtime");
+    expect(await missing.getByRole("heading").textContent()).toBe("er Map needs Node 18 or later, or Bun");
+    expect(await missing.getByRole("button", { name: "Import architecture.json" }).count()).toBe(1);
+    expect(await page.getByTestId("arch-runtime").count()).toBe(0);
+    expect(await page.getByTestId("arch-error").count()).toBe(0);
+    await missing.getByRole("button", { name: "Check again" }).click();
+    await page.waitForFunction(() =>
+      (Reflect.get(window, "__fakeBackend") as { requests: { command: string | null }[] }).requests.some((r) => r.command === "extract_arch"),
+    );
     expect(app.errors).toEqual([]);
   }, 60_000);
 

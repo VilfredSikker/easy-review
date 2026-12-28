@@ -1,6 +1,7 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use er_core::arch::{self, ArchFacts, Comparison, NewUnreferenced, PartView};
+use er_core::arch_map::ArchSource;
 use er_git::Git;
 use er_protocol as wire;
 use er_store::kinds::arch_map::load_arch_map;
@@ -130,6 +131,13 @@ pub fn with_change(
             .iter()
             .flat_map(|touched| touched.paths.iter().map(String::as_str))
             .collect();
+        let per_part: BTreeMap<String, Vec<String>> = found
+            .touched
+            .iter()
+            .map(|touched| (touched.part.id.clone(), touched.paths.clone()))
+            .collect();
+        overlay.touched = per_part.keys().cloned().collect();
+        overlay.changed = changed_parts(per_part);
         let mut outside: Vec<String> = paths
             .iter()
             .filter(|path| !covered.contains(path.as_str()))
@@ -147,9 +155,7 @@ pub fn with_change(
     overlay
 }
 
-pub fn changed_parts(
-    changed: std::collections::BTreeMap<String, Vec<String>>,
-) -> Vec<wire::ArchChangedPart> {
+pub fn changed_parts(changed: BTreeMap<String, Vec<String>>) -> Vec<wire::ArchChangedPart> {
     changed
         .into_iter()
         .map(|(part, mut paths)| {
@@ -169,10 +175,18 @@ pub fn main_map(store: &ArtifactStore, remote: &str) -> Option<(String, ArchFact
     Some((run.commit, facts))
 }
 
+pub fn main_commit(store: &ArtifactStore, remote: &str) -> Option<String> {
+    let slug = er_github::RepoSlug::parse(remote.trim())?;
+    let cache = load_arch_map(&slug.owner, &slug.repo, store)?;
+    cache.latest().map(|run| run.commit.clone())
+}
+
 pub fn stored_at(store: &ArtifactStore, remote: &str, commit: &str) -> Option<ArchFacts> {
     let slug = er_github::RepoSlug::parse(remote.trim())?;
     let cache = load_arch_map(&slug.owner, &slug.repo, store)?;
-    let run = cache.find(commit, &ArchRunner::extractor_sha())?;
+    let run = cache
+        .find(commit, &ArchRunner::extractor_sha())
+        .filter(|run| run.source == ArchSource::Extract)?;
     ArchFacts::parse(&run.map).ok()
 }
 

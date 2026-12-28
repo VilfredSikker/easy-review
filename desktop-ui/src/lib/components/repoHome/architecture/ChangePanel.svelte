@@ -6,7 +6,7 @@
   import type { MapChange, RuleChange } from "./archChange";
   import { select, selectEdge, type Patch } from "./archState";
   import { folderOf, ruleText } from "./archStrip";
-  import { BUTTON, HEADING, LINK } from "./archStyle";
+  import { BUTTON, HEADING, LINK, TONE_HEADING } from "./archStyle";
   import { callText, nameOf, reviewTold } from "./archText";
 
   interface Props {
@@ -74,7 +74,7 @@
 
   {#if change.breaks.length > 0}
     <div>
-      <h3 class="{HEADING} text-error">{change.lens === "pr" ? `Breaks ${rulesText(change.breaks.length)}` : "New rule breaks"}</h3>
+      <h3 class={TONE_HEADING.error} data-testid="arch-change-heading-breaks">{change.lens === "pr" ? `Breaks ${rulesText(change.breaks.length)}` : "New rule breaks"}</h3>
       <div class="flex flex-col gap-2">
         {#each change.breaks as held (`${held.edge.from}>${held.edge.to}`)}
           <div class="flex flex-col gap-0.5 border-l-2 border-error py-0.5 pl-2.5 text-[12.5px]" data-testid="arch-change-break">
@@ -89,7 +89,7 @@
 
   {#if change.fixes.length > 0}
     <div>
-      <h3 class="{HEADING} text-success">Fixes {change.fixes.length}</h3>
+      <h3 class={TONE_HEADING.success} data-testid="arch-change-heading-fixes">Fixes {change.fixes.length}</h3>
       <div class="flex flex-col gap-2">
         {#each change.fixes as held (`${held.edge.from}>${held.edge.to}`)}
           <div class="flex flex-col gap-0.5 border-l-2 border-success py-0.5 pl-2.5 text-[12.5px]" data-testid="arch-change-fix">
@@ -117,7 +117,7 @@
 
   {#if checks.length > 0}
     <div>
-      <h3 class="{HEADING} text-warning">Check first</h3>
+      <h3 class={TONE_HEADING.warning} data-testid="arch-change-heading-checks">Check first</h3>
       <div class="flex flex-col gap-2">
         {#each checks as check (check.key)}
           <div class="flex flex-col gap-0.5 border-l-2 border-warning py-0.5 pl-2.5 text-[12.5px]" data-testid="arch-change-check">
