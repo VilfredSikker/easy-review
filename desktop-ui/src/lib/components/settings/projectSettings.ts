@@ -67,6 +67,18 @@ export function globProblem(glob: string, existing: readonly string[]): string |
   return null;
 }
 
+const LITERAL_GLOB_SYNTAX: readonly { test: (glob: string) => boolean; reads: string }[] = [
+  { test: (g) => /[[\]]/.test(g), reads: "[...] is not a character class here: it matches the brackets as typed." },
+  { test: (g) => /[{}]/.test(g), reads: "{a,b} is not expanded: add one pattern for each name." },
+  { test: (g) => g.startsWith("!"), reads: "A leading ! does not negate: it matches a name that starts with !." },
+  { test: (g) => g.includes("\\"), reads: "\\ is not an escape: it matches a backslash." },
+];
+
+export function literalGlobWarning(glob: string): string | null {
+  const trimmed = glob.trim();
+  return LITERAL_GLOB_SYNTAX.find((rule) => rule.test(trimmed))?.reads ?? null;
+}
+
 export interface IgnoreSuggestion {
   glob: string;
   hint: string;

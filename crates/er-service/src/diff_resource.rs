@@ -4,7 +4,7 @@ use er_core::config::ErConfig;
 use er_core::diff::{DiffFile, FileKind, ProdDiffStats};
 use er_core::file_kinds::FileKindRepoConfig;
 use er_core::file_rows::{active_finding_count, mode_str, severity_str, status_str};
-use er_core::filter::{parse_filter_expr, FILTER_PRESETS};
+use er_core::filter::{read_filter_expr, FILTER_PRESETS};
 use er_core::preview_key;
 use er_core::risk_rules::{RiskRuleSource, RiskRules};
 use er_core::tab_identity::DiffMode;
@@ -71,9 +71,9 @@ pub fn diff_resource(content: &TabContent, inputs: &DiffInputs<'_>) -> wire::Tab
     let tab = &content.tab;
     let meta = &content.diff.meta;
     let files: Vec<&DiffFile> = content.diff.files.iter().map(AsRef::as_ref).collect();
-    let rules = parse_filter_expr(inputs.filter);
+    let read = read_filter_expr(inputs.filter);
     let view = FileListView {
-        rules: &rules,
+        rules: &read.rules,
         review: content.ai.state.review.as_ref(),
         risk_rules: &inputs.risk_rules,
         file_kinds: &inputs.file_kinds,
@@ -116,6 +116,7 @@ pub fn diff_resource(content: &TabContent, inputs: &DiffInputs<'_>) -> wire::Tab
             code: kind_stat(&stats.production),
         },
         filter: (!inputs.filter.is_empty()).then(|| inputs.filter.to_string()),
+        filter_unread: (!read.unread.is_empty()).then_some(read.unread),
         filter_suggestions: suggestions(&files, inputs),
         preview_context_key: preview_key::preview_context_key(&keys),
         review_bucket_er_dir: content.context.er_dir.clone(),
