@@ -14,6 +14,7 @@ pub struct Layering {
     pub status: LayeringStatus,
     pub declared: bool,
     pub references: u64,
+    pub up: u64,
     pub down_share: f64,
     pub side_share: f64,
     pub up_share: f64,
@@ -37,15 +38,15 @@ pub(super) fn judge(graph: &Graph) -> Option<Layering> {
     if total < MIN_REFERENCES {
         return None;
     }
-    let along = |directions: &[Direction]| {
-        let weight = code
-            .iter()
+    let weight = |directions: &[Direction]| -> u64 {
+        code.iter()
             .filter(|r| !r.on_purpose && directions.contains(&r.direction))
             .map(|r| r.weight)
-            .sum();
-        share(weight, total)
+            .sum()
     };
-    let (up_share, side_share) = (along(&[Direction::Up]), along(&[Direction::Side]));
+    let along = |directions: &[Direction]| share(weight(directions), total);
+    let up = weight(&[Direction::Up]);
+    let (up_share, side_share) = (share(up, total), along(&[Direction::Side]));
     let status = if up_share > 0.1 {
         LayeringStatus::Against
     } else if up_share > 0.02 || side_share > 0.3 {
@@ -57,6 +58,7 @@ pub(super) fn judge(graph: &Graph) -> Option<Layering> {
         status,
         declared: !graph.facts.declared_layers.is_empty(),
         references: total,
+        up,
         down_share: along(&[Direction::Down, Direction::Skip]),
         side_share,
         up_share,

@@ -121,8 +121,8 @@ fn declared_ports_name_the_outside_system_and_the_part() {
 
 #[test]
 fn a_file_search_puts_name_matches_first_and_says_when_it_cut_the_list() {
-    let facts = ledger();
-    let found = find_files(&facts, "Refund", 5);
+    let index = FileIndex::new(&ledger());
+    let found = index.find("Refund", 5);
     let paths: Vec<(&str, &str)> = found
         .files
         .iter()
@@ -136,9 +136,9 @@ fn a_file_search_puts_name_matches_first_and_says_when_it_cut_the_list() {
         ]
     );
     assert!(!found.more);
-    let cut = find_files(&facts, "services/api", 2);
+    let cut = index.find("services/api", 2);
     assert_eq!(cut.files.len(), 2);
     assert!(cut.more);
-    assert_eq!(find_files(&facts, "  ", 5), FileHits::default());
-    assert_eq!(find_files(&facts, "refund", 0), FileHits::default());
+    assert_eq!(index.find("  ", 5), FileHits::default());
+    assert_eq!(index.find("refund", 0), FileHits::default());
 }

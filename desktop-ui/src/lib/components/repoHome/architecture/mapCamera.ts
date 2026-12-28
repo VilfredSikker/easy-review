@@ -34,11 +34,12 @@ export const IDENTITY: Camera = { k: 1, x: 0, y: 0 };
 
 const clampZoom = (k: number, floor: number) => Math.max(Math.min(MIN_ZOOM, floor), Math.min(MAX_ZOOM, k));
 
-export function fitCamera(bounds: Bounds, view: Size, reserveRight = 0): Camera {
+export function fitCamera(bounds: Bounds, view: Size, reserveRight = 0, reserveTop = 0): Camera {
   const width = view.width - reserveRight;
-  if (width <= FIT_PAD || view.height <= FIT_PAD || bounds.width <= 0 || bounds.height <= 0) return IDENTITY;
-  const k = Math.min(FIT_MAX, (width - FIT_PAD) / bounds.width, (view.height - FIT_PAD) / bounds.height);
-  return { k, x: (width - bounds.width * k) / 2 - bounds.x * k, y: (view.height - bounds.height * k) / 2 - bounds.y * k };
+  const height = view.height - reserveTop;
+  if (width <= FIT_PAD || height <= FIT_PAD || bounds.width <= 0 || bounds.height <= 0) return IDENTITY;
+  const k = Math.min(FIT_MAX, (width - FIT_PAD) / bounds.width, (height - FIT_PAD) / bounds.height);
+  return { k, x: (width - bounds.width * k) / 2 - bounds.x * k, y: reserveTop + (height - bounds.height * k) / 2 - bounds.y * k };
 }
 
 export function zoomAt(camera: Camera, point: Point, factor: number, floor = MIN_ZOOM): Camera {

@@ -115,7 +115,7 @@ export const ledgerMap: ArchMap = {
       port: "payments",
       declared: true,
     }),
-    archFinding({ kind: "layering", summary: "The layers hold: of 152 references, 0% go up and 4% sideways", declared: true }),
+    archFinding({ kind: "layering", summary: "The layers hold: of 152 references, none go up a layer and 4% go sideways", declared: true }),
     archFinding({ kind: "central_part", summary: "Reaches 4 of 6 other parts and starts 30% of the references", parts: ["api"] }),
     archFinding({
       kind: "unreferenced_folder",

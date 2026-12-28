@@ -57,7 +57,7 @@
 <div class="flex flex-col gap-3.5" data-testid="arch-change-panel" data-lens={change.lens}>
   {#if change.lens === "pr"}
     <div class="flex flex-col gap-1">
-      <span><Pill sans>Pull request</Pill></span>
+      <span><Pill sans>This tab's PR</Pill></span>
       <h2 class="m-0 mt-1 text-[16px] font-semibold text-fg">{change.ref}</h2>
       {#if title}<span class="text-[12px] text-fg-3">{title}</span>{/if}
       {#if change.head && change.base}

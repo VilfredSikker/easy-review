@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use er_protocol::{ArchMap, ArchOverlay, Command, ErErrorKind, Resource, ResourceKey};
 use er_service::app_records::sidebar::PrInfo;
-use er_service::arch::resource::{ArchResources, FETCH_IT};
+use er_service::arch::resource::{ArchResources, FETCH_IT, MAX_HELD_PARTS};
 use er_service::arch::ArchRunner;
 use er_service::test_support::{er_git, er_github, er_store};
 
@@ -336,6 +336,35 @@ fn an_opened_part_is_pushed_when_the_stored_map_moves_or_a_call_is_marked() {
             resources::fetch(state, key.clone()).unwrap().version.0,
             marked
         );
+    });
+}
+
+#[test]
+fn a_version_check_on_an_evicted_part_holds_it_again() {
+    let ledger = ledger();
+    in_storage(&ledger, |state| {
+        let key = ResourceKey::ArchPart {
+            remote: REMOTE.into(),
+            root: ledger.root.clone(),
+            part: "web".into(),
+        };
+        fetch_map(state, &ledger.root);
+        let opened = resources::fetch(state, key.clone()).unwrap().version.0;
+        for n in 0..MAX_HELD_PARTS {
+            state
+                .arch
+                .hold_part(REMOTE, &ledger.root, &format!("part-{n}"));
+        }
+        assert_eq!(watched_at(state, &key), None);
+
+        let checked = resources::version(state, key.clone()).unwrap().0;
+        assert_eq!(checked, opened);
+        assert_eq!(watched_at(state, &key), Some(opened));
+        assert!(state.arch.held_parts().contains(&(
+            REMOTE.into(),
+            ledger.root.clone(),
+            "web".into()
+        )));
     });
 }
 
