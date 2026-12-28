@@ -12,7 +12,11 @@ pub enum WatchEvent {
 }
 
 pub struct FileWatcher {
-    _plan: Arc<Mutex<WatchPlan>>,
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "holding the plan keeps the watcher alive")
+    )]
+    plan: Arc<Mutex<WatchPlan>>,
 }
 
 impl FileWatcher {
@@ -70,19 +74,19 @@ impl FileWatcher {
             plan.replan(&er_git::CliGit)?;
         }
 
-        Ok(Self { _plan: plan })
+        Ok(Self { plan })
     }
 
     #[cfg(test)]
     fn trees(&self) -> Vec<PathBuf> {
-        let mut trees: Vec<PathBuf> = self._plan.lock().unwrap().trees.keys().cloned().collect();
+        let mut trees: Vec<PathBuf> = self.plan.lock().unwrap().trees.keys().cloned().collect();
         trees.sort();
         trees
     }
 
     #[cfg(test)]
     fn replans(&self) -> usize {
-        self._plan.lock().unwrap().replans
+        self.plan.lock().unwrap().replans
     }
 }
 
