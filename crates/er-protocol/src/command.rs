@@ -694,6 +694,11 @@ pub enum Command {
         root: String,
         other_ref: String,
     },
+    MarkArchException {
+        root: String,
+        from: String,
+        to: String,
+    },
     RefreshKnowledge {
         remote: String,
         root: String,

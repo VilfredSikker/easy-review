@@ -20,6 +20,7 @@ export function knowledgeRow(over: Partial<KnowledgeRow> = {}): KnowledgeRow {
     newFiles: ["crates/ledger-store/migrations/0009.sql"],
     mostChanged: [{ path: "crates/ledger-store/src/entries.rs", lines: 210 }],
     lastFlag: null,
+    commitsSince: null,
     ...over,
   };
 }

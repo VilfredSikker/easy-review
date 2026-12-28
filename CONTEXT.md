@@ -379,6 +379,12 @@ cannot be computed. The engine works it out from git with no agent, and an out
 of date doc is offered a refresh.
 _Avoid_: staleness (see **Stale**), age, drift
 
+**Commits since stamp**:
+How many commits the default branch has gained since a knowledge doc's stamp,
+whatever they touched. It says how long ago a doc was checked; freshness says
+whether its code moved.
+_Avoid_: doc age, staleness
+
 **Proposal**:
 A change an agent suggests to memory or knowledge from a review: a new memory
 entry with the findings or replies it came from, a doc verified at a commit, or
@@ -424,10 +430,46 @@ references between them. It is too big when it also holds a large share of the
 code.
 _Avoid_: hub (see **Hub**), core, god module
 
+**Map lens**:
+One way of colouring the er Map at a time: the plain map, a PR, the release
+compare, or doc freshness. Told apart from **Lens**, which names who produced a
+finding.
+_Avoid_: bare "lens" outside the er Map, overlay, view, mode
+
 **Port bypass**:
 A call to git, the disk or an outside service from a part other than the one
 the repo's model names as the port for it, unless an exception allows it.
 _Avoid_: layering violation, leak, shortcut
+
+**Upward call**:
+A call on the er Map from a part to a part in a higher layer that no exception,
+answered command or request allows. With inferred layers it only points up;
+only layers declared in `architecture.json` make it break a rule.
+_Avoid_: layering violation, back edge, reverse dependency
+
+**Exception**:
+An entry in `architecture.json`'s `rules.exceptions` that allows one call on
+the er Map, so it is neither a **Port bypass** nor an **Upward call**. "Mark as
+on purpose" writes one for the call it names.
+_Avoid_: allowlist entry, waiver, suppression
+
+**Inside a part**:
+The er Map drawn one level into a part: its folders and files, ranked by how
+far each is from the part's entry, with the parts around it drawn dashed above
+when they call in and below when it calls out. Those parts are its doors.
+_Avoid_: drill-down, sub-map, zoom
+
+**Change strip**:
+The sentence and row of items above the er Map in the PR and release
+**Map lenses**: what the change adds, removes, moves and breaks, each item a
+jump to the part or call it names. The parts and calls it lists are read at
+both sides, the PR's head against its merge base or main against the release.
+_Avoid_: summary bar, diff bar, change list
+
+**Call site**:
+A file and line where one part references another on the er Map. A call
+between two parts keeps a few of its sites, from its busiest files first.
+_Avoid_: usage, occurrence, reference location
 
 **Review round**:
 One counted Review of a view, from the flow's start to its end. Rounds are the

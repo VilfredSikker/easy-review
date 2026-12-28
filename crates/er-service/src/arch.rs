@@ -17,6 +17,7 @@ use er_store::ArtifactStore;
 
 use crate::activity::journal_in;
 
+pub mod exception;
 mod queue;
 pub mod resource;
 

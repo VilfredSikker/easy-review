@@ -63,7 +63,10 @@ fn knowledge_in(
     let docs = held
         .docs
         .iter()
-        .map(|doc| row(doc, &held, doc_freshness(git, cache, head, doc, threshold)))
+        .map(|doc| wire::KnowledgeRow {
+            commits_since: commits_since(git, cache, head, doc),
+            ..row(doc, &held, doc_freshness(git, cache, head, doc, threshold))
+        })
         .collect();
     wire::Knowledge {
         docs,
@@ -91,6 +94,17 @@ fn doc_freshness(
             );
             GIT_FAILED
         })
+}
+
+fn commits_since(
+    git: &dyn Git,
+    cache: &KnowledgeFreshness,
+    head: &HeadAt<'_>,
+    doc: &KnowledgeDoc,
+) -> Option<u64> {
+    let (sha, commit) = (head.sha?, doc.commit.as_deref()?);
+    let mut cache = cache.0.lock().unwrap_or_else(PoisonError::into_inner);
+    cache.commits_since(git, head.root, sha, head.generation, commit)
 }
 
 fn row(
@@ -134,6 +148,7 @@ fn row(
             })
             .collect(),
         last_flag: last_flag(held, &doc.id),
+        commits_since: None,
     }
 }
 

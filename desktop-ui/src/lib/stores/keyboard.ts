@@ -38,6 +38,12 @@ export function registerAnnotationStripDismiss(fn: (() => void) | null): void {
   dismissAnnotationStrip = fn;
 }
 
+let repoEscape: (() => boolean) | null = null;
+
+export function registerRepoEscape(fn: (() => boolean) | null): void {
+  repoEscape = fn;
+}
+
 function blurActiveField(): boolean {
   const el = document.activeElement as HTMLElement | null;
   if (!el) return false;
@@ -343,6 +349,12 @@ const GLOBAL_SHORTCUTS: Shortcut[] = [
   },
 ];
 
+function repoHomeKey(e: KeyboardEvent, nav: Navigator) {
+  if (e.key !== "Escape" || app.showEmptyState) return;
+  e.preventDefault();
+  if (!repoEscape?.()) void leaveRepoHome(nav);
+}
+
 function handleBareKey(e: KeyboardEvent, nav: Navigator, diff: () => DiffListState) {
   // The arena is a full-window overlay with its own j/k; the review under it is hidden.
   if (arena.overlayOpen) return;
@@ -353,10 +365,7 @@ function handleBareKey(e: KeyboardEvent, nav: Navigator, diff: () => DiffListSta
     return;
   }
   if (shownRepoProject(nav.current) !== null) {
-    if (e.key === "Escape" && !app.showEmptyState) {
-      e.preventDefault();
-      void leaveRepoHome(nav);
-    }
+    repoHomeKey(e, nav);
     return;
   }
   // The Inbox page binds its own j/k/u/Enter; diff keys would act on a hidden diff.

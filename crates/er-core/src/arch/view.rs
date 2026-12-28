@@ -1,6 +1,8 @@
 use super::facts::{ArchFacts, Part, Target};
-use super::graph::{full_id, top, Graph};
+use super::graph::{full_id, top, Direction, FileSites, Graph, Reference};
 use std::collections::{BTreeMap, BTreeSet};
+
+pub const MAX_SITES: usize = 5;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PartView {
@@ -9,6 +11,13 @@ pub struct PartView {
     pub layer: String,
     pub rank: usize,
     pub files: u64,
+    pub paths: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Site {
+    pub path: String,
+    pub line: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -16,6 +25,23 @@ pub struct PartLink {
     pub from: String,
     pub to: String,
     pub references: u64,
+    pub direction: Option<Direction>,
+    pub allowed: bool,
+    pub sites: Vec<Site>,
+}
+
+impl PartLink {
+    #[must_use]
+    pub fn bare(from: &str, to: &str, references: u64) -> Self {
+        Self {
+            from: from.to_string(),
+            to: to.to_string(),
+            references,
+            direction: None,
+            allowed: false,
+            sites: Vec::new(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -25,6 +51,7 @@ pub struct PrChange {
     pub importing: Vec<String>,
     pub new_links: Vec<PartLink>,
     pub new_bypasses: Vec<PartLink>,
+    pub changed: BTreeMap<String, Vec<String>>,
 }
 
 #[must_use]
@@ -54,6 +81,7 @@ fn parts_of(facts: &ArchFacts, graph: &Graph) -> Vec<PartView> {
                 layer,
                 rank,
                 files: files.get(part.id.as_str()).copied().unwrap_or(0),
+                paths: part.paths.clone(),
             }
         })
         .collect();
@@ -102,18 +130,63 @@ pub fn links(facts: &ArchFacts) -> Vec<PartLink> {
     links_of(&Graph::new(facts))
 }
 
+#[derive(Default)]
+struct Grouped<'a> {
+    references: u64,
+    loud: bool,
+    sites: BTreeMap<&'a str, (u64, BTreeSet<u64>)>,
+}
+
 fn links_of(graph: &Graph) -> Vec<PartLink> {
-    let mut grouped: BTreeMap<(&str, &str), u64> = BTreeMap::new();
+    let mut grouped: BTreeMap<(&str, &str), Grouped> = BTreeMap::new();
     for edge in &graph.part_edges {
-        *grouped.entry((&edge.from, &edge.to)).or_default() += edge.weight;
+        let held = grouped.entry((&edge.from, &edge.to)).or_default();
+        held.references += edge.weight;
+        held.loud |= !edge.on_purpose;
+        for (path, FileSites { weight, lines }) in &edge.sites {
+            let site = held.sites.entry(path).or_default();
+            site.0 += weight;
+            site.1.extend(lines.iter().copied());
+        }
     }
+    let references: BTreeMap<(&str, &str), &Reference> = graph
+        .references
+        .iter()
+        .map(|r| ((r.from.as_str(), r.to.as_str()), r))
+        .collect();
     grouped
         .into_iter()
-        .map(|((from, to), references)| PartLink {
-            from: from.to_string(),
-            to: to.to_string(),
-            references,
+        .map(|((from, to), held)| {
+            let reference = references.get(&(top(from), top(to))).copied();
+            PartLink {
+                from: from.to_string(),
+                to: to.to_string(),
+                references: held.references,
+                direction: reference.map(|r| r.direction),
+                allowed: !held.loud || reference.is_some_and(|r| r.answers_a_command || r.request),
+                sites: capped_sites(held.sites),
+            }
         })
+        .collect()
+}
+
+pub(super) fn capped_sites(files: BTreeMap<&str, (u64, BTreeSet<u64>)>) -> Vec<Site> {
+    let mut files: Vec<(&str, u64, Vec<u64>)> = files
+        .into_iter()
+        .map(|(path, (weight, lines))| (path, weight, lines.into_iter().collect()))
+        .collect();
+    files.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(b.0)));
+    let deepest = files.iter().map(|file| file.2.len()).max().unwrap_or(0);
+    (0..deepest)
+        .flat_map(|round| {
+            files.iter().filter_map(move |(path, _, lines)| {
+                lines.get(round).map(|&line| Site {
+                    path: (*path).to_string(),
+                    line,
+                })
+            })
+        })
+        .take(MAX_SITES)
         .collect()
 }
 
@@ -134,10 +207,9 @@ pub(super) fn dependents(links: &[PartLink], touched: &BTreeSet<String>) -> BTre
 pub fn pr_change(facts: &ArchFacts) -> Option<PrChange> {
     let change = facts.change.as_ref()?;
     let graph = Graph::new(facts);
-    let touched: BTreeSet<String> = change
-        .files
-        .iter()
-        .filter_map(|file| match file.file {
+    let mut changed: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for file in &change.files {
+        let part = match file.file {
             Some(i) => graph.part_of_file(i),
             None => facts.owner_of(&file.path).map(|id| {
                 graph
@@ -146,8 +218,16 @@ pub fn pr_change(facts: &ArchFacts) -> Option<PrChange> {
                     .cloned()
                     .unwrap_or_else(|| id.to_string())
             }),
-        })
-        .collect();
+        };
+        if let Some(part) = part {
+            changed.entry(part).or_default().push(file.path.clone());
+        }
+    }
+    for paths in changed.values_mut() {
+        paths.sort();
+        paths.dedup();
+    }
+    let touched: BTreeSet<String> = changed.keys().cloned().collect();
     let links = links_of(&graph);
     let importing = dependents(&links, &touched);
     let mut delta: BTreeMap<(String, String), i64> = BTreeMap::new();
@@ -176,15 +256,11 @@ pub fn pr_change(facts: &ArchFacts) -> Option<PrChange> {
     let new_bypasses = super::findings(facts)
         .port_bypasses
         .into_iter()
-        .filter(|bypass| {
+        .filter_map(|bypass| {
             new_links
                 .iter()
-                .any(|link| link.from == bypass.from && link.to == bypass.to)
-        })
-        .map(|bypass| PartLink {
-            from: bypass.from,
-            to: bypass.to,
-            references: bypass.references,
+                .find(|link| link.from == bypass.from && link.to == bypass.to)
+                .cloned()
         })
         .collect();
     Some(PrChange {
@@ -193,6 +269,7 @@ pub fn pr_change(facts: &ArchFacts) -> Option<PrChange> {
         importing: importing.into_iter().collect(),
         new_links,
         new_bypasses,
+        changed,
     })
 }
 
@@ -274,3 +351,86 @@ pub fn parts_for_paths(facts: &ArchFacts, paths: &[String]) -> PathParts {
         unowned,
     }
 }
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeclaredPort {
+    pub system: String,
+    pub part: String,
+}
+
+#[must_use]
+pub fn declared_ports(facts: &ArchFacts) -> Vec<DeclaredPort> {
+    let graph = Graph::new(facts);
+    let mut ports: Vec<DeclaredPort> = facts
+        .ports
+        .iter()
+        .map(|(name, owner)| DeclaredPort {
+            system: super::graph::external_id(name).unwrap_or_else(|| name.clone()),
+            part: graph.resolve(owner),
+        })
+        .collect();
+    ports.sort_by(|a, b| a.system.cmp(&b.system).then_with(|| a.part.cmp(&b.part)));
+    ports.dedup();
+    ports
+}
+
+#[must_use]
+pub fn layers_declared(facts: &ArchFacts) -> bool {
+    !facts.declared_layers.is_empty()
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileHit {
+    pub path: String,
+    pub part: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FileHits {
+    pub files: Vec<FileHit>,
+    pub more: bool,
+}
+
+#[must_use]
+pub fn find_files(facts: &ArchFacts, query: &str, limit: usize) -> FileHits {
+    let needle = query.trim().to_lowercase();
+    if needle.is_empty() || limit == 0 {
+        return FileHits::default();
+    }
+    let graph = Graph::new(facts);
+    let mut found: Vec<(u8, usize, &str, usize)> = facts
+        .files
+        .iter()
+        .enumerate()
+        .filter(|(_, file)| !file.path.is_empty() && !file.part.is_empty())
+        .filter_map(|(i, file)| {
+            let path = file.path.to_lowercase();
+            let at = path.find(&needle)?;
+            let name_at = path.rfind('/').map_or(0, |slash| slash + 1);
+            let rank = match at.cmp(&name_at) {
+                std::cmp::Ordering::Equal => 0,
+                std::cmp::Ordering::Greater => 1,
+                std::cmp::Ordering::Less => 2,
+            };
+            Some((rank, file.path.len(), file.path.as_str(), i))
+        })
+        .collect();
+    found.sort_unstable();
+    let more = found.len() > limit;
+    FileHits {
+        files: found
+            .into_iter()
+            .take(limit)
+            .filter_map(|(.., i)| {
+                Some(FileHit {
+                    path: facts.files[i].path.clone(),
+                    part: graph.part_of_file(i)?,
+                })
+            })
+            .collect(),
+        more,
+    }
+}
+
+#[cfg(test)]
+mod tests;

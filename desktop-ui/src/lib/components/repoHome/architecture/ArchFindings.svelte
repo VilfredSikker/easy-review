@@ -1,55 +1,80 @@
 <script lang="ts">
+  import type { ArchFinding } from "$lib/protocol/generated/ArchFinding";
   import type { ArchMap } from "$lib/protocol/generated/ArchMap";
-  import type { ArchOverlay } from "$lib/protocol/generated/ArchOverlay";
-  import { findingTitle, joinNames, labelsOf } from "./archText";
+  import { findingCall } from "./archFocus";
+  import type { CallModel } from "./archLayout";
+  import { select, selectEdge, type Patch } from "./archState";
+  import { BUTTON, FINDING_BORDER, HEADING, LINK, PATHS } from "./archStyle";
+  import { FINDING_TONE, findingText, findingTitle, joinNames, labelsOf, mapStatus, pathList } from "./archText";
 
   interface Props {
     map: ArchMap;
-    overlay: ArchOverlay | null;
+    calls: readonly CallModel[];
+    onchange: (patch: Patch) => void;
+    onextract: () => void;
+    onimport: (json: string) => void;
   }
-  const { map, overlay }: Props = $props();
+  const { map, calls, onchange, onextract, onimport }: Props = $props();
 
-  const shown = $derived(overlay?.available && !overlay.extracting && !overlay.error ? overlay : null);
-  const touched = $derived(shown ? labelsOf(shown.touched, map) : []);
-  const importing = $derived(shown ? labelsOf(shown.importing, map) : []);
+  let picker: HTMLInputElement | undefined = $state();
+
+  async function picked(event: Event & { currentTarget: HTMLInputElement }) {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = "";
+    if (file) onimport(await file.text());
+  }
+
+  function target(finding: ArchFinding): Patch | null {
+    const call = findingCall(finding, calls);
+    if (call) return selectEdge({ from: call.from, to: call.to });
+    return finding.parts.length > 0 ? select(finding.parts[0]) : null;
+  }
 </script>
 
-<section class="flex min-w-[260px] flex-1 flex-col gap-3 rounded-lg border border-border bg-surface p-4" aria-labelledby="arch-found">
-  <h2 id="arch-found" class="m-0 text-[14px] font-semibold text-fg">What er Map found</h2>
+<div class="flex flex-col gap-4" data-testid="arch-overview">
+  <div class="flex flex-col gap-1">
+    <h2 class="m-0 text-[16px] font-semibold text-fg">What er Map found</h2>
+    <span class="text-[12px] text-fg-3" data-testid="arch-status">{mapStatus(map)}</span>
+    <div class="mt-2 flex flex-wrap gap-1.5">
+      <input bind:this={picker} class="hidden" type="file" accept=".json,application/json" onchange={picked} data-testid="arch-import-file" />
+      <button type="button" class={BUTTON} disabled={map.extracting} onclick={onextract}>{map.commit ? "Extract again" : "Extract"}</button>
+      <button type="button" class="{BUTTON} border-transparent bg-transparent text-fg-3" onclick={() => picker?.click()}>Import architecture.json</button>
+    </div>
+  </div>
+
   {#if map.findings.length === 0}
-    <p class="m-0 text-[13px] text-muted">Nothing to report at this commit.</p>
+    <p class="m-0 text-[12.5px] text-muted">Nothing to report at this commit.</p>
   {:else}
     <ul class="m-0 flex list-none flex-col gap-2.5 p-0" data-testid="arch-findings">
       {#each map.findings as finding, index (index)}
-        <li class="flex flex-col gap-0.5 text-[13px]">
-          <span class="font-medium {finding.kind === 'port_bypass' ? 'text-error' : 'text-fg'}">{findingTitle(finding.kind, finding.checkFirst)}</span>
-          <span class="text-fg-2">{finding.summary}</span>
-          {#if finding.parts.length > 0}
+        {@const jump = target(finding)}
+        {@const paths = pathList(finding.paths)}
+        <li class="flex flex-col gap-0.5 border-l-2 py-0.5 pl-2.5 text-[12.5px] {FINDING_BORDER[FINDING_TONE[finding.kind]]}">
+          <span class="font-semibold {finding.kind === 'port_bypass' ? 'text-error' : 'text-fg'}">{findingTitle(finding.kind, finding.checkFirst)}</span>
+          <span class="text-fg-2">{findingText(finding, map)}</span>
+          {#if finding.parts.length > 0 && finding.kind !== "port_bypass"}
             <span class="text-[12px] text-fg-3">Parts: {joinNames(labelsOf(finding.parts, map))}</span>
           {/if}
-          {#if finding.paths.length > 0}
-            <span class="truncate font-mono text-[11px] text-muted" title={finding.paths.join("\n")}>
-              {finding.paths.slice(0, 3).join(", ")}{finding.paths.length > 3 ? ` and ${finding.paths.length - 3} more` : ""}
+          {#if paths.shown.length > 0}
+            <span class="flex flex-col {PATHS}" title={finding.paths.join("\n")} data-testid="arch-finding-paths">
+              {#each paths.shown as path (path)}<span class="truncate">{path}</span>{/each}
+              {#if paths.more > 0}<span>and {paths.more} more</span>{/if}
             </span>
+          {/if}
+          {#if jump}
+            <button type="button" class={LINK} onclick={() => onchange(jump)} data-testid="arch-finding-show">Show on the map</button>
           {/if}
         </li>
       {/each}
     </ul>
   {/if}
-</section>
 
-<section class="flex min-w-[260px] flex-1 flex-col gap-3 rounded-lg border border-border bg-surface p-4" aria-labelledby="arch-reviews">
-  <h2 id="arch-reviews" class="m-0 text-[14px] font-semibold text-fg">What reviews get from it</h2>
-  {#if shown && touched.length > 0}
-    <p class="m-0 text-[13px] text-fg-2" data-testid="arch-review-gets">
-      PR #{shown.pr} changes {joinNames(touched)}. Its review reads their docs{importing.length > 0
-        ? ` and is told that ${joinNames(importing)} import them`
-        : ""}.
-    </p>
-  {:else}
-    <p class="m-0 text-[13px] text-fg-2">A review is told which parts its PR changes and which parts import them.</p>
-  {/if}
-  <p class="m-0 text-[13px] text-fg-3">
-    Each part's paths are the routes its knowledge doc covers, so the doc's freshness follows changes to the part.
-  </p>
-</section>
+  <div class="-mx-4 h-px bg-line"></div>
+
+  <div class="flex flex-col gap-1">
+    <h3 class={HEADING}>What reviews get from it</h3>
+    <p class="m-0 text-[12.5px] text-fg-3">A review is told which parts its PR changes and which parts import them.</p>
+    <p class="m-0 text-[12.5px] text-fg-3">Each part's paths are the routes its knowledge doc covers, so the doc's freshness follows changes to the part.</p>
+  </div>
+  <p class="m-0 text-[12.5px] text-muted">Select a part to see its calls, its doc and its findings.</p>
+</div>

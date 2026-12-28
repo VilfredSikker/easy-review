@@ -1,8 +1,10 @@
 mod central;
 mod compare;
+mod exception;
 mod facts;
 mod glob;
 mod graph;
+mod inside;
 mod layering;
 mod ports;
 pub mod prompt;
@@ -13,15 +15,18 @@ mod view;
 mod tests;
 
 pub use central::CentralPart;
-pub use compare::{compare, Comparison, LayerMove};
+pub use compare::{compare, Comparison, LayerMove, NewUnreferenced};
+pub use exception::{exception_names, ExceptionNames};
 pub use facts::{ArchError, ArchFacts, FORMAT};
 pub use graph::Direction;
+pub use inside::{inside, Door, Inside, InsidePart, INSIDE_LAYERS};
 pub use layering::{Layering, LayeringStatus};
 pub use ports::PortBypass;
 pub use unreferenced::{Unreferenced, UnreferencedFile, UnreferencedFolder};
 pub use view::{
-    links, part_paths, parts, parts_for_paths, pr_change, PartLink, PartView, PathParts, PrChange,
-    TouchedPart,
+    declared_ports, find_files, layers_declared, links, part_paths, parts, parts_for_paths,
+    pr_change, DeclaredPort, FileHit, FileHits, PartLink, PartView, PathParts, PrChange, Site,
+    TouchedPart, MAX_SITES,
 };
 
 use graph::Graph;

@@ -4,4 +4,4 @@ import type { KnowledgeChangedFile } from "./KnowledgeChangedFile";
 import type { KnowledgeFlag } from "./KnowledgeFlag";
 import type { KnowledgeSource } from "./KnowledgeSource";
 
-export type KnowledgeRow = { id: string, title: string, body: string, routes: Array<string>, part: string | null, commit: string | null, checkedAt: string | null, source: KnowledgeSource, edited: boolean, followsPart: boolean, freshness: Freshness, changedPct: number, approximate: boolean, unknownReason: string | null, newFiles: Array<string>, mostChanged: Array<KnowledgeChangedFile>, lastFlag: KnowledgeFlag | null, };
+export type KnowledgeRow = { id: string, title: string, body: string, routes: Array<string>, part: string | null, commit: string | null, checkedAt: string | null, source: KnowledgeSource, edited: boolean, followsPart: boolean, freshness: Freshness, changedPct: number, approximate: boolean, unknownReason: string | null, newFiles: Array<string>, mostChanged: Array<KnowledgeChangedFile>, lastFlag: KnowledgeFlag | null, commitsSince: number | null, };

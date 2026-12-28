@@ -11,9 +11,10 @@
     tone?: PillTone;
     dot?: string | null;
     title?: string;
+    sans?: boolean;
   }
 
-  const { children, tone = "neutral", dot = null, title }: Props = $props();
+  const { children, tone = "neutral", dot = null, title, sans = false }: Props = $props();
 
   const TONE_CLASS: Record<PillTone, string> = {
     neutral: "border-border bg-hairline text-muted",
@@ -29,7 +30,9 @@
 </script>
 
 <span
-  class="inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-1.5 py-0.5 font-mono text-[10px] {toneClass}"
+  class="inline-flex items-center gap-1 whitespace-nowrap border {sans
+    ? 'rounded px-1.5 font-sans text-[11px] leading-[18px] font-medium'
+    : 'rounded-full px-1.5 py-0.5 font-mono text-[10px]'} {toneClass}"
   {title}
 >
   {#if dot}

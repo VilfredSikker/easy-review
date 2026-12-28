@@ -2,6 +2,7 @@ use serde_json::Value;
 use std::fmt;
 
 pub const FORMAT: &str = "er-arch/1";
+const MAX_EDGE_LINES: usize = 3;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ArchError {
@@ -60,6 +61,7 @@ pub(super) struct Edge {
     pub kind: &'static str,
     pub non_functional: bool,
     pub weight: u64,
+    pub lines: Vec<u64>,
 }
 
 #[derive(Debug, Clone)]
@@ -176,6 +178,15 @@ impl ArchFacts {
         })
     }
 
+    pub fn add_exceptions(&mut self, model: &str) {
+        let Ok(doc) = serde_json::from_str::<Value>(model) else {
+            return;
+        };
+        let rules = doc.get("rules").unwrap_or(&Value::Null);
+        self.exceptions
+            .extend(list(rules.get("exceptions")).iter().map(exception));
+    }
+
     #[must_use]
     pub fn owner_of(&self, path: &str) -> Option<&str> {
         let routes: Vec<(&str, &[String])> = self
@@ -267,6 +278,12 @@ fn edge(row: &Value, files: usize) -> Option<Edge> {
         kind,
         non_functional: cells.get(3).and_then(Value::as_u64).unwrap_or(0) != 0,
         weight: cells.get(4).and_then(Value::as_u64).unwrap_or(0),
+        lines: list(cells.get(6))
+            .iter()
+            .filter_map(Value::as_u64)
+            .filter(|&line| line > 0)
+            .take(MAX_EDGE_LINES)
+            .collect(),
     })
 }
 
