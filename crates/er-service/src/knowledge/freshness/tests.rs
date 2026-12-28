@@ -386,3 +386,27 @@ fn a_recheck_on_this_repo_after_the_generation_moves_is_fast() {
         "a recheck after the generation moved took {moved:?} (cold {cold:?})"
     );
 }
+
+#[test]
+fn commits_since_counts_the_commits_after_the_stamp_and_holds_the_count() {
+    let (dir, stamp) = ledger();
+    let root = dir.path();
+    write(root, "src/post/entry.rs", &numbered("post", 101));
+    commit_all(root, "one");
+    write(root, "README.md", "ledger\n");
+    let head = commit_all(root, "two");
+    let root = root.to_str().unwrap();
+    let mut cache = FreshnessCache::new();
+
+    assert_eq!(
+        cache.commits_since(&CliGit, root, &head, 1, &stamp),
+        Some(2)
+    );
+    assert_eq!(cache.commits_since(&CliGit, root, &head, 1, &head), Some(0));
+    assert_eq!(cache.commits_since(&CliGit, root, &head, 1, MISSING), None);
+    assert_eq!(cache.commits_since(&CliGit, root, &head, 1, "--all"), None);
+
+    let fake = FakeGit::default();
+    assert_eq!(cache.commits_since(&fake, root, &head, 1, &stamp), Some(2));
+    assert_eq!(cache.commits_since(&fake, root, &head, 2, &stamp), None);
+}

@@ -218,6 +218,47 @@ fn an_import_moves_the_version_and_a_bad_file_is_invalid() {
 }
 
 #[test]
+fn a_file_search_reads_the_stored_map_and_moves_with_it() {
+    let ledger = ledger();
+    in_storage(&ledger, |state| {
+        let key = ResourceKey::ArchFiles {
+            remote: REMOTE.into(),
+            root: ledger.root.clone(),
+            query: "clock".into(),
+        };
+        let search = |state: &DesktopState| {
+            let fetched = resources::fetch(state, key.clone()).unwrap();
+            let Resource::ArchFiles(found) = fetched.value else {
+                panic!("not a file search: {:?}", fetched.value);
+            };
+            (fetched.version.0, found)
+        };
+        let (before, empty) = search(state);
+        assert!(empty.files.is_empty());
+
+        fetch_map(state, &ledger.root);
+        resources::send(
+            state,
+            Command::ImportArch {
+                root: ledger.root.clone(),
+                json: DECLARED.into(),
+            },
+        )
+        .unwrap();
+
+        let (after, found) = search(state);
+        assert!(after > before);
+        assert_eq!(resources::version(state, key.clone()).unwrap().0, after);
+        let hits: Vec<(&str, &str)> = found
+            .files
+            .iter()
+            .map(|hit| (hit.path.as_str(), hit.part.as_str()))
+            .collect();
+        assert_eq!(hits, [("src/core/clock.ts", "core")]);
+    });
+}
+
+#[test]
 fn an_extract_for_a_folder_with_no_repository_is_not_found() {
     let ledger = ledger();
     in_storage(&ledger, |state| {

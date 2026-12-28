@@ -90,7 +90,7 @@ export function callsOf(links: readonly (Link & { references: number })[], id: s
 }
 
 export function findingCall(finding: ArchFinding, calls: readonly CallModel[]): CallModel | null {
-  if (finding.kind !== "port_bypass" || finding.parts.length < 2) return null;
-  const [from, port] = finding.parts;
-  return calls.find((call) => call.bypass && call.from === from && call.port === port) ?? null;
+  if (finding.kind !== "port_bypass" || !finding.edge) return null;
+  const key = lineKey(finding.edge.from, finding.edge.to);
+  return calls.find((call) => call.bypass && call.key === key) ?? null;
 }

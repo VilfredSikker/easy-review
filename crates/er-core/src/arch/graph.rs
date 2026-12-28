@@ -2,7 +2,7 @@ use super::facts::{ArchFacts, Edge, Exception, Part, Target};
 use super::glob;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Direction {
     Down,
     Skip,
@@ -17,6 +17,13 @@ pub(super) struct PartEdge {
     pub kind: &'static str,
     pub on_purpose: bool,
     pub files: BTreeSet<String>,
+    pub sites: BTreeMap<String, FileSites>,
+}
+
+#[derive(Default)]
+pub(super) struct FileSites {
+    pub weight: u64,
+    pub lines: BTreeSet<u64>,
 }
 
 pub(super) struct Reference {
@@ -25,6 +32,7 @@ pub(super) struct Reference {
     pub weight: u64,
     pub direction: Direction,
     pub on_purpose: bool,
+    pub answers_a_command: bool,
     pub request: bool,
 }
 
@@ -47,6 +55,7 @@ struct Tally {
     weight: u64,
     idle: u64,
     files: BTreeSet<String>,
+    sites: BTreeMap<String, FileSites>,
 }
 
 pub(super) fn top(id: &str) -> &str {
@@ -264,6 +273,9 @@ impl<'a> Graph<'a> {
                 tally.idle += edge.weight;
             } else {
                 tally.files.insert(file.path.clone());
+                let sites = tally.sites.entry(file.path.clone()).or_default();
+                sites.weight += edge.weight;
+                sites.lines.extend(edge.lines.iter().copied());
             }
         }
         let present = self.present_ids();
@@ -284,6 +296,7 @@ impl<'a> Graph<'a> {
                     kind,
                     on_purpose,
                     files: tally.files,
+                    sites: tally.sites,
                 }
             })
             .collect()
@@ -318,6 +331,7 @@ impl<'a> Graph<'a> {
                     weight: leaves.iter().map(|l| l.weight).sum(),
                     direction,
                     on_purpose: loud.is_empty() || answers_a_command,
+                    answers_a_command,
                     request: direction == Direction::Up
                         && !loud.is_empty()
                         && loud.iter().all(|l| l.kind == "ipc"),

@@ -6,7 +6,7 @@ import { EMPTY_STATE } from "./archState";
 import { ledgerMap } from "./archFixture";
 
 const links = ledgerMap.edges;
-const bypassed = new Map([...bypassPorts(ledgerMap.findings, links).keys()].map((key) => {
+const bypassed = new Map([...bypassPorts(ledgerMap.findings).keys()].map((key) => {
   const [from, to] = key.split("\u0000");
   return [key, { from, to }];
 }));

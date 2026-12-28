@@ -2,6 +2,8 @@
 
 _Area: tooling._
 
+_Amended by ADR 0212: the app's map also sends each call's direction, whether an exception or a rule allows it, and up to five of its call sites._
+
 The er Map extractor and page scripts in `tools/er-arch-map` carried their reasons as comments (ADR 0076). The ones a competent reader would get wrong without them are recorded here; the release-by-release history stays in `tools/er-arch-map/NOTES.md`. The extractor writes facts and the page labels patterns from them, so most of these rules decide what counts as a fact.
 
 ## Extractor: what counts as tooling, test or generated

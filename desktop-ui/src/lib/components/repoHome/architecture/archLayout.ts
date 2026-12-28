@@ -99,22 +99,16 @@ export function outsideLabel(id: string): string {
   return name;
 }
 
-export function bypassPorts(findings: readonly ArchFinding[], edges: readonly ArchEdge[]): Map<string, string> {
-  const ports = new Map<string, string>();
+export function bypassPorts(findings: readonly ArchFinding[]): Map<string, string | null> {
+  const ports = new Map<string, string | null>();
   for (const finding of findings) {
-    if (finding.kind !== "port_bypass" || finding.parts.length < 2) continue;
-    const [from, port] = finding.parts;
-    for (const edge of edges) {
-      if (edge.from === from && finding.summary === `Reaches ${edge.to} without going through ${port}`) {
-        ports.set(lineKey(edge.from, edge.to), port);
-      }
-    }
+    if (finding.kind === "port_bypass" && finding.edge) ports.set(lineKey(finding.edge.from, finding.edge.to), finding.port);
   }
   return ports;
 }
 
-export function bypassKeys(findings: readonly ArchFinding[], edges: readonly ArchEdge[]): Set<string> {
-  return new Set(bypassPorts(findings, edges).keys());
+export function bypassKeys(findings: readonly ArchFinding[]): Set<string> {
+  return new Set(bypassPorts(findings).keys());
 }
 
 export function lineWeight(references: number): number {
@@ -124,15 +118,17 @@ export function lineWeight(references: number): number {
 function partBands(parts: readonly ArchPart[]): Band[] {
   const bands: Band[] = [];
   const seen = new Set<string>();
+  const ranks = new Map<string, number>();
   for (const part of parts) {
     if (seen.has(part.id)) continue;
     seen.add(part.id);
     const label = part.layer || "Unlayered";
+    ranks.set(label, Math.min(ranks.get(label) ?? Infinity, part.rank));
     const band = bands.find((held) => held.label === label);
     if (band) band.ids.push(part.id);
     else bands.push({ key: `layer:${label}`, label, outside: false, ids: [part.id] });
   }
-  return bands;
+  return bands.sort((a, b) => (ranks.get(a.label) ?? 0) - (ranks.get(b.label) ?? 0));
 }
 
 function outsideIds(parts: readonly ArchPart[], edges: readonly ArchEdge[]): string[] {
@@ -251,7 +247,7 @@ export function layoutMap(input: LayoutInput): MapLayout {
   const metrics = { ...base, tileH: base.tileH + (metaRows - 1) * META_LINE };
   const placed = placeBands(orderBands(grouped, edges), input.parts, metrics);
   const tiles = new Map(placed.bands.flatMap((band) => band.tiles).map((tile) => [tile.id, tile]));
-  const ports = bypassPorts(input.findings, input.edges);
+  const ports = bypassPorts(input.findings);
   const bypass = new Set(ports.keys());
   for (const edge of input.addedBypasses ?? []) bypass.add(lineKey(edge.from, edge.to));
   const calls = merged.map(({ edge, added }): CallModel => {

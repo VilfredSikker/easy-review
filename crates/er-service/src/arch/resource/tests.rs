@@ -15,11 +15,24 @@ const DECLARED: &str = include_str!("../../../../er-core/src/arch/fixtures/decla
 const CHANGE: &str = include_str!("../../../../er-core/src/arch/fixtures/change.er-arch.json");
 const WAIT: Duration = Duration::from_secs(60);
 
-fn link(from: &str, to: &str, references: u64) -> wire::ArchEdge {
+fn ends(edges: &[wire::ArchEdge]) -> Vec<(&str, &str, u64)> {
+    edges
+        .iter()
+        .map(|edge| (edge.from.as_str(), edge.to.as_str(), edge.references))
+        .collect()
+}
+
+fn ledger_writes() -> wire::ArchEdge {
     wire::ArchEdge {
-        from: from.into(),
-        to: to.into(),
-        references,
+        from: "ledger".into(),
+        to: "x-disk".into(),
+        references: 1,
+        direction: Some(wire::ArchDirection::Skip),
+        allowed: false,
+        sites: vec![wire::ArchSite {
+            path: "src/ledger/post.ts".into(),
+            line: 6,
+        }],
     }
 }
 
@@ -60,6 +73,7 @@ fn the_map_holds_parts_by_layer_edges_findings_and_doc_state() {
         part: "ledger".into(),
         doc_id: "d-1".into(),
         freshness: wire::Freshness::Aging,
+        commits_since: Some(4),
     }];
 
     let map = map_in(&world.store, REMOTE, "/ledger", &docs);
@@ -71,7 +85,16 @@ fn the_map_holds_parts_by_layer_edges_findings_and_doc_state() {
     let ledger = map.parts.iter().find(|p| p.id == "ledger").unwrap();
     assert_eq!(ledger.doc_id.as_deref(), Some("d-1"));
     assert_eq!(ledger.doc_freshness, Some(wire::Freshness::Aging));
+    assert_eq!(ledger.doc_commits_since, Some(4));
     assert!(ledger.files > 0);
+    assert!(!ledger.paths.is_empty());
+    let ranks: Vec<u64> = map.parts.iter().map(|p| p.rank).collect();
+    assert!(ranks.windows(2).all(|pair| pair[0] <= pair[1]), "{ranks:?}");
+    assert_eq!(map.parts.first().map(|p| p.rank), Some(0));
+    assert!(map
+        .ports
+        .iter()
+        .any(|port| port.system == "x-disk" && port.part == "store"));
     assert!(map
         .parts
         .iter()
@@ -111,13 +134,21 @@ fn the_map_holds_parts_by_layer_edges_findings_and_doc_state() {
         .iter()
         .find(|f| f.kind == wire::ArchFindingKind::PortBypass)
         .unwrap();
-    let (from, port) = (&bypass.parts[0], &bypass.parts[1]);
-    assert!(
-        map.edges.iter().any(|e| &e.from == from
-            && bypass.summary == format!("Reaches {} without going through {port}", e.to)),
-        "desktop-ui archLayout.ts bypassKeys reads this wording: {}",
-        bypass.summary
-    );
+    let call = bypass.edge.as_ref().unwrap();
+    assert_eq!(call.from, bypass.parts[0]);
+    assert_eq!(bypass.port.as_deref(), Some(bypass.parts[1].as_str()));
+    assert!(bypass.declared);
+    assert!(map
+        .edges
+        .iter()
+        .any(|e| e.from == call.from && e.to == call.to && !e.sites.is_empty()));
+    let layering = map
+        .findings
+        .iter()
+        .find(|f| f.kind == wire::ArchFindingKind::Layering)
+        .unwrap();
+    assert!(layering.declared && map.layers_declared);
+    assert!(!central.declared);
 }
 
 #[test]
@@ -128,6 +159,25 @@ fn a_repo_with_no_map_reads_empty_and_a_bad_remote_says_why() {
     assert!(empty.parts.is_empty() && empty.error.is_none());
     let bad = map_in(&world.store, "not a repo", "/ledger", &[]);
     assert!(bad.error.is_some());
+}
+
+#[test]
+fn a_file_search_names_the_part_each_file_is_in() {
+    let world = World::new();
+    assert_eq!(file_hits_in(&world.store, REMOTE, "clock").files, []);
+    import_arch(&world.store, REMOTE, DECLARED).unwrap();
+
+    let found = file_hits_in(&world.store, REMOTE, "clock");
+
+    assert_eq!(found.query, "clock");
+    assert_eq!(
+        found.files,
+        [wire::ArchFileHit {
+            path: "src/core/clock.ts".into(),
+            part: "core".into(),
+        }]
+    );
+    assert!(!found.more);
 }
 
 #[test]
@@ -143,8 +193,8 @@ fn an_overlay_reads_the_touched_and_importing_parts_from_a_change_block() {
     assert!(overlay.available);
     assert_eq!(overlay.touched, ["core", "ledger"]);
     assert_eq!(overlay.importing, ["store", "web"]);
-    assert_eq!(overlay.new_edges, [link("ledger", "x-disk", 1)]);
-    assert_eq!(overlay.new_bypasses, [link("ledger", "x-disk", 1)]);
+    assert_eq!(overlay.new_edges, [ledger_writes()]);
+    assert_eq!(overlay.new_bypasses, [ledger_writes()]);
     let other = OverlayAt {
         head: "b".repeat(40),
         ..at
@@ -422,8 +472,8 @@ fn an_overlay_extracts_the_pr_head_against_its_merge_base_with_the_base_model() 
         assert_eq!(overlay.touched, ["core", "ledger"], "{name}");
         assert_eq!(overlay.importing, ["store", "web"], "{name}");
         assert_eq!(
-            overlay.new_bypasses,
-            [link("ledger", "x-disk", 1)],
+            ends(&overlay.new_bypasses),
+            [("ledger", "x-disk", 1)],
             "{name}"
         );
         assert_eq!(overlay.merge_base, Some(target.merge_base.clone()));

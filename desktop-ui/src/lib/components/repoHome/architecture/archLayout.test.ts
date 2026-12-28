@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import type { ArchEdge } from "$lib/protocol/generated/ArchEdge";
 import type { ArchPart } from "$lib/protocol/generated/ArchPart";
-import { ledgerCompare, ledgerLargeMap, ledgerMap, ledgerOverlay } from "./archFixture";
+import { archEdge, archFinding, ledgerCompare, ledgerLargeMap, ledgerMap, ledgerOverlay } from "./archFixture";
 import { BIG_METRICS, bypassKeys, layoutMap, lineWeight, META_LINE, METRICS, orderBands, OUTSIDE_ROW, outsideLabel, WRAP } from "./archLayout";
 import { clipText, compareNote, joinNames, legendItems, mapStatus, metaRowCount, nameOf, overlayNote, partsText, referencesText, reviewTold, tileBadges, tileMeta } from "./archText";
 
@@ -10,11 +10,11 @@ const tiles = (held = layout) => held.bands.flatMap((band) => band.tiles);
 const tile = (id: string, held = layout) => tiles(held).find((found) => found.id === id)!;
 const line = (from: string, to: string, held = layout) => held.lines.find((found) => found.from === from && found.to === to)!;
 
-const part = (id: string, layer: string): ArchPart => ({ id, label: id, layer, files: 3, docId: null, docFreshness: null });
+const part = (id: string, layer: string, rank = 0): ArchPart => ({ id, label: id, layer, rank, files: 3, paths: [], docId: null, docFreshness: null, docCommitsSince: null });
 
 function wideMap(count: number) {
   const parts = [part("top", "Top"), ...Array.from({ length: count }, (_, at) => part(`p${at}`, "Wide"))];
-  const edges: ArchEdge[] = parts.slice(1).map((held) => ({ from: "top", to: held.id, references: 2 }));
+  const edges: ArchEdge[] = parts.slice(1).map((held) => archEdge("top", held.id, 2));
   return { parts, edges, findings: [] };
 }
 
@@ -103,8 +103,8 @@ describe("layoutMap", () => {
         { key: "b", label: "B", outside: false, ids: ["b1", "b2"] },
       ],
       [
-        { from: "a1", to: "b2", references: 1 },
-        { from: "a2", to: "b1", references: 1 },
+        archEdge("a1", "b2", 1),
+        archEdge("a2", "b1", 1),
       ],
     );
     const [top, bottom] = crossed.map((band) => band.ids);
@@ -118,8 +118,8 @@ describe("layoutMap", () => {
     const shaped = layoutMap({
       parts,
       edges: [
-        { from: "core", to: "ui", references: 1 },
-        { from: "ui", to: "ui2", references: 1 },
+        archEdge("core", "ui", 1),
+        archEdge("ui", "ui2", 1),
       ],
       findings: [],
     });
@@ -146,13 +146,18 @@ describe("layoutMap", () => {
     const withPr = layoutMap({
       ...ledgerMap,
       addedEdges: ledgerOverlay.newEdges,
-      addedBypasses: [{ from: "cli", to: "x-disk", references: 1 }, { from: "web", to: "api", references: 1 }],
+      addedBypasses: [archEdge("cli", "x-disk", 1), archEdge("web", "api", 1)],
     });
     const added = withPr.lines.filter((held) => held.added).map((held) => `${held.from}>${held.to}`);
     expect(added.sort()).toEqual(["cli>x-disk", "payments>ledger-store", "web>api"]);
     expect(line("web", "api", withPr).references).toBe(40);
     expect(withPr.bands.at(-1)?.tiles.map((held) => held.id)).toContain("x-disk");
     expect(line("cli", "x-disk", withPr).bypass).toBe(true);
+  });
+
+  it("orders bands by the rank the map gives each layer, whatever order its parts arrive in", () => {
+    const ranked = layoutMap({ parts: [part("store", "Storage", 2), part("web", "Front ends", 0), part("api", "Service", 1)], edges: [], findings: [] });
+    expect(ranked.bands.map((band) => band.label)).toEqual(["Front ends", "Service", "Storage"]);
   });
 
   it("lays out nothing for an empty map and puts a part with no layer in its own band", () => {
@@ -164,7 +169,7 @@ describe("layoutMap", () => {
   it("keeps band keys and part ids unique when a map repeats them", () => {
     const odd = layoutMap({
       parts: [{ ...ledgerMap.parts[0], layer: OUTSIDE_ROW }, { ...ledgerMap.parts[0], label: "again" }],
-      edges: [{ from: "web", to: "x-disk", references: 1 }],
+      edges: [archEdge("web", "x-disk", 1)],
       findings: [],
     });
     expect(odd.bands.map((band) => band.key)).toEqual([`layer:${OUTSIDE_ROW}`, "outside"]);
@@ -172,14 +177,14 @@ describe("layoutMap", () => {
   });
 
   it("skips an edge from a part to itself", () => {
-    const self = layoutMap({ parts: ledgerMap.parts, edges: [{ from: "api", to: "api", references: 3 }], findings: [] });
+    const self = layoutMap({ parts: ledgerMap.parts, edges: [archEdge("api", "api", 3)], findings: [] });
     expect(self.lines).toEqual([]);
   });
 
   it("lays out 40 parts and 120 calls quickly", () => {
     const layers = ["Front ends", "Edge", "Service", "Domain", "Storage"];
     const parts = Array.from({ length: 40 }, (_, at) => part(`p${at}`, layers[at % layers.length]));
-    const edges: ArchEdge[] = Array.from({ length: 120 }, (_, at) => ({ from: `p${at % 40}`, to: `p${((at % 40) + 1 + Math.floor(at / 40) * 5) % 40}`, references: 1 + (at % 9) }));
+    const edges: ArchEdge[] = Array.from({ length: 120 }, (_, at) => archEdge(`p${at % 40}`, `p${((at % 40) + 1 + Math.floor(at / 40) * 5) % 40}`, 1 + (at % 9)));
     const started = performance.now();
     const big = layoutMap({ parts, edges, findings: [] });
     expect(performance.now() - started).toBeLessThan(250);
@@ -211,12 +216,17 @@ describe("determinism", () => {
 });
 
 describe("bypassKeys", () => {
-  it("matches only the edge the finding names", () => {
-    const keys = bypassKeys(ledgerMap.findings, [
-      { from: "mobile", to: "x-svc-stripe", references: 2 },
-      { from: "mobile", to: "x-svc-postgres", references: 1 },
+  it("reads the call a port bypass names, not its wording", () => {
+    const keys = bypassKeys([
+      ...ledgerMap.findings,
+      archFinding({ kind: "port_bypass", summary: "Reaches x-svc-postgres without going through ledger-store", parts: ["api"] }),
     ]);
     expect([...keys]).toEqual(["mobile\u0000x-svc-stripe"]);
+  });
+
+  it("ignores an edge on a finding that is not a port bypass", () => {
+    const keys = bypassKeys([archFinding({ kind: "layering", summary: "The layers hold", edge: { from: "web", to: "api" } })]);
+    expect(keys.size).toBe(0);
   });
 });
 

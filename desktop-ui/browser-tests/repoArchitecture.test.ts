@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
 import { chromium, type Browser, type Page } from "playwright";
 import { builtDist, openApp, serveDist, type AppPage, type DistServer } from "./app/harness";
 import type { FakeScenario } from "./app/fakeBackend";
-import { LEDGER_ROOT, ledgerLargeMap, ledgerMap, ledgerOverlay } from "../src/lib/components/repoHome/architecture/archFixture";
+import { archEdge, archFinding, LEDGER_ROOT, ledgerLargeMap, ledgerMap, ledgerOverlay } from "../src/lib/components/repoHome/architecture/archFixture";
 
 let server: DistServer;
 let browser: Browser;
@@ -55,6 +55,27 @@ describe("repo architecture page", () => {
     expect(await metaRows("web")).toEqual(["312 files"]);
     expect(await page.getByTestId("arch-status").textContent()).toBe("Map extracted at 4f2c9a1 · no agent involved");
     expect(await page.getByTestId("arch-findings").textContent()).toContain("Reaches x-svc-stripe without going through payments");
+    expect(app.errors).toEqual([]);
+  }, 60_000);
+
+  it("dashes the call a port bypass names by its edge, whatever its wording says", async () => {
+    await open({
+      ...ledgerMap,
+      findings: [
+        archFinding({
+          kind: "port_bypass",
+          summary: "Mobile app reaches Stripe without going through payments, its declared port.",
+          parts: ["mobile", "payments"],
+          edge: { from: "mobile", to: "x-svc-stripe" },
+          port: "payments",
+          declared: true,
+        }),
+      ],
+    });
+    const dashed = page.locator('[data-testid="arch-call"]:has([data-testid="arch-edge"][data-bypass="true"])');
+    expect(await dashed.count()).toBe(1);
+    expect(await dashed.getAttribute("data-call-to")).toBe("x-svc-stripe");
+    expect(await dashed.locator("title").textContent()).toContain("around its port");
     expect(app.errors).toEqual([]);
   }, 60_000);
 
@@ -123,9 +144,9 @@ describe("repo architecture page", () => {
   it("fits a 120-part map over 12 layers, even below the usual zoom floor", async () => {
     const layers = Array.from({ length: 12 }, (_, at) => `Layer ${at + 1}`);
     const parts = layers.flatMap((layer, band) =>
-      Array.from({ length: 10 }, (_, at) => ({ id: `l${band}-p${at}`, label: `ledger ${band}.${at}`, layer, files: 4, docId: null, docFreshness: null })),
+      Array.from({ length: 10 }, (_, at) => ({ id: `l${band}-p${at}`, label: `ledger ${band}.${at}`, layer, rank: band, files: 4, paths: [], docId: null, docFreshness: null, docCommitsSince: null })),
     );
-    const edges = parts.slice(10).map((held, at) => ({ from: parts[at].id, to: held.id, references: 1 }));
+    const edges = parts.slice(10).map((held, at) => archEdge(parts[at].id, held.id, 1));
     await open({ ...ledgerMap, parts, edges, findings: [] });
     expect(await page.getByTestId("arch-tile").count()).toBe(120);
     expect(Number((await page.getByTestId("arch-zoom").textContent())!.replace("%", ""))).toBeLessThan(25);
@@ -382,8 +403,8 @@ describe("repo architecture page", () => {
     await open({
       ...ledgerMap,
       parts: [{ ...ledgerMap.parts[0], id: "<b>web</b>", label: hostile }, ...ledgerMap.parts.slice(1)],
-      edges: [{ from: "<b>web</b>", to: "api", references: 1 }],
-      findings: [{ kind: "central_part", summary: hostile, parts: ["<b>web</b>"], paths: [hostile], checkFirst: false }],
+      edges: [archEdge("<b>web</b>", "api", 1)],
+      findings: [archFinding({ kind: "central_part", summary: hostile, parts: ["<b>web</b>"], paths: [hostile] })],
     });
     const named = tile("<b>web</b>");
     expect(await named.locator("text").first().textContent()).toBe(`${hostile.slice(0, 19)}…`);

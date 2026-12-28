@@ -360,6 +360,12 @@ cannot be computed. The engine works it out from git with no agent, and an out
 of date doc is offered a refresh.
 _Avoid_: staleness (see **Stale**), age, drift
 
+**Commits since stamp**:
+How many commits the default branch has gained since a knowledge doc's stamp,
+whatever they touched. It says how long ago a doc was checked; freshness says
+whether its code moved.
+_Avoid_: doc age, staleness
+
 **Proposal**:
 A change an agent suggests to memory or knowledge from a review: a new memory
 entry with the findings or replies it came from, a doc verified at a commit, or
@@ -415,6 +421,11 @@ _Avoid_: bare "lens" outside the er Map, overlay, view, mode
 A call to git, the disk or an outside service from a part other than the one
 the repo's model names as the port for it, unless an exception allows it.
 _Avoid_: layering violation, leak, shortcut
+
+**Call site**:
+A file and line where one part references another on the er Map. A call
+between two parts keeps a few of its sites, from its busiest files first.
+_Avoid_: usage, occurrence, reference location
 
 **Review round**:
 One counted Review of a view, from the flow's start to its end. Rounds are the

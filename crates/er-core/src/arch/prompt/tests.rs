@@ -11,6 +11,7 @@ fn view(id: &str, layer: &str, rank: usize) -> PartView {
         layer: layer.to_string(),
         rank,
         files: 1,
+        paths: Vec::new(),
     }
 }
 

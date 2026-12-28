@@ -247,11 +247,13 @@ fn only_er_arch_files_are_read() {
 const CHANGE_FACTS: &str = include_str!("fixtures/change.er-arch.json");
 
 fn link(from: &str, to: &str, references: u64) -> PartLink {
-    PartLink {
-        from: from.into(),
-        to: to.into(),
-        references,
-    }
+    PartLink::bare(from, to, references)
+}
+
+fn bare(list: &[PartLink]) -> Vec<PartLink> {
+    list.iter()
+        .map(|l| PartLink::bare(&l.from, &l.to, l.references))
+        .collect()
 }
 
 #[test]
@@ -283,7 +285,7 @@ fn part_paths_are_keyed_by_the_full_part_id() {
 
 #[test]
 fn links_sum_the_references_between_two_parts() {
-    let links = links(&parsed(CHANGE_FACTS));
+    let links = bare(&links(&parsed(CHANGE_FACTS)));
     assert!(links.contains(&link("ledger", "core", 2)));
     assert!(links.contains(&link("ledger", "x-disk", 1)));
     assert!(links.contains(&link("web", "ledger", 1)));
@@ -309,8 +311,8 @@ fn a_change_block_names_touched_and_importing_parts_and_new_links() {
     let change = pr_change(&parsed(CHANGE_FACTS)).unwrap();
     assert_eq!(change.touched, ["core", "ledger"]);
     assert_eq!(change.importing, ["store", "web"]);
-    assert_eq!(change.new_links, [link("ledger", "x-disk", 1)]);
-    assert_eq!(change.new_bypasses, [link("ledger", "x-disk", 1)]);
+    assert_eq!(bare(&change.new_links), [link("ledger", "x-disk", 1)]);
+    assert_eq!(bare(&change.new_bypasses), [link("ledger", "x-disk", 1)]);
     assert_eq!(change.merge_base.len(), 40);
 }
 
@@ -407,8 +409,8 @@ fn main_against_release_names_parts_layers_links_and_bypasses_that_moved() {
             ("web", "reports")
         ])
     );
-    assert_eq!(found.new_bypasses, [link("web", "x-disk", 1)]);
-    assert_eq!(found.gone_bypasses, [link("ledger", "x-disk", 1)]);
+    assert_eq!(bare(&found.new_bypasses), [link("web", "x-disk", 1)]);
+    assert_eq!(bare(&found.gone_bypasses), [link("ledger", "x-disk", 1)]);
     assert!(found.new_links.iter().all(|l| l.references > 0));
 }
 

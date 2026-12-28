@@ -132,6 +132,11 @@ pub fn fetch(desktop: &DesktopState, key: ResourceKey) -> Result<Versioned<Resou
         ResourceKey::ArchOverlay { remote, root, pr } => {
             super::arch::overlay(desktop, remote, root, *pr)
         }
+        ResourceKey::ArchFiles {
+            remote,
+            root,
+            query,
+        } => super::arch::files(desktop, remote, root, query),
         ResourceKey::RepoFindings { remote } => {
             super::repo_findings::repo_findings(desktop, remote)
         }
@@ -188,6 +193,9 @@ pub fn version(desktop: &DesktopState, key: ResourceKey) -> Result<ResourceVersi
         ResourceKey::ArchMap { remote, root } => super::arch::map_version(desktop, remote, root),
         ResourceKey::ArchOverlay { remote, root, pr } => {
             super::arch::overlay_version(desktop, remote, root, *pr)
+        }
+        ResourceKey::ArchFiles { remote, root, .. } => {
+            super::arch::files_version(desktop, remote, root)
         }
         ResourceKey::RepoFindings { remote } => super::repo_findings::version(desktop, remote),
         ResourceKey::RepoHead { root } => super::repo_head::version(desktop, root),
