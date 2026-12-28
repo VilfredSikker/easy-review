@@ -39,10 +39,7 @@ pub(crate) fn service_open(
         .service
         .send_and_wait(
             &tab.workspace_key(),
-            er_service::Command::OpenTarget {
-                target,
-                replace: replace.unwrap_or(false),
-            },
+            er_service::Command::OpenTarget { target },
         )
         .map_err(|error| error.to_string())?;
     if let er_service::Reply::TargetOpened(_) = reply {}

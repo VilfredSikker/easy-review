@@ -33,6 +33,7 @@ describe("the GitHub senders", () => {
     await github.route("post_github_pr_comment", { body: "ship it" });
     await github.route("post_github_pr_comment", { body: "again", id: "c-draft-1" });
     await github.route("post_github_line_comment", { target, text: "here" });
+    await github.route("post_github_line_comment", { target, text: "again", id: "c-line-1" });
     await github.route("submit_pending_review", { mode: "APPROVE", summary: "ok", expectedHead: "abc123" });
     await github.route("submit_github_pr_decision", { mode: "COMMENT", summary: "fine", expectedHead: "abc123" });
     await github.route("run_github_pr_action", { pr, action });
@@ -40,12 +41,13 @@ describe("the GitHub senders", () => {
       { kind: "pull_github_comments", tab: TAB, force: true },
       { kind: "post_github_pr_comment", tab: TAB, body: "ship it", clientId: null },
       { kind: "post_github_pr_comment", tab: TAB, body: "again", clientId: "c-draft-1" },
-      { kind: "post_github_line_comment", tab: TAB, target, body: "here" },
+      { kind: "post_github_line_comment", tab: TAB, target, body: "here", clientId: null },
+      { kind: "post_github_line_comment", tab: TAB, target, body: "again", clientId: "c-line-1" },
       { kind: "submit_pending_review", tab: TAB, mode: "APPROVE", summary: "ok", expectedHead: "abc123" },
       { kind: "submit_github_pr_decision", tab: TAB, mode: "COMMENT", summary: "fine", expectedHead: "abc123" },
       { kind: "run_github_pr_action", tab: TAB, pr, action },
     ] as Command[]);
-    expect(held).toHaveLength(7);
+    expect(held).toHaveLength(8);
   });
 
   it("leave other commands to their own routes", () => {

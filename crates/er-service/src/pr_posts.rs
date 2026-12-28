@@ -68,6 +68,7 @@ pub(crate) fn post_line_comment(
     context: TabContext,
     target: &ReviewLineTarget,
     body: &str,
+    client_id: Option<String>,
 ) -> Result<Fetched, WorkspaceError> {
     let entry = er_github::review_batch_entry(
         &target.file,
@@ -87,7 +88,7 @@ pub(crate) fn post_line_comment(
         Some(entry.side),
         body.to_string(),
     );
-    let comment = post_with(deps, &context, intent, None, &files)?;
+    let comment = post_with(deps, &context, intent, client_id, &files)?;
     let pr = pr_ref(&comment.request.pr);
     Ok(posted(context, pr, false))
 }

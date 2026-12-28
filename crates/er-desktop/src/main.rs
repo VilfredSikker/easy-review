@@ -330,8 +330,6 @@ fn main() {
         browser_webview::child_closer(Arc::clone(&tauri_app_handle)),
     );
     tabs::follow_terminals(&service, Arc::clone(&terminals));
-    let launch_root =
-        er_desktop::app_owner::startup::launch_root(service.registry(), restore_root.as_deref());
     er_desktop::flow_service::reconcile_on_load(&service.registry().tabs_view(), &ports, &service);
     let desktop = er_desktop::state::DesktopState {
         ports: ports.clone(),
@@ -669,7 +667,7 @@ fn main() {
                 }
             }
             tokio::time::sleep(std::time::Duration::from_secs(3)).await;
-            if meta_owner.refresh_meta(&*meta_ports.git, &launch_root) {
+            if meta_owner.refresh_meta(&*meta_ports.git) {
                 profile_log::bump_desktop_revision(&meta_desktop_rev, "meta_startup_full");
             }
             loop {

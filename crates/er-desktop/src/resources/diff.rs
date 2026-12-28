@@ -214,7 +214,7 @@ fn refresh(
         return Ok(());
     }
     let synced = content_routes::sync_tab(desktop, key).map_err(refused)?;
-    kick_meta_refresh(desktop, synced.repo_root);
+    kick_meta_refresh(desktop);
     refresh_status_after_sync(desktop, synced.status_key);
     let cleared = synced.reviewed_cleared;
     let landed = "Diff refreshed".to_string();
@@ -387,13 +387,13 @@ fn not_found(message: &str) -> ErError {
     }
 }
 
-fn kick_meta_refresh(desktop: &DesktopState, root: String) {
+fn kick_meta_refresh(desktop: &DesktopState) {
     let owner = Arc::clone(&desktop.app_owner);
     let desktop_revision = Arc::clone(&desktop.desktop_revision);
     let ports = desktop.ports.clone();
     desktop_revision.fetch_add(1, Ordering::Relaxed);
     std::thread::spawn(move || {
-        owner.refresh_meta(&*ports.git, &root);
+        owner.refresh_meta(&*ports.git);
         desktop_revision.fetch_add(1, Ordering::Relaxed);
     });
 }

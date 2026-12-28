@@ -351,7 +351,7 @@ fn a_pr_cache_write_reaches_the_branches_within_one_tick() {
     with_storage(|dir| {
         let state = review_flow_test_state(dir);
         save(vec![record("p", "/src/p", Some("acme/p"))]);
-        state.app_owner.refresh_meta(&meta_git(), "");
+        state.app_owner.refresh_meta(&meta_git());
         let before = branches_version(&state, "p");
         state
             .app_owner
@@ -429,7 +429,7 @@ fn command_fixture(dir: &ReviewFlowTestDir) -> DesktopState {
         ..record(id, &format!("/src/{id}"), None)
     };
     save(vec![untracked("a"), untracked("b")]);
-    state.app_owner.refresh_meta(&command_git(), "");
+    state.app_owner.refresh_meta(&command_git());
     state
 }
 

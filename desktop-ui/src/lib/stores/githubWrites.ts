@@ -42,7 +42,13 @@ export function githubWrite(command: string, a: Args, tab: TabKey): Command | nu
     case "post_github_pr_comment":
       return { kind: "post_github_pr_comment", tab, body: text(a.body), clientId: clientId(a.id) };
     case "post_github_line_comment":
-      return { kind: "post_github_line_comment", tab, target: reviewLine(a.target), body: text(a.text) };
+      return {
+        kind: "post_github_line_comment",
+        tab,
+        target: reviewLine(a.target),
+        body: text(a.text),
+        clientId: clientId(a.id),
+      };
     case "submit_github_pr_decision":
       return {
         kind: "submit_github_pr_decision",

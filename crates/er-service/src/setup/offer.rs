@@ -71,7 +71,15 @@ struct CheckingRelease<'a> {
 impl Drop for CheckingRelease<'_> {
     fn drop(&mut self) {
         if std::thread::panicking() {
-            self.setups.lock().checking.remove(self.root);
+            let mut held = self.setups.lock();
+            held.checking.remove(self.root);
+            if let Some(state) = held.repos.get_mut(self.root) {
+                state.check = SetupCheck::Unavailable {
+                    reason: "the setup check failed".into(),
+                    detail: String::new(),
+                };
+            }
+            self.setups.moved(held);
         }
     }
 }
@@ -153,7 +161,11 @@ impl RepoSetups {
         *held.checks.entry(root.to_string()).or_default() += 1;
         held.repos
             .entry(root.to_string())
-            .and_modify(|state| state.check = SetupCheck::Checking)
+            .and_modify(|state| {
+                if !matches!(state.check, SetupCheck::Ready(_)) {
+                    state.check = SetupCheck::Checking;
+                }
+            })
             .or_insert(RepoSetupState {
                 check: SetupCheck::Checking,
                 dismissed: false,
@@ -423,10 +435,14 @@ impl RepoSetups {
     fn request(&self, root: &str) -> Result<(SetupRequest, String), ErError> {
         let held = self.lock();
         let state = held.repos.get(root);
+        let rechecking = held.checking.contains_key(root);
         match state.map(|state| (&state.check, &state.run)) {
             Some((_, Some(SetupRunState::Running(_)))) => {
                 Err(refused("Repo setup is already running for this repository"))
             }
+            Some((SetupCheck::Ready(_), _)) if rechecking => Err(refused(
+                "Repo setup is still checking this repository; try again in a moment",
+            )),
             Some((SetupCheck::Ready(facts), _)) => {
                 Ok((facts.plan.request.clone(), facts.plan.commit.clone()))
             }

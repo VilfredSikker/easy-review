@@ -147,10 +147,7 @@ mod tests {
             number: 7,
             repo_root: "/repo".to_string(),
         };
-        let command = er_service::Command::OpenTarget {
-            target,
-            replace: false,
-        };
+        let command = er_service::Command::OpenTarget { target };
         let opened = service.send_and_wait("/repo", command);
         assert!(opened.is_ok(), "{opened:?}");
         assert_eq!(revisions.recv_timeout(Duration::from_secs(5)), Ok(1));

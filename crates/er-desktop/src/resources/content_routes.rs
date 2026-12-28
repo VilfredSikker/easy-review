@@ -252,7 +252,6 @@ pub(crate) fn refresh_tab(state: &DesktopState, key: TabKey, force: bool) -> Res
 #[derive(Debug)]
 pub(crate) struct Synced {
     pub reviewed_cleared: usize,
-    pub repo_root: String,
     pub status_key: Option<(String, String, u64)>,
 }
 
@@ -275,7 +274,6 @@ pub(crate) fn sync_tab(state: &DesktopState, key: TabKey) -> Result<Synced, Stri
     let status_key = super::github_status_key::status_key_of_tab(state, &tab.identity());
     Ok(Synced {
         reviewed_cleared,
-        repo_root: tab.repo_root.clone(),
         status_key,
     })
 }

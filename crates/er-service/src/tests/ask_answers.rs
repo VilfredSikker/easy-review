@@ -69,7 +69,6 @@ fn show_another_repo(handle: &WorkspaceHandle) -> anyhow::Result<()> {
                 number: 7,
                 repo_root: "/repo-a".to_string(),
             },
-            replace: false,
         },
         WAIT,
     )?;
