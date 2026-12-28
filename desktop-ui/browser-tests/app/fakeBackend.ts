@@ -7,7 +7,7 @@ export interface FakeScenario {
   noTour?: boolean;
   projects?: { id: string; remote: string | null }[];
   setups?: Record<string, unknown>;
-  arch?: { map: object; overlays: Record<number, object>; files?: { path: string; part: string }[]; inside?: Record<string, object> };
+  arch?: { map: object; overlays: Record<number, object>; files?: { path: string; part: string }[]; inside?: Record<string, object>; compared?: Record<string, unknown> };
   journal?: "entries" | "damaged";
   knowledge?: Knowledge;
   resources?: Record<string, unknown>;
@@ -436,8 +436,25 @@ export function installFakeBackend(scenario: FakeScenario): void {
     return { changed, created: "0" };
   }
 
+  function compareArch(command: Command) {
+    const arch = scenario.arch as { map: { compare?: unknown }; compared?: Record<string, unknown> } | undefined;
+    const done = arch?.compared;
+    if (!arch || !done) return { changed: [], created: "0" };
+    const key = { kind: "arch_map", remote: "northwind/ledger", root: command.root };
+    const lists = Object.fromEntries(Object.entries(done).map(([name, value]) => [name, Array.isArray(value) ? [] : value]));
+    arch.map.compare = { ...lists, extracting: true, error: null };
+    const changed = [bump(key)];
+    setTimeout(() => push(changed), 0);
+    setTimeout(() => {
+      arch.map.compare = done;
+      push([bump(key)]);
+    }, 50);
+    return { changed, created: "0" };
+  }
+
   function sendRepo(command: Command | undefined) {
     if (command?.kind === "mark_arch_exception") return markArch(command);
+    if (command?.kind === "compare_arch") return compareArch(command);
     if (command?.kind === "knowledge_edit" && command.edit?.kind === "mark_checked") return markChecked(command.edit.id);
     if (command?.kind === "memory_proposal") return decideMemory(command);
     if (command?.kind === "undo_setup_run" || command?.kind === "reset_journal") {

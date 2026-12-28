@@ -63,7 +63,9 @@ function rules(edges: readonly ArchEdge[], bypasses: readonly ArchEdge[], map: M
 
 function fixesOf(compare: ArchCompare, map: MapSide): RuleChange[] {
   const fixes: RuleChange[] = compare.goneBypasses.map((edge) => ({ edge, rule: "bypass", port: portOf(map, edge) }));
-  if (map.layersDeclared) for (const edge of compare.goneUpward) fixes.push({ edge, rule: "breaks", port: null });
+  if (!map.layersDeclared) return fixes;
+  const seen = new Set(fixes.map((held) => lineKey(held.edge.from, held.edge.to)));
+  for (const edge of compare.goneUpward) if (!seen.has(lineKey(edge.from, edge.to))) fixes.push({ edge, rule: "breaks", port: null });
   return fixes;
 }
 

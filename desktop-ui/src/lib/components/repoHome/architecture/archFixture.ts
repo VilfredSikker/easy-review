@@ -171,41 +171,58 @@ const prEdges = [
   archEdge("payments", "ledger-store", 3),
 ];
 
+const prCompare: ArchCompare = {
+  otherRef: "merge base",
+  otherCommit: "4f2c9a1d8e",
+  commit: "c0ffee1234",
+  extracting: false,
+  error: null,
+  partsAdded: ["refund-queue"],
+  partsRemoved: [],
+  layerMoves: [],
+  newEdges: prEdges,
+  goneEdges: [archEdge("mobile", "x-svc-stripe", 2, { direction: "skip" })],
+  newBypasses: [prEdges[1]],
+  goneBypasses: [archEdge("mobile", "x-svc-stripe", 2, { direction: "skip" })],
+  newParts: [refundQueue],
+  goneParts: [],
+  newUpward: [prEdges[2]],
+  goneUpward: [],
+  newSideways: [],
+  newUnreferenced: [
+    archFinding({
+      kind: "unreferenced_folder",
+      summary: "Nothing seems to reach src/payments/legacy-refunds; check before deleting it",
+      parts: ["payments"],
+      paths: ["src/payments/legacy-refunds/a.ts", "src/payments/legacy-refunds/b.ts"],
+      checkFirst: true,
+    }),
+  ],
+};
+
 export const ledgerPrOverlay: ArchOverlay = {
   ...ledgerOverlay,
   touched: ["payments", "api", "refund-queue"],
   newEdges: prEdges,
   newBypasses: [prEdges[1]],
-  change: {
-    otherRef: "merge base",
-    otherCommit: "4f2c9a1d8e",
-    commit: "c0ffee1234",
-    extracting: false,
-    error: null,
-    partsAdded: ["refund-queue"],
-    partsRemoved: [],
-    layerMoves: [],
-    newEdges: prEdges,
-    goneEdges: [archEdge("mobile", "x-svc-stripe", 2, { direction: "skip" })],
-    newBypasses: [prEdges[1]],
-    goneBypasses: [archEdge("mobile", "x-svc-stripe", 2, { direction: "skip" })],
-    newParts: [refundQueue],
-    goneParts: [],
-    newUpward: [prEdges[2]],
-    goneUpward: [],
-    newSideways: [],
-    newUnreferenced: [
-      archFinding({
-        kind: "unreferenced_folder",
-        summary: "Nothing seems to reach src/payments/legacy-refunds; check before deleting it",
-        parts: ["payments"],
-        paths: ["src/payments/legacy-refunds/a.ts", "src/payments/legacy-refunds/b.ts"],
-        checkFirst: true,
-      }),
-    ],
-  },
+  change: prCompare,
   changed: [...ledgerOverlay.changed, { part: "refund-queue", files: 9, paths: ["src/refund-queue/charge.ts"] }],
 };
+
+export const ledgerTwoUnreferenced: ArchOverlay = {
+  ...ledgerPrOverlay,
+  change: {
+    ...prCompare,
+    newUnreferenced: [
+      ...prCompare.newUnreferenced,
+      archFinding({ kind: "unreferenced_folder", summary: "Nothing reaches src/payments/old-payouts", parts: ["payments"], paths: ["src/payments/old-payouts/run.ts"] }),
+    ],
+  },
+};
+
+const goneBoth = archEdge("ledger-store", "x-svc-stripe", 1, { direction: "up", sites: [{ path: "src/ledger-store/charge.ts", line: 4 }] });
+
+export const ledgerUpwardBypassGone: ArchCompare = { ...ledgerCompare, goneBypasses: [goneBoth], goneUpward: [goneBoth], goneEdges: [...ledgerCompare.goneEdges, goneBoth] };
 
 const LARGE_LAYERS = ["Front ends", "Edge", "Service", "Domain", "Storage"];
 const largeParts: [string, number][][] = [
