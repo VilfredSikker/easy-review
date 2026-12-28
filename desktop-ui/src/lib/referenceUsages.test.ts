@@ -417,12 +417,22 @@ describe("usagesPopoverKeyAction", () => {
 });
 
 describe("usage count labels", () => {
-  it("marks a capped list as a lower bound", () => {
+  it("marks a capped list with the cap it hit", () => {
     expect(usageCountLabel(1, false)).toBe("1 usage");
-    expect(usageCountLabel(1, true)).toBe("1+ usages");
+    expect(usageCountLabel(1, true)).toBe("5000+ usages");
+    expect(usageCountLabel(3200, true)).toBe("5000+ usages");
+    expect(usageCountLabel(7, true, 7)).toBe("7+ usages");
     expect(usageCountLabel(120, false)).toBe("120 usages");
     expect(usageOverflowLabel(20, false)).toBe("+20 more");
     expect(usageOverflowLabel(20, true)).toBe("20+ more");
+  });
+
+  it("labels the cap collectMatches stops at", () => {
+    const sources = Array.from({ length: 3 }, (_, i) => src(i, "src/ledger.ts", i + 1, "x x x"));
+    const out = collectMatches(sources, "x", { wordBoundary: false, caseSensitive: false }, 4);
+    expect(out.capped).toBe(true);
+    expect(out.lines.length).toBe(2);
+    expect(usageCountLabel(out.lines.length, out.capped, 4)).toBe("4+ usages");
   });
 
   it("is what the popover draws, with the capped flag", () => {

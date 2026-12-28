@@ -93,10 +93,6 @@ class ArenaStore {
   loading = $state(false);
   runStartedAt = $state<number | null>(null);
 
-  get snapshot(): ArenaRunView | null {
-    return this.overlayOpen ? this.overlaySnapshot : this.liveSnapshot;
-  }
-
   get activeRunId(): string | null {
     return this.liveRunId;
   }
