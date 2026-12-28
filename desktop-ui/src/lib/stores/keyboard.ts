@@ -108,7 +108,7 @@ function hiddenAnchor(order: readonly string[], drawn: readonly string[], curPat
   if (at === -1) return undefined;
   const shown = new Set(drawn);
   for (let j = at + direction; j >= 0 && j < order.length; j += direction) if (shown.has(order[j])) return order[j];
-  return direction === 1 ? drawn[0] : drawn[drawn.length - 1];
+  return null;
 }
 
 export function fileStep(
@@ -121,11 +121,12 @@ export function fileStep(
   const present = drawn.filter((path) => byPath.has(path));
   const visible = present.flatMap((path) => byPath.get(path)?.source_index ?? []);
   const curFile = snap.files[snap.selected_file];
+  let cur = curFile?.source_index ?? -1;
   if (curFile && !present.includes(curFile.path)) {
     const anchor = hiddenAnchor(order, present, curFile.path, direction);
-    if (anchor !== undefined) return byPath.get(anchor);
+    if (typeof anchor === "string") return byPath.get(anchor);
+    if (anchor === null && visible.length > 0) cur = direction === 1 ? visible[visible.length - 1] : visible[0];
   }
-  const cur = curFile?.source_index ?? -1;
   const move = (direction === 1 ? nextFile : prevFile)(cur, null, visible, []);
   if (move.kind !== "file" && move.kind !== "snap") return undefined;
   return snap.files.find((f) => f.source_index === move.idx);
