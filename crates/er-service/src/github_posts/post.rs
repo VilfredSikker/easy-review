@@ -670,3 +670,6 @@ mod tests {
         assert!(error.starts_with("Failed to push reply: "), "{error}");
     }
 }
+
+#[cfg(test)]
+mod reconcile_tests;

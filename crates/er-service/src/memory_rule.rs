@@ -100,19 +100,6 @@ struct Learning {
     held: Mutex<HashMap<String, Option<Sender<ActorMsg>>>>,
 }
 
-struct LearningRelease<'a> {
-    learning: &'a Learning,
-    key: &'a str,
-}
-
-impl Drop for LearningRelease<'_> {
-    fn drop(&mut self) {
-        if std::thread::panicking() {
-            self.learning.lock().remove(self.key);
-        }
-    }
-}
-
 impl Learning {
     fn lock(&self) -> MutexGuard<'_, HashMap<String, Option<Sender<ActorMsg>>>> {
         self.held.lock().unwrap_or_else(PoisonError::into_inner)
@@ -141,12 +128,8 @@ impl Learning {
     }
 
     fn until_settled(&self, key: &str, mut tx: Sender<ActorMsg>, pass: impl Fn(&Sender<ActorMsg>)) {
-        let _released = LearningRelease {
-            learning: self,
-            key,
-        };
         loop {
-            pass(&tx);
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| pass(&tx)));
             let mut held = self.lock();
             match held.get_mut(key).and_then(Option::take) {
                 Some(next) => tx = next,

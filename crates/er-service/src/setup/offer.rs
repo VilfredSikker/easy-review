@@ -71,7 +71,15 @@ struct CheckingRelease<'a> {
 impl Drop for CheckingRelease<'_> {
     fn drop(&mut self) {
         if std::thread::panicking() {
-            self.setups.lock().checking.remove(self.root);
+            let mut held = self.setups.lock();
+            held.checking.remove(self.root);
+            if let Some(state) = held.repos.get_mut(self.root) {
+                state.check = SetupCheck::Unavailable {
+                    reason: "the setup check failed".into(),
+                    detail: String::new(),
+                };
+            }
+            self.setups.moved(held);
         }
     }
 }

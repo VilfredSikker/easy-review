@@ -731,10 +731,54 @@ fn a_check_that_panics_does_not_block_the_next_recheck() {
             std::thread::sleep(Duration::from_millis(5));
         }
         assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+        let failed = setups.view(&root);
+        assert_eq!(
+            failed.status,
+            wire::RepoSetupStatus::Unavailable,
+            "{failed:#?}"
+        );
+        assert!(!failed.offer);
 
         setups.recheck(&root);
         let view = checked(&setups, &root);
         assert_eq!(view.status, wire::RepoSetupStatus::NeverSetUp, "{view:#?}");
+    });
+}
+
+#[test]
+fn a_recheck_that_panics_drops_the_kept_offer_and_refuses_a_start() {
+    let fixture = fixture();
+    er_store::root::with_process_test_storage_root(&fixture.storage, || {
+        let root = root(&fixture);
+        let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counted = Arc::clone(&calls);
+        let (setups, _moved) = setups();
+        let setups = setups.with_suggest(move || {
+            assert_ne!(
+                counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst),
+                1,
+                "the recheck panics"
+            );
+            RepoSetupConfig::default()
+        });
+        let host = watched(&setups);
+        setups.check(&root);
+        let offered = checked(&setups, &root);
+        assert!(offered.offer, "{offered:#?}");
+        let commit = shown(&setups, &root);
+
+        setups.recheck(&root);
+        let view = checked(&setups, &root);
+
+        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 2);
+        assert_eq!(view.status, wire::RepoSetupStatus::Unavailable, "{view:#?}");
+        assert!(!view.offer);
+        let agent = Arc::new(Agent::new(two_rules("")));
+        assert!(setups
+            .start_with(&root, &commit, &host, &hooks(), agent.clone())
+            .is_err());
+        assert!(host.rows().is_empty());
+        assert!(agent.kinds().is_empty());
     });
 }
 

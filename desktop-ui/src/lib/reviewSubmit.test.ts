@@ -13,7 +13,8 @@ import {
   samePendingReview,
   reviewGate,
   singleCommentBlockedReason,
-  singleCommentDraft,
+  SingleCommentDrafts,
+  SINGLE_COMMENT_DRAFT_CAP,
   submitBlockedReason,
   submitFootnote,
   submittedToast,
@@ -162,22 +163,59 @@ describe("singleCommentBlockedReason", () => {
   });
 });
 
-describe("singleCommentDraft", () => {
+describe("SingleCommentDrafts", () => {
   const target = { file: "src/ledger.rs", lineNum: 4, lineNumEnd: null, side: "RIGHT" as const };
-  let n = 0;
-  const fresh = () => `c-${++n}`;
+  const drafts = () => {
+    let n = 0;
+    return new SingleCommentDrafts(() => `c-${++n}`);
+  };
 
   it("keeps the client id for a resend to the same line, so the service can reconcile it", () => {
-    const first = singleCommentDraft(null, "northwind/ledger#7", target, fresh);
-    expect(singleCommentDraft(first, "northwind/ledger#7", target, fresh)).toBe(first);
+    const held = drafts();
+    const first = held.take(1, "northwind/ledger#7", target);
+    expect(held.take(1, "northwind/ledger#7", target)).toEqual(first);
   });
 
-  it("starts a new client id for another line or another PR", () => {
-    const first = singleCommentDraft(null, "northwind/ledger#7", target, fresh);
-    const moved = singleCommentDraft(first, "northwind/ledger#7", { ...target, lineNum: 5 }, fresh);
-    const other = singleCommentDraft(first, "northwind/ledger#8", target, fresh);
-    expect(moved.id).not.toBe(first.id);
-    expect(other.id).not.toBe(first.id);
-    expect(moved.id).not.toBe(other.id);
+  it("starts a new client id for another line, another PR or another tab", () => {
+    const held = drafts();
+    const first = held.take(1, "northwind/ledger#7", target);
+    const ids = [
+      held.take(1, "northwind/ledger#7", { ...target, lineNum: 5 }).id,
+      held.take(1, "northwind/ledger#8", target).id,
+      held.take(2, "northwind/ledger#7", target).id,
+    ];
+    expect(new Set([first.id, ...ids]).size).toBe(4);
+  });
+
+  it("keeps A's id after a post on B, so resending A reuses it", () => {
+    const held = drafts();
+    const a = held.take(1, "northwind/ledger#7", target);
+    const b = held.take(1, "northwind/ledger#7", { ...target, lineNum: 9 });
+    held.landed(b);
+    expect(held.take(1, "northwind/ledger#7", target).id).toBe(a.id);
+  });
+
+  it("drops an id only when its own post lands", () => {
+    const held = drafts();
+    const a = held.take(1, "northwind/ledger#7", target);
+    held.take(1, "northwind/ledger#7", { ...target, lineNum: 9 });
+    held.landed(a);
+    expect(held.take(1, "northwind/ledger#7", target).id).not.toBe(a.id);
+    expect(held.take(1, "northwind/ledger#7", { ...target, lineNum: 9 }).id).toBe("c-2");
+  });
+
+  it("keeps the id when the key gains its repo once GitHub info loads", () => {
+    const held = drafts();
+    const first = held.take(1, "#7", target);
+    expect(held.take(1, "northwind/ledger#7", target).id).toBe(first.id);
+  });
+
+  it("holds at most the cap, dropping the oldest", () => {
+    const held = drafts();
+    const first = held.take(1, "northwind/ledger#7", target);
+    for (let line = 100; line < 100 + SINGLE_COMMENT_DRAFT_CAP; line++) {
+      held.take(1, "northwind/ledger#7", { ...target, lineNum: line });
+    }
+    expect(held.take(1, "northwind/ledger#7", target).id).not.toBe(first.id);
   });
 });

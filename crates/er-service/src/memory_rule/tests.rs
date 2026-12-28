@@ -166,3 +166,45 @@ fn a_burst_of_dismissals_runs_one_more_learn_pass_not_one_each() {
     assert!(after_heard.recv_timeout(Duration::from_secs(30)).is_ok());
     assert_eq!(passes.load(Ordering::SeqCst), 3);
 }
+
+#[test]
+fn a_dismissal_queued_during_a_panicking_pass_still_gets_its_pass() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::{Duration, Instant};
+
+    let learning: &'static Learning = Box::leak(Box::default());
+    let passes = Arc::new(AtomicUsize::new(0));
+    let (release, gate) = std::sync::mpsc::channel::<()>();
+    let gate = Arc::new(Mutex::new(gate));
+    let pass = {
+        let passes = Arc::clone(&passes);
+        let gate = Arc::clone(&gate);
+        move |tx: &Sender<ActorMsg>| {
+            if passes.fetch_add(1, Ordering::SeqCst) == 0 {
+                let _ = gate.lock().unwrap_or_else(PoisonError::into_inner).recv();
+                panic!("the first learn pass fails");
+            }
+            let _ = tx.send(ActorMsg::Notice("learned".into()));
+        }
+    };
+    let (first, _first_heard) = std::sync::mpsc::channel();
+    learning.run("northwind/ledger".into(), first, pass.clone());
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while passes.load(Ordering::SeqCst) == 0 {
+        assert!(Instant::now() < deadline, "the first pass never started");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let (queued, queued_heard) = std::sync::mpsc::channel();
+    learning.run("northwind/ledger".into(), queued, pass);
+    release.send(()).unwrap_or_default();
+
+    assert!(matches!(
+        queued_heard.recv_timeout(Duration::from_secs(30)),
+        Ok(ActorMsg::Notice(_))
+    ));
+    while learning.lock().contains_key("northwind/ledger") {
+        assert!(Instant::now() < deadline, "the learn never settled");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(passes.load(Ordering::SeqCst), 2);
+}

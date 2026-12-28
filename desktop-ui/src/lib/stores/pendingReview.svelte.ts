@@ -14,9 +14,8 @@ import {
   pendingReviewNumber,
   pendingThreadIds,
   samePendingReview,
-  singleCommentDraft,
+  SingleCommentDrafts,
   submittedToast,
-  type SingleCommentDraft,
   type PendingReview,
   type PendingReviewScope,
   type ReviewDecision,
@@ -26,7 +25,7 @@ import {
 class PendingReviewStore {
   private readonly recent = new RecentPendingReviews<PendingReview>();
   private full: string | null = null;
-  private single: SingleCommentDraft | null = null;
+  private readonly single = new SingleCommentDrafts(newCommentClientId);
   review = $state<PendingReview | null>(null);
   key = $state<string | null>(null);
   tab = $state<number | null>(null);
@@ -127,11 +126,10 @@ class PendingReviewStore {
 
   async postSingle(target: ReviewLineTarget, text: string): Promise<boolean> {
     this.busy = true;
-    const draft = singleCommentDraft(this.single, this.key, target, newCommentClientId);
-    this.single = draft;
+    const draft = this.single.take(this.tab, this.key, target);
     try {
       await app.cmd("post_github_line_comment", { target, text, id: draft.id }, { throwOnError: true });
-      if (this.single === draft) this.single = null;
+      this.single.landed(draft);
       app.showToast("success", "Comment posted to GitHub");
       void app.cmd("pull_github_comments", { force: true });
       return true;
