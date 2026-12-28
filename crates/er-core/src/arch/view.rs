@@ -170,7 +170,7 @@ fn links_of(graph: &Graph) -> Vec<PartLink> {
         .collect()
 }
 
-fn capped_sites(files: BTreeMap<&str, (u64, BTreeSet<u64>)>) -> Vec<Site> {
+pub(super) fn capped_sites(files: BTreeMap<&str, (u64, BTreeSet<u64>)>) -> Vec<Site> {
     let mut files: Vec<(&str, u64, Vec<u64>)> = files
         .into_iter()
         .map(|(path, (weight, lines))| (path, weight, lines.into_iter().collect()))

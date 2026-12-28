@@ -8,6 +8,7 @@ import {
   LEDGER_ROOT,
   ledgerCompare,
   ledgerFiles,
+  ledgerInside,
   ledgerLargeMap,
   ledgerMap,
   ledgerOverlay,
@@ -552,6 +553,79 @@ describe("repo architecture page", () => {
     await page.goBack();
     await page.waitForURL(server.url("/repo/ledger/architecture?full=1"));
     expect(await page.getByTestId("repo-page-links").count()).toBe(0);
+    expect(app.errors).toEqual([]);
+  }, 60_000);
+
+  it("opens a part's folders with the parts around it as dashed doors, and leaves by a door or Escape", async () => {
+    const inside = { "ledger-core": ledgerInside };
+    await open(ledgerMap, { arch: { map: ledgerMap, overlays: {}, inside } }, "/repo/ledger/architecture/ledger-core");
+    await page.getByTestId("arch-panel-open").click();
+    await page.waitForURL(server.url("/repo/ledger/architecture?open=ledger-core"));
+    await page.getByTestId("arch-crumbs").waitFor();
+    expect(await page.getByTestId("arch-crumbs").textContent()).toContain("All parts › ledger-core");
+    expect(await page.getByTestId("arch-row-label").allTextContents()).toEqual([
+      "Called from", "Entry", "Used by the entry", "Deeper inside", "Calls into", "Outside systems",
+    ]);
+    expect(await page.getByTestId("arch-chips").count()).toBe(0);
+    expect(await tile("api").getAttribute("data-door")).toBe("true");
+    expect(await metaRows("api")).toEqual(["outside this part"]);
+    expect(await tile("api").locator("text.tile-label").textContent()).toBe("API service");
+    expect(await metaRows("ledger-core/posting")).toEqual(["38 files"]);
+    expect(await page.getByTestId("arch-inside-summary").textContent()).toBe("5 folders and 1 file, by how they import each other");
+
+    await tile("ledger-core/posting").click();
+    await page.waitForURL((url) => url.searchParams.get("open") === "ledger-core" && url.pathname.endsWith("ledger-core%2Fposting"));
+    const panel = page.getByTestId("arch-part-panel");
+    expect(await panel.getAttribute("data-part")).toBe("ledger-core/posting");
+    expect(await page.getByTestId("arch-panel-paths").textContent()).toBe("src/ledger-core/posting/**");
+    expect(await panel.textContent()).not.toContain("Knowledge doc");
+    expect(await page.getByTestId("arch-panel-open").count()).toBe(0);
+
+    await page.keyboard.press("Escape");
+    await page.waitForURL(server.url("/repo/ledger/architecture?open=ledger-core"));
+    await page.keyboard.press("Escape");
+    await page.waitForURL(server.url("/repo/ledger/architecture"));
+    await page.getByTestId("arch-chips").waitFor();
+
+    await tile("ledger-core").dblclick();
+    await page.waitForURL(server.url("/repo/ledger/architecture?open=ledger-core"));
+    await tile("payments").click();
+    await page.waitForURL(server.url("/repo/ledger/architecture/payments"));
+    expect(await page.getByTestId("arch-part-panel").getAttribute("data-part")).toBe("payments");
+    expect(await page.getByTestId("arch-crumbs").count()).toBe(0);
+    expect(app.errors).toEqual([]);
+  }, 60_000);
+
+  it("leaves to the whole map from a call's Go to on a door, as a click on the door does", async () => {
+    const inside = { "ledger-core": ledgerInside };
+    await open(ledgerMap, { arch: { map: ledgerMap, overlays: {}, inside } }, "/repo/ledger/architecture?edge=payments%3Eledger-core%2Fposting&open=ledger-core");
+    await page.getByRole("button", { name: "Go to posting" }).waitFor();
+    await page.getByRole("button", { name: "Go to payments" }).click();
+    await page.waitForURL(server.url("/repo/ledger/architecture/payments"));
+    expect(await page.getByTestId("arch-crumbs").count()).toBe(0);
+    expect(await page.getByTestId("arch-part-panel").getAttribute("data-part")).toBe("payments");
+    expect(app.errors).toEqual([]);
+  }, 60_000);
+
+  it("says when a part's inside is still being read, and goes back to all parts", async () => {
+    await open(ledgerMap, {}, "/repo/ledger/architecture?open=payments", "arch-inside-state");
+    expect(await page.getByTestId("arch-inside-state").getAttribute("data-state")).toBe("loading");
+    await page.getByRole("button", { name: "Back to all parts" }).click();
+    await page.waitForURL(server.url("/repo/ledger/architecture/payments"));
+    expect(app.errors).toEqual([]);
+  }, 60_000);
+
+  it("marks a flagged call as on purpose through the service, and the map stops flagging it", async () => {
+    await open(structuredClone(ledgerMap), {}, "/repo/ledger/architecture?edge=mobile%3Ex-svc-stripe");
+    const call = page.locator('[data-testid="arch-edge"][data-bypass="true"]');
+    expect(await call.count()).toBe(1);
+    await page.getByTestId("arch-call-mark").click();
+    await page.getByTestId("arch-call-marked").waitFor();
+    expect(await sent("mark_arch_exception")).toBe(1);
+    const backend = await app.backend();
+    expect(backend.sent.find((command) => command.kind === "mark_arch_exception")).toMatchObject({ from: "mobile", to: "x-svc-stripe" });
+    await page.waitForFunction(() => document.querySelectorAll('[data-testid="arch-edge"][data-bypass="true"]').length === 0);
+    expect(await page.getByTestId("arch-call-mark").count()).toBe(0);
     expect(app.errors).toEqual([]);
   }, 60_000);
 

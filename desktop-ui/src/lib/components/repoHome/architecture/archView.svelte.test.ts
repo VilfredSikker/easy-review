@@ -7,7 +7,7 @@ import type { Command } from "$lib/protocol/generated/Command";
 import type { ResourceKey } from "$lib/protocol/generated/ResourceKey";
 import type { MapLens } from "./archState";
 import { compareNote } from "./archText";
-import { LEDGER_ROOT, ledgerCompare, ledgerMap } from "./archFixture";
+import { LEDGER_ROOT, ledgerCompare, ledgerInside, ledgerMap } from "./archFixture";
 
 plugin({
   name: "arch-view-runes",
@@ -26,6 +26,7 @@ function backend(map: ArchMap, fail: boolean, shown: { lens: MapLens; pr: number
   const sent: Command[] = [];
   const resources = {
     read: (key: ResourceKey) => {
+      if (key.kind === "arch_part") return key.part === "ledger-core" ? { key, version: 1, value: { kind: "arch_part" as const, ...ledgerInside } } : undefined;
       if (key.kind === "arch_files") return { key, version: 1, value: { kind: "arch_files" as const, query: key.query, files: [{ path: "src/payments/refund.ts", part: "payments" }], more: false } };
       return key.kind === "arch_map" ? { key, version: 1, value: { kind: "arch_map" as const, ...map } } : undefined;
     },
@@ -111,5 +112,25 @@ describe("ArchView files and docs", () => {
     await view.refreshDocs([]);
     await view.refreshDocs(["ledger-store"]);
     expect(sent).toEqual([{ kind: "refresh_knowledge", remote: "northwind/ledger", root: LEDGER_ROOT, docIds: ["ledger-store"] }]);
+  });
+});
+
+describe("ArchView inside a part and exceptions", () => {
+  it("reads a part's inside by its id, and nothing for no part", () => {
+    const { view } = backend(ledgerMap, false);
+    expect(view.inside(null)).toBeNull();
+    expect(view.inside("ledger-core")?.folder).toBe("src/ledger-core");
+    expect(view.inside("web")).toBeNull();
+  });
+
+  it("asks the service to mark a call on purpose and remembers it, or says why it could not", async () => {
+    const done = backend(ledgerMap, false);
+    await done.view.markOnPurpose("mobile", "x-svc-stripe");
+    expect(done.sent).toEqual([{ kind: "mark_arch_exception", root: LEDGER_ROOT, from: "mobile", to: "x-svc-stripe" }]);
+    expect(done.view.marked).toBe("mobile>x-svc-stripe");
+    const failed = backend(ledgerMap, true);
+    await failed.view.markOnPurpose("mobile", "x-svc-stripe");
+    expect(failed.view.marked).toBeNull();
+    expect(failed.view.failure).toContain("service down");
   });
 });

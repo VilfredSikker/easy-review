@@ -6,6 +6,7 @@
   import type { CallModel } from "./archLayout";
   import { CLEAR, selectEdge, type Patch, type Trace } from "./archState";
   import { BUTTON, BUTTON_ON, FINDING_BORDER, HEADING, LINK, PATHS, ROW } from "./archStyle";
+  import { canOpen } from "./archInside";
   import { folderOf } from "./archStrip";
   import { FINDING_TONE, FRESHNESS_PILL, filesText, findingText, findingTitle, nameOf, partsText, pathList, referencesText, stampText, UPWARD } from "./archText";
 
@@ -19,8 +20,10 @@
     draftHref: string;
     onchange: (patch: Patch) => void;
     onopenpr?: (pr: number, file?: string) => void;
+    onopen?: ((part: string) => void) | null;
+    inside?: boolean;
   }
-  const { id, map, calls, change, trace, docHref, draftHref, onchange, onopenpr = () => {} }: Props = $props();
+  const { id, map, calls, change, trace, docHref, draftHref, onchange, onopenpr = () => {}, onopen = null, inside = false }: Props = $props();
 
   const part = $derived(map.parts.find((held) => held.id === id) ?? change?.extraParts.find((held) => held.id === id) ?? null);
   const byKey = $derived(new Map(calls.map((call) => [call.key, call])));
@@ -118,6 +121,9 @@
   {/if}
 
   <div class="flex flex-wrap gap-1.5">
+    {#if onopen && part && canOpen(part)}
+      <button type="button" class={BUTTON} onclick={() => onopen(id)} data-testid="arch-panel-open">Open {nameOf(id, map)} ›</button>
+    {/if}
     <button type="button" class={traceButton("down")} aria-pressed={trace === "down"} onclick={() => onchange({ trace: trace === "down" ? null : "down" })}
       >What it reaches</button
     >
@@ -136,6 +142,7 @@
       </div>
     {/if}
 
+    {#if !inside}
     <div>
       <h3 class={HEADING}>Knowledge doc</h3>
       {#if part.docId}
@@ -154,6 +161,7 @@
         </p>
       {/if}
     </div>
+    {/if}
     <div>
       <h3 class={HEADING}>Calls {partsText(out.length)}</h3>
       {@render rows(out, "Nothing.")}

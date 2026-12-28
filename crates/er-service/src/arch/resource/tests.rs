@@ -800,3 +800,64 @@ fn an_import_moves_the_map_version() {
     assert!(resources.map_version(REMOTE) > before);
     assert!(resources.import(&world.store, REMOTE, "{}").is_err());
 }
+
+#[test]
+fn inside_a_part_reads_its_folders_and_the_parts_around_it_from_the_stored_map() {
+    let world = World::new();
+    let empty = inside_in(&world.store, REMOTE, "/ledger", "web");
+    assert!(empty.commit.is_none() && empty.parts.is_empty());
+    import_arch(&world.store, REMOTE, DECLARED).unwrap();
+
+    let web = inside_in(&world.store, REMOTE, "/ledger", "web");
+
+    assert_eq!((web.part.as_str(), web.folder.as_str()), ("web", "src/web"));
+    assert!(web.error.is_none());
+    let routes = web.parts.iter().find(|p| p.id == "web/routes").unwrap();
+    assert_eq!(routes.paths, ["src/web/routes/**"]);
+    assert_eq!(routes.label, "routes");
+    let ledger = web.parts.iter().find(|p| p.id == "ledger").unwrap();
+    assert_eq!(ledger.layer, "Calls into");
+    assert!(web.doors.contains(&"ledger".to_string()));
+    assert!(web.doors.contains(&"x-svc-stripe".to_string()));
+    assert!(!web.parts.iter().any(|p| p.id == "x-svc-stripe"));
+    assert!(ends(&web.edges).contains(&("web/main.ts", "web/routes", 1)));
+
+    let missing = inside_in(&world.store, REMOTE, "/ledger", "nowhere");
+    assert!(missing.error.is_some() && missing.parts.is_empty());
+}
+
+#[test]
+fn marking_a_call_on_purpose_writes_the_model_and_moves_the_map() {
+    let world = World::new();
+    let root = tempfile::tempdir().unwrap();
+    let root_text = root.path().to_string_lossy().into_owned();
+    let resources = ArchResources::in_store(no_runtime(&world), world.store.clone());
+    assert!(matches!(
+        resources.mark_on_purpose_in(&world.store, REMOTE, &root_text, "web", "x-svc-stripe"),
+        Err(crate::arch::exception::MarkError::NoMap)
+    ));
+    import_arch(&world.store, REMOTE, DECLARED).unwrap();
+    let flagged = |map: &wire::ArchMap| {
+        map.findings.iter().any(|f| {
+            f.kind == wire::ArchFindingKind::PortBypass
+                && f.edge.as_ref().is_some_and(|e| e.from == "web")
+        })
+    };
+    assert!(flagged(&map_in(&world.store, REMOTE, &root_text, &[])));
+    let before = resources.map_version(REMOTE);
+
+    let marked = resources
+        .mark_on_purpose_in(&world.store, REMOTE, &root_text, "web", "x-svc-stripe")
+        .unwrap();
+
+    assert!(marked.added);
+    assert!(resources.map_version(REMOTE) > before);
+    let map = map_in(&world.store, REMOTE, &root_text, &[]);
+    assert!(!flagged(&map));
+    let call = map
+        .edges
+        .iter()
+        .find(|e| e.from == "web" && e.to == "x-svc-stripe")
+        .unwrap();
+    assert!(call.allowed);
+}

@@ -13,6 +13,7 @@ export interface ArchState {
   part: string | null;
   edge: EdgeRef | null;
   trace: Trace | null;
+  open: string | null;
   lens: MapLens;
   pr: number | null;
   hide: string[];
@@ -21,7 +22,7 @@ export interface ArchState {
   full: boolean;
 }
 
-export const EMPTY_STATE: ArchState = { part: null, edge: null, trace: null, lens: "map", pr: null, hide: [], only: [], q: "", full: false };
+export const EMPTY_STATE: ArchState = { part: null, edge: null, trace: null, open: null, lens: "map", pr: null, hide: [], only: [], q: "", full: false };
 
 const LENSES: readonly MapLens[] = ["pr", "release", "docs"];
 const KINDS: readonly ArchFindingKind[] = ["layering", "central_part", "port_bypass", "unreferenced_folder"];
@@ -40,14 +41,15 @@ function list(text: string | undefined): string[] {
   return text ? [...new Set(text.split(",").filter((item) => item !== ""))] : [];
 }
 
-export function archState(route: Pick<RepoRoute, "part" | "edge" | "trace" | "lens" | "pr" | "hide" | "only" | "q" | "full">): ArchState {
+export function archState(route: Pick<RepoRoute, "part" | "edge" | "trace" | "open" | "lens" | "pr" | "hide" | "only" | "q" | "full">): ArchState {
   const edge = parseEdge(route.edge);
   const part = edge ? null : (route.part ?? null);
   const trace = part !== null && (route.trace === "down" || route.trace === "up") ? route.trace : null;
   const lens = LENSES.find((held) => held === route.lens) ?? "map";
   const pr = lens === "pr" && route.pr && /^\d+$/.test(route.pr) ? Number(route.pr) : null;
   const only = list(route.only).filter((kind): kind is ArchFindingKind => KINDS.includes(kind as ArchFindingKind));
-  return { part, edge, trace, lens, pr, hide: list(route.hide), only, q: route.q ?? "", full: route.full === "1" };
+  const open = route.open ? route.open : null;
+  return { part, edge, trace, open, lens, pr, hide: list(route.hide), only, q: route.q ?? "", full: route.full === "1" };
 }
 
 export function archRoute(project: string, state: ArchState): RepoRoute {
@@ -57,6 +59,7 @@ export function archRoute(project: string, state: ArchState): RepoRoute {
     route.part = state.part;
     if (state.trace) route.trace = state.trace;
   }
+  if (state.open !== null) route.open = state.open;
   if (state.lens !== "map") route.lens = state.lens;
   if (state.lens === "pr" && state.pr !== null) route.pr = String(state.pr);
   if (state.hide.length > 0) route.hide = state.hide.join(",");
@@ -74,6 +77,11 @@ export function patched(state: ArchState, patch: Patch): ArchState {
   if (next.edge) next.part = null;
   if (next.part === null) next.trace = null;
   if (next.lens !== "pr") next.pr = null;
+  if (patch.open !== undefined && patch.open !== state.open && patch.part === undefined && patch.edge === undefined) {
+    next.part = null;
+    next.edge = null;
+    next.trace = null;
+  }
   return next;
 }
 
@@ -101,5 +109,9 @@ export function hasSelection(state: ArchState): boolean {
 
 export function escapePatch(state: ArchState): Patch | null {
   if (hasSelection(state)) return CLEAR;
+  if (state.open !== null) return { open: null };
   return state.full ? { full: false } : null;
 }
+
+export const openPart = (part: string): Patch => ({ ...CLEAR, open: part, lens: "map" });
+export const leavePart = (part: string | null = null): Patch => ({ part, edge: null, trace: null, open: null });

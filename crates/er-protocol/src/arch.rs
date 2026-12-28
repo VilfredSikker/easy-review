@@ -55,6 +55,20 @@ pub enum ArchDirection {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
+pub struct ArchInside {
+    pub repo: String,
+    pub root: String,
+    pub part: String,
+    pub commit: Option<String>,
+    pub error: Option<String>,
+    pub folder: String,
+    pub parts: Vec<ArchPart>,
+    pub doors: Vec<String>,
+    pub edges: Vec<ArchEdge>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
 pub struct ArchFiles {
     pub query: String,
     pub files: Vec<ArchFileHit>,

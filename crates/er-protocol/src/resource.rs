@@ -2,12 +2,12 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::{
-    Activity, Annotations, ArchFiles, ArchMap, ArchOverlay, ArenaEstimate, ArenaPlan, ArenaRun,
-    ArenaRuns, AvailableBranches, AvailablePrs, Branches, BrowserAnnotationList, BrowserAsset,
-    DiffPaths, FileHunks, FilePreview, ImagePreview, Inbox, Jobs, Knowledge, Log, Memory, Panels,
-    PendingReview, PrStatus, Projects, Prs, RepoAnalytics, RepoFindings, RepoHead, RepoSetup,
-    ReviewJson, ReviewRevisions, Risk, Session, Settings, TabDiff, TabPr, TabReviewed, TabRow,
-    TabView, TaskLog, Worktrees,
+    Activity, Annotations, ArchFiles, ArchInside, ArchMap, ArchOverlay, ArenaEstimate, ArenaPlan,
+    ArenaRun, ArenaRuns, AvailableBranches, AvailablePrs, Branches, BrowserAnnotationList,
+    BrowserAsset, DiffPaths, FileHunks, FilePreview, ImagePreview, Inbox, Jobs, Knowledge, Log,
+    Memory, Panels, PendingReview, PrStatus, Projects, Prs, RepoAnalytics, RepoFindings, RepoHead,
+    RepoSetup, ReviewJson, ReviewRevisions, Risk, Session, Settings, TabDiff, TabPr, TabReviewed,
+    TabRow, TabView, TaskLog, Worktrees,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, TS)]
@@ -156,6 +156,11 @@ pub enum ResourceKey {
         root: String,
         query: String,
     },
+    ArchPart {
+        remote: String,
+        root: String,
+        part: String,
+    },
     RepoFindings {
         remote: String,
     },
@@ -209,6 +214,7 @@ pub enum Resource {
     ArchMap(Box<ArchMap>),
     ArchOverlay(Box<ArchOverlay>),
     ArchFiles(ArchFiles),
+    ArchPart(Box<ArchInside>),
     RepoFindings(RepoFindings),
     RepoHead(RepoHead),
 }

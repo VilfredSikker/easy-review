@@ -4,9 +4,10 @@ use std::sync::{Arc, PoisonError};
 use er_protocol::{ArchPrChoice, ErError, ErErrorKind, Resource, ResourceKey};
 use er_service::app_records::sidebar::PrInfo;
 use er_service::app_records::SidebarOwner;
+use er_service::arch::exception::MarkError;
 use er_service::arch::resource::{
-    arch_map, file_hits, overlay_point, overlay_target, release_here, CompareError, OverlayKey,
-    PartDoc, PrTip, PrTipOwned, Wake,
+    arch_inside, arch_map, file_hits, overlay_point, overlay_target, release_here, CompareError,
+    OverlayKey, PartDoc, PrTip, PrTipOwned, Wake,
 };
 use er_service::arch::ArchError;
 
@@ -106,8 +107,21 @@ pub fn files(desktop: &DesktopState, remote: &str, root: &str, query: &str) -> (
     (version, Resource::ArchFiles(found))
 }
 
+pub fn inside(desktop: &DesktopState, remote: &str, root: &str, part: &str) -> (u64, Resource) {
+    desktop.arch.hold_part(remote, root, part);
+    let version = part_version(desktop, remote, root);
+    (
+        version,
+        Resource::ArchPart(Box::new(arch_inside(remote, root, part))),
+    )
+}
+
 pub fn files_version(desktop: &DesktopState, remote: &str, root: &str) -> u64 {
     sidebar(desktop).arch_map_version(remote, root)
+}
+
+pub fn part_version(desktop: &DesktopState, remote: &str, root: &str) -> u64 {
+    files_version(desktop, remote, root) + desktop.arch.map_version(remote)
 }
 
 pub fn map_version(desktop: &DesktopState, remote: &str, root: &str) -> u64 {
@@ -154,7 +168,7 @@ pub fn overlay_version(desktop: &DesktopState, remote: &str, root: &str, pr: u64
         .overlay_version(&overlay_key(remote, root, pr), &point)
 }
 
-pub fn watched(desktop: &DesktopState) -> impl Iterator<Item = (Watched, u64)> {
+pub fn watched(desktop: &DesktopState) -> Vec<(Watched, u64)> {
     let mut prs: BTreeMap<String, Vec<PrInfo>> = BTreeMap::new();
     let versions = desktop
         .arch
@@ -164,10 +178,20 @@ pub fn watched(desktop: &DesktopState) -> impl Iterator<Item = (Watched, u64)> {
                 .or_insert_with(|| open_prs(desktop, remote));
             tip_of(listed, *pr)
         });
-    versions.into_iter().map(|((remote, root, pr), version)| {
+    let overlays = versions.into_iter().map(|((remote, root, pr), version)| {
         let key = ResourceKey::ArchOverlay { remote, root, pr };
         (Watched::Sidebar(key), version)
-    })
+    });
+    let parts = desktop
+        .arch
+        .held_parts()
+        .into_iter()
+        .map(|(remote, root, part)| {
+            let version = part_version(desktop, &remote, &root);
+            let key = ResourceKey::ArchPart { remote, root, part };
+            (Watched::Sidebar(key), version)
+        });
+    overlays.chain(parts).collect()
 }
 
 fn remote_of(desktop: &DesktopState, root: &str) -> Result<String, ErError> {
@@ -220,6 +244,22 @@ fn import_error(error: ArchError) -> ErError {
         kind,
         message: error.to_string(),
     }
+}
+
+pub fn mark(desktop: &DesktopState, root: &str, from: &str, to: &str) -> Result<(), ErError> {
+    let remote = remote_of(desktop, root)?;
+    desktop
+        .arch
+        .mark_on_purpose(&remote, root, from, to)
+        .map_err(|error| ErError {
+            kind: match error {
+                MarkError::NoMap | MarkError::NotOnMap { .. } => ErErrorKind::NotFound,
+                MarkError::TooBig(_) | MarkError::Shape(_) => ErErrorKind::Invalid,
+                MarkError::Unreadable(_) | MarkError::Write(_) => ErErrorKind::Refused,
+            },
+            message: error.to_string(),
+        })?;
+    Ok(())
 }
 
 pub fn compare(desktop: &DesktopState, root: &str, other_ref: &str) -> Result<(), ErError> {

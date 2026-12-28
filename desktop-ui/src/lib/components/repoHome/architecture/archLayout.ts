@@ -31,6 +31,7 @@ export interface TileModel extends Placed {
   label: string;
   files: number | null;
   outside: boolean;
+  door: boolean;
   docId: string | null;
   freshness: Freshness | null;
   flag: Upward | null;
@@ -91,6 +92,7 @@ export interface LayoutInput {
   metaRows?: number;
   hide?: readonly string[];
   layersDeclared?: boolean;
+  doors?: ReadonlySet<string>;
 }
 
 export interface Band {
@@ -207,12 +209,17 @@ export function orderBands(bands: readonly Band[], edges: readonly ArchEdge[], s
   return ordered;
 }
 
-function tileOf(id: string, part: ArchPart | undefined, outside: boolean): Omit<TileModel, keyof Placed> {
-  if (outside || !part) return { label: outsideLabel(id), files: null, outside: true, docId: null, freshness: null, flag: null };
-  return { label: part.label || id, files: part.files, outside: false, docId: part.docId, freshness: part.docFreshness, flag: null };
+function tileOf(id: string, part: ArchPart | undefined, outside: boolean, door: boolean): Omit<TileModel, keyof Placed> {
+  if (outside || !part) return { label: outsideLabel(id), files: null, outside: true, door: false, docId: null, freshness: null, flag: null };
+  return { label: part.label || id, files: door ? null : part.files, outside: false, door, docId: part.docId, freshness: part.docFreshness, flag: null };
 }
 
-function placeBands(bands: readonly Band[], parts: readonly ArchPart[], metrics: Metrics): { bands: BandModel[]; width: number; height: number } {
+function placeBands(
+  bands: readonly Band[],
+  parts: readonly ArchPart[],
+  metrics: Metrics,
+  doors: ReadonlySet<string>,
+): { bands: BandModel[]; width: number; height: number } {
   if (bands.length === 0) return { bands: [], width: 0, height: 0 };
   const byId = new Map<string, ArchPart>();
   for (const part of parts) if (!byId.has(part.id)) byId.set(part.id, part);
@@ -228,7 +235,7 @@ function placeBands(bands: readonly Band[], parts: readonly ArchPart[], metrics:
       const row = band.ids.slice(start, start + WRAP);
       const left = LABEL_W + PAD_X + (inner - (row.length * step - metrics.gapX)) / 2;
       row.forEach((id, at) => {
-        const look = tileOf(id, byId.get(id), band.outside);
+        const look = tileOf(id, byId.get(id), band.outside, doors.has(id));
         tiles.push({ id, x: left + at * step, y, w: metrics.tileW, h: metrics.tileH, band: index, ...look });
       });
       y += metrics.tileH + metrics.rowGap;
@@ -283,7 +290,7 @@ export function layoutMap(input: LayoutInput): MapLayout {
   const base = big ? BIG_METRICS : METRICS;
   const metaRows = Math.max(1, input.metaRows ?? 1);
   const metrics = { ...base, tileH: base.tileH + (metaRows - 1) * META_LINE };
-  const placed = placeBands(orderBands(grouped, edges), input.parts, metrics);
+  const placed = placeBands(orderBands(grouped, edges), input.parts, metrics, input.doors ?? new Set());
   const tiles = new Map(placed.bands.flatMap((band) => band.tiles).map((tile) => [tile.id, tile]));
   const ports = bypassPorts(input.findings);
   const bypass = new Set(ports.keys());
@@ -306,7 +313,7 @@ export function layoutMap(input: LayoutInput): MapLayout {
   });
   for (const call of calls) {
     const tile = tiles.get(call.from);
-    if (!tile || tile.outside || call.gone) continue;
+    if (!tile || tile.outside || tile.door || call.gone) continue;
     if (call.bypass || call.upward === "breaks") tile.flag = "breaks";
     else if (call.upward === "points" && tile.flag === null) tile.flag = "points";
   }

@@ -2,6 +2,7 @@ import type { ArchCompare } from "$lib/protocol/generated/ArchCompare";
 import type { ArchEdge } from "$lib/protocol/generated/ArchEdge";
 import type { ArchFileHit } from "$lib/protocol/generated/ArchFileHit";
 import type { ArchFinding } from "$lib/protocol/generated/ArchFinding";
+import type { ArchInside } from "$lib/protocol/generated/ArchInside";
 import type { ArchMap } from "$lib/protocol/generated/ArchMap";
 import type { ArchOverlay } from "$lib/protocol/generated/ArchOverlay";
 import type { ArchPart } from "$lib/protocol/generated/ArchPart";
@@ -252,4 +253,47 @@ export const ledgerLargeMap: ArchMap = {
   findings: [],
   prs: [],
   release: null,
+};
+
+const folder = (name: string, layer: string, files: number, rank: number, path = `src/ledger-core/${name}/**`): ArchPart => ({
+  ...part(`ledger-core/${name}`, name, layer, files),
+  rank,
+  paths: [path],
+});
+
+const door = (id: string, layer: string, rank: number): ArchPart => ({ ...part(id, id, layer, 0), rank, paths: [] });
+
+export const ledgerInside: ArchInside = {
+  repo: "northwind/ledger",
+  root: LEDGER_ROOT,
+  part: "ledger-core",
+  commit: "4f2c9a1d8e",
+  error: null,
+  folder: "src/ledger-core",
+  parts: [
+    folder("index.ts", "Entry", 1, 1, "src/ledger-core/index.ts"),
+    folder("posting", "Used by the entry", 38, 2),
+    folder("balances", "Used by the entry", 24, 2),
+    folder("chart", "Used by the entry", 21, 2),
+    folder("journal", "Deeper inside", 29, 3),
+    folder("periods", "Deeper inside", 17, 3),
+    door("api", "Called from", 0),
+    door("payments", "Called from", 0),
+    door("ledger-store", "Calls into", 4),
+  ],
+  doors: ["api", "payments", "ledger-store", "x-svc-postgres"],
+  edges: [
+    archEdge("api", "ledger-core/index.ts", 22),
+    archEdge("payments", "ledger-core/index.ts", 5),
+    archEdge("payments", "ledger-core/posting", 2, { sites: [{ path: "src/payments/settle.ts", line: 12 }] }),
+    archEdge("ledger-core/index.ts", "ledger-core/posting", 9),
+    archEdge("ledger-core/index.ts", "ledger-core/balances", 6),
+    archEdge("ledger-core/index.ts", "ledger-core/chart", 4),
+    archEdge("ledger-core/posting", "ledger-core/journal", 11),
+    archEdge("ledger-core/posting", "ledger-core/periods", 5),
+    archEdge("ledger-core/balances", "ledger-core/journal", 7),
+    archEdge("ledger-core/journal", "ledger-store", 12),
+    archEdge("ledger-core/balances", "ledger-store", 6),
+    archEdge("ledger-core/journal", "x-svc-postgres", 1),
+  ],
 };

@@ -33,6 +33,7 @@ export interface RepoRoute {
   show?: string;
   edge?: string;
   trace?: string;
+  open?: string;
   lens?: string;
   pr?: string;
   hide?: string;
@@ -41,7 +42,7 @@ export interface RepoRoute {
   full?: string;
 }
 
-const MAP_QUERY = ["edge", "trace", "lens", "pr", "hide", "only", "q", "full"] as const;
+const MAP_QUERY = ["edge", "trace", "open", "lens", "pr", "hide", "only", "q", "full"] as const;
 type MapQuery = Pick<RepoRoute, (typeof MAP_QUERY)[number]>;
 
 export type AppRoute =

@@ -27,7 +27,7 @@ pub use er_core::diff::DEFAULT_CONTEXT_LINES;
 pub use blame::{BlameEnd, BlameRequest, BlameSpan, LineAttribution};
 pub use snapshot::read_watched_snapshot_diff;
 pub use status::{
-    canonical_dir, delete_watched_file, discover_watched_files, git_log_branch,
+    canonical_dir, delete_watched_file, discover_watched_files, git_log_branch, read_repo_text,
     read_watched_file_content, replace_worktree_lines, CommitInfo, FileStatus, LineEdit, NumStat,
-    WatchedFile, Worktree,
+    RepoText, WatchedFile, Worktree,
 };

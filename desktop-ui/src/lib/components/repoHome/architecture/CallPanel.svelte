@@ -13,8 +13,11 @@
     change: MapChange | null;
     onchange: (patch: Patch) => void;
     onopenpr?: (pr: number, file?: string) => void;
+    onmark?: ((from: string, to: string) => void) | null;
+    marked?: boolean;
+    goto?: (id: string) => Patch;
   }
-  const { call, map, change, onchange, onopenpr = () => {} }: Props = $props();
+  const { call, map, change, onchange, onopenpr = () => {}, onmark = null, marked = false, goto = select }: Props = $props();
 
   const from = $derived(nameOf(call.from, map));
   const to = $derived(nameOf(call.to, map));
@@ -91,11 +94,18 @@
       {@const pr = change.pr}
       <button type="button" class={BUTTON} onclick={() => onopenpr(pr, call.sites[0]?.path)} data-testid="arch-call-open-diff">Open in the PR's diff</button>
     {/if}
-    <button type="button" class={BUTTON} onclick={() => onchange(select(call.from))}>Go to {from}</button>
-    <button type="button" class={BUTTON} onclick={() => onchange(select(call.to))}>Go to {to}</button>
+    <button type="button" class={BUTTON} onclick={() => onchange(goto(call.from))}>Go to {from}</button>
+    <button type="button" class={BUTTON} onclick={() => onchange(goto(call.to))}>Go to {to}</button>
   </div>
 
-  {#if call.bypass || call.upward === "breaks"}
-    <p class="m-0 text-[12.5px] text-fg-3">If this is on purpose, record it as an exception in architecture.json and the map stops flagging it.</p>
+  {#if marked}
+    <p class="m-0 text-[12.5px] text-fg-3" data-testid="arch-call-marked">Recorded as on purpose in architecture.json. The map no longer flags this call.</p>
+  {:else if call.bypass || call.upward}
+    <div class="flex flex-col items-start gap-1.5">
+      <p class="m-0 text-[12.5px] text-fg-3">If this is on purpose, record it as an exception in architecture.json and the map stops flagging it.</p>
+      {#if onmark}
+        <button type="button" class={BUTTON} onclick={() => onmark(call.from, call.to)} data-testid="arch-call-mark">Mark as on purpose</button>
+      {/if}
+    </div>
   {/if}
 </div>

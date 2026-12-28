@@ -26,6 +26,7 @@ export type { ArchFileHit } from "./protocol/generated/ArchFileHit";
 export type { ArchFiles } from "./protocol/generated/ArchFiles";
 export type { ArchFinding } from "./protocol/generated/ArchFinding";
 export type { ArchFindingKind } from "./protocol/generated/ArchFindingKind";
+export type { ArchInside } from "./protocol/generated/ArchInside";
 export type { ArchLayerMove } from "./protocol/generated/ArchLayerMove";
 export type { ArchMap } from "./protocol/generated/ArchMap";
 export type { ArchOverlay } from "./protocol/generated/ArchOverlay";

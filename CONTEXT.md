@@ -428,6 +428,18 @@ answered command or request allows. With inferred layers it only points up;
 only layers declared in `architecture.json` make it break a rule.
 _Avoid_: layering violation, back edge, reverse dependency
 
+**Exception**:
+An entry in `architecture.json`'s `rules.exceptions` that allows one call on
+the er Map, so it is neither a **Port bypass** nor an **Upward call**. "Mark as
+on purpose" writes one for the call it names.
+_Avoid_: allowlist entry, waiver, suppression
+
+**Inside a part**:
+The er Map drawn one level into a part: its folders and files, ranked by how
+far each is from the part's entry, with the parts around it drawn dashed above
+when they call in and below when it calls out. Those parts are its doors.
+_Avoid_: drill-down, sub-map, zoom
+
 **Change strip**:
 The sentence and row of items above the er Map in the PR and release
 **Map lenses**: what the change adds, removes, moves and breaks, each item a

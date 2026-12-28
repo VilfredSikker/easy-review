@@ -305,6 +305,7 @@ pub fn settings_command(command: wire::Command) -> Result<SettingsCommand, Box<w
         | wire::Command::ExtractArch { .. }
         | wire::Command::ImportArch { .. }
         | wire::Command::CompareArch { .. }
+        | wire::Command::MarkArchException { .. }
         | wire::Command::RefreshKnowledge { .. }
         | wire::Command::UndoSetupRun { .. }
         | wire::Command::SetRepoSetupSettings { .. }

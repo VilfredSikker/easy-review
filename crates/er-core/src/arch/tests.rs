@@ -484,3 +484,149 @@ fn a_folder_nothing_reaches_at_the_head_alone_is_newly_unreferenced() {
         .new_unreferenced
         .is_empty());
 }
+
+fn ledger_core() -> ArchFacts {
+    let doc = json!({
+        "format": FORMAT,
+        "model": {"source": "inferred"},
+        "parts": [
+            {"id": "api", "paths": ["api/**"]},
+            {"id": "core", "paths": ["core/**"]},
+            {"id": "store", "paths": ["store/**"]},
+        ],
+        "files": [
+            ["api/a.ts", "api", 10, 0, "", "js"],
+            ["core/index.ts", "core", 4, 0, "", "js"],
+            ["core/posting/a.ts", "core", 8, 0, "", "js"],
+            ["core/posting/b.ts", "core", 6, 0, "", "js"],
+            ["core/journal/j.ts", "core", 9, 0, "", "js"],
+            ["store/s.ts", "store", 5, 0, "", "js"],
+            ["core/posting/a.test.ts", "core", 3, 3, "", "js"],
+        ],
+        "externals": [{"id": "x-svc-stripe"}],
+        "edges": [
+            [0, 1, "import", 0, 5, null, [3]],
+            [0, 3, "import", 0, 1],
+            [1, 2, "import", 0, 3, null, [7, 9]],
+            [2, 4, "import", 0, 2],
+            [4, 5, "import", 0, 4],
+            [3, "x-svc-stripe", "net", 0, 2],
+            [6, 2, "import", 1, 9],
+        ],
+    });
+    parsed(&doc.to_string())
+}
+
+#[test]
+fn inside_a_part_draws_its_folders_by_depth_from_the_entry_with_the_parts_around_as_doors() {
+    let found = inside(&ledger_core(), "core").unwrap();
+    assert_eq!(found.folder, "core");
+    let rows: Vec<(&str, &str, &str, u64, &str)> = found
+        .parts
+        .iter()
+        .map(|p| {
+            let layer = INSIDE_LAYERS[p.rank];
+            (
+                p.id.as_str(),
+                p.name.as_str(),
+                p.path.as_str(),
+                p.files,
+                layer,
+            )
+        })
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            ("core/index.ts", "index.ts", "core/index.ts", 1, "Entry"),
+            (
+                "core/journal",
+                "journal",
+                "core/journal/**",
+                1,
+                "Deeper inside"
+            ),
+            (
+                "core/posting",
+                "posting",
+                "core/posting/**",
+                2,
+                "Used by the entry"
+            ),
+        ]
+    );
+    let doors: Vec<(&str, &str)> = found
+        .doors
+        .iter()
+        .map(|d| (d.id.as_str(), INSIDE_LAYERS[d.rank]))
+        .collect();
+    assert_eq!(
+        doors,
+        [
+            ("api", "Called from"),
+            ("store", "Calls into"),
+            ("x-svc-stripe", "Calls into")
+        ]
+    );
+    let links: Vec<(&str, &str, u64)> = found
+        .links
+        .iter()
+        .map(|l| (l.from.as_str(), l.to.as_str(), l.references))
+        .collect();
+    assert_eq!(
+        links,
+        [
+            ("api", "core/index.ts", 5),
+            ("api", "core/posting", 1),
+            ("core/index.ts", "core/posting", 3),
+            ("core/journal", "store", 4),
+            ("core/posting", "core/journal", 2),
+            ("core/posting", "x-svc-stripe", 2),
+        ]
+    );
+    let sites: Vec<(&str, u64)> = found.links[2]
+        .sites
+        .iter()
+        .map(|s| (s.path.as_str(), s.line))
+        .collect();
+    assert_eq!(sites, [("core/index.ts", 7), ("core/index.ts", 9)]);
+}
+
+#[test]
+fn a_part_with_no_files_has_no_inside() {
+    assert!(inside(&ledger_core(), "missing").is_none());
+}
+
+#[test]
+fn an_exception_names_parts_by_their_model_id_and_outside_systems_by_their_kind() {
+    let facts = parsed(DECLARED);
+    let names = exception_names(&facts, "web", "x-svc-stripe").unwrap();
+    assert_eq!(
+        (names.from.as_str(), names.to.as_str()),
+        ("web", "service:stripe")
+    );
+    let names = exception_names(&facts, "ledger", "x-disk").unwrap();
+    assert_eq!(names.to, "disk");
+    assert!(exception_names(&facts, "nowhere", "x-disk").is_none());
+    assert!(exception_names(&facts, "web", "x-disk").is_none());
+    assert!(exception_names(&facts, "x-svc-stripe", "web").is_none());
+}
+
+#[test]
+fn an_added_exception_stops_the_map_flagging_that_call() {
+    let mut facts = parsed(DECLARED);
+    let flagged = |facts: &ArchFacts| {
+        findings(facts)
+            .port_bypasses
+            .iter()
+            .any(|b| b.from == "web" && b.to == "x-svc-stripe")
+    };
+    assert!(flagged(&facts));
+    facts.add_exceptions(r#"{"rules": {"exceptions": [{"from": "web", "to": "service:stripe"}]}}"#);
+    assert!(!flagged(&facts));
+    let call = links(&facts)
+        .into_iter()
+        .find(|l| l.from == "web" && l.to == "x-svc-stripe")
+        .unwrap();
+    assert!(call.allowed);
+}

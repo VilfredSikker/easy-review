@@ -137,6 +137,9 @@ pub fn fetch(desktop: &DesktopState, key: ResourceKey) -> Result<Versioned<Resou
             root,
             query,
         } => super::arch::files(desktop, remote, root, query),
+        ResourceKey::ArchPart { remote, root, part } => {
+            super::arch::inside(desktop, remote, root, part)
+        }
         ResourceKey::RepoFindings { remote } => {
             super::repo_findings::repo_findings(desktop, remote)
         }
@@ -196,6 +199,9 @@ pub fn version(desktop: &DesktopState, key: ResourceKey) -> Result<ResourceVersi
         }
         ResourceKey::ArchFiles { remote, root, .. } => {
             super::arch::files_version(desktop, remote, root)
+        }
+        ResourceKey::ArchPart { remote, root, .. } => {
+            super::arch::part_version(desktop, remote, root)
         }
         ResourceKey::RepoFindings { remote } => super::repo_findings::version(desktop, remote),
         ResourceKey::RepoHead { root } => super::repo_head::version(desktop, root),
@@ -408,6 +414,9 @@ pub fn send(desktop: &DesktopState, command: Command) -> Result<Ack, ErError> {
         Command::ImportArch { root, json } => super::arch::import(desktop, &root, &json)?,
         Command::CompareArch { root, other_ref } => {
             super::arch::compare(desktop, &root, &other_ref)?;
+        }
+        Command::MarkArchException { root, from, to } => {
+            super::arch::mark(desktop, &root, &from, &to)?;
         }
         Command::UndoSetupRun { remote, run_id } => {
             super::setup::undo_run(desktop, &remote, &run_id)?;

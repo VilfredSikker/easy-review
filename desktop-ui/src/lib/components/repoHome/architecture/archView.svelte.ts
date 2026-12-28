@@ -1,6 +1,7 @@
 import type { Ack } from "$lib/protocol/generated/Ack";
 import type { ArchCompare } from "$lib/protocol/generated/ArchCompare";
 import type { ArchFiles } from "$lib/protocol/generated/ArchFiles";
+import type { ArchInside } from "$lib/protocol/generated/ArchInside";
 import type { ArchMap } from "$lib/protocol/generated/ArchMap";
 import type { ArchOverlay } from "$lib/protocol/generated/ArchOverlay";
 import type { Command } from "$lib/protocol/generated/Command";
@@ -32,6 +33,7 @@ const PLAIN: ArchShown = { lens: "map", pr: null };
 export class ArchView {
   comparedAt = $state<string | null>(null);
   failure = $state<string | null>(null);
+  marked = $state<string | null>(null);
 
   constructor(
     private readonly backend: ArchBackend,
@@ -84,6 +86,13 @@ export class ArchView {
     return held?.kind === "arch_files" ? held : null;
   }
 
+  inside(part: string | null): ArchInside | null {
+    const { remote, root } = this.where();
+    if (part === null || !this.ready || remote === null) return null;
+    const held = this.backend.resources.read({ kind: "arch_part", remote, root, part })?.value;
+    return held?.kind === "arch_part" ? held : null;
+  }
+
   get compare(): ArchCompare | null {
     return this.compareOn ? (this.map?.compare ?? null) : null;
   }
@@ -123,6 +132,11 @@ export class ArchView {
     const { remote, root } = this.where();
     if (remote === null || docIds.length === 0) return;
     await this.run({ kind: "refresh_knowledge", remote, root, docIds });
+  }
+
+  async markOnPurpose(from: string, to: string): Promise<void> {
+    this.marked = null;
+    if (await this.run({ kind: "mark_arch_exception", root: this.where().root, from, to })) this.marked = `${from}>${to}`;
   }
 
   async importJson(json: string): Promise<void> {
