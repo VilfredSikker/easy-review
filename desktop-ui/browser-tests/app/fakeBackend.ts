@@ -467,10 +467,23 @@ export function installFakeBackend(scenario: FakeScenario): void {
     return { changed: [], created: "0" };
   }
 
+  const EXPORTED_REVIEW = [
+    "# Review: northwind/ledger",
+    "",
+    "### src/ledger/post.ts:12 — Question (open)",
+    "Why does posting round before it converts?",
+    "",
+    "### src/ledger/post.ts:40 — Note (open)",
+    "Reads the rate twice.",
+    "",
+  ].join("\n");
+
   function answer(cmd: string, args: { path?: string; cacheKey?: string } | undefined) {
     if (cmd === "line_commits") return { path: args?.path, cache_key: args?.cacheKey, commits: [], added: [], deleted: [] };
     if (cmd === "browser_present") return { pagesPreserved: true };
     if (cmd === "browser_lease_acquire") return { lease: 1, pagesPreserved: true };
+    if (cmd === "export_review") return EXPORTED_REVIEW;
+    if (cmd === "export_review_to_file") return "/work/northwind/ledger/review.md";
     return null;
   }
 

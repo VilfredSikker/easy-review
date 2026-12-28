@@ -62,6 +62,11 @@ export async function openApp(
   const errors: string[] = [];
   const page = await browser.newPage({ viewport: { width: 1200, height: 700 } });
   page.on("pageerror", (e) => errors.push(process.env.ER_STACK ? String(e.stack) : e.message));
+  page.on("console", (message) => {
+    if (message.type() !== "error") return;
+    const text = message.text();
+    errors.push(`console.error: ${process.env.ER_STACK ? text : text.split("\n")[0]}`);
+  });
   await page.exposeFunction("__fakeTourModeSent", () => {
     tourModeSends += 1;
     errors.push('set_diff_mode {mode: "tour"} was sent');

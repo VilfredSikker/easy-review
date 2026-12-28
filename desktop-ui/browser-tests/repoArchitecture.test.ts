@@ -677,19 +677,37 @@ describe("repo architecture page", () => {
   it("hides layers and dims everything a finding does not name, replacing history", async () => {
     await open();
     await page.getByTestId("arch-layer-chip").filter({ hasText: "Front ends" }).click();
-    await page.waitForURL(server.url("/repo/ledger/architecture?hide=Front+ends"));
+    await page.waitForURL(server.url("/repo/ledger/architecture?hide=layer%3AFront+ends"));
     expect(await page.getByTestId("arch-row-label").allTextContents()).toEqual(["Service", "Domain", "Storage", "Outside systems"]);
     expect(await tile("web").count()).toBe(0);
 
     await page.getByTestId("arch-finding-chip").filter({ hasText: "Skips a port" }).click();
-    await page.waitForURL(server.url("/repo/ledger/architecture?hide=Front+ends&only=port_bypass"));
+    await page.waitForURL(server.url("/repo/ledger/architecture?hide=layer%3AFront+ends&only=port_bypass"));
     expect(await tile("payments").getAttribute("class")).not.toContain("dim");
     expect(await tile("api").getAttribute("class")).toContain("dim");
 
     await page.getByTestId("arch-finding-show").first().click();
     await page.waitForURL((url) => url.searchParams.get("edge") === "mobile>x-svc-stripe");
     await page.goBack();
-    await page.waitForURL(server.url("/repo/ledger/architecture?hide=Front+ends&only=port_bypass"));
+    await page.waitForURL(server.url("/repo/ledger/architecture?hide=layer%3AFront+ends&only=port_bypass"));
+    expect(app.errors).toEqual([]);
+  }, 60_000);
+
+  it("keeps a layer named Outside systems apart from the outside band, hiding each on its own", async () => {
+    const gateway = { ...ledgerMap.parts[6], id: "stripe-gateway", label: "stripe-gateway", layer: "Outside systems", rank: 9, paths: ["src/stripe-gateway/**"] };
+    await open({ ...ledgerMap, parts: [...ledgerMap.parts, gateway], edges: [...ledgerMap.edges, archEdge("stripe-gateway", "x-svc-stripe", 3)] });
+    const chips = page.getByTestId("arch-layer-chip").filter({ hasText: "Outside systems" });
+    expect(await chips.count()).toBe(2);
+    await chips.first().click();
+    await page.waitForURL(server.url("/repo/ledger/architecture?hide=layer%3AOutside+systems"));
+    expect(await tile("stripe-gateway").count()).toBe(0);
+    expect(await tile("x-svc-stripe").count()).toBe(1);
+    await chips.first().click();
+    await page.waitForURL(server.url("/repo/ledger/architecture"));
+    await chips.last().click();
+    await page.waitForURL(server.url("/repo/ledger/architecture?hide=outside"));
+    expect(await tile("stripe-gateway").count()).toBe(1);
+    expect(await tile("x-svc-stripe").count()).toBe(0);
     expect(app.errors).toEqual([]);
   }, 60_000);
 
@@ -726,7 +744,7 @@ describe("repo architecture page", () => {
   }, 60_000);
 
   it("finds a part in a hidden layer, shows its layer again, and clears the search on Escape", async () => {
-    await open(ledgerMap, {}, "/repo/ledger/architecture?hide=Front+ends");
+    await open(ledgerMap, {}, "/repo/ledger/architecture?hide=layer%3AFront+ends");
     await page.keyboard.press("/");
     await page.keyboard.type("mobile");
     await page.getByTestId("arch-search-list").waitFor();

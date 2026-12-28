@@ -193,4 +193,12 @@ describe("pages and the URL", () => {
     await page.waitForURL(server.url("/pr/1/export"));
     expect(app.errors).toEqual([]);
   }, 60_000);
+
+  it("previews the exported review on the Export page and counts its items", async () => {
+    await open("/pr/1/export");
+    const view = page.getByRole("region", { name: "Export review" });
+    await view.getByText("2 items").waitFor();
+    expect(await view.locator(".ex-md").textContent()).toContain("Why does posting round before it converts?");
+    expect(app.errors).toEqual([]);
+  }, 60_000);
 });

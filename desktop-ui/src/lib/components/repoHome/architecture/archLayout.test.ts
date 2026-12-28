@@ -3,7 +3,7 @@ import type { ArchEdge } from "$lib/protocol/generated/ArchEdge";
 import type { ArchPart } from "$lib/protocol/generated/ArchPart";
 import { prChange, releaseChange } from "./archChange";
 import { archEdge, archFinding, ledgerCompare, ledgerLargeMap, ledgerMap, ledgerOverlay, ledgerPrOverlay } from "./archFixture";
-import { BIG_METRICS, bypassKeys, layoutMap, lineWeight, META_LINE, METRICS, orderBands, OUTSIDE_ROW, outsideLabel, upwardOf, WRAP } from "./archLayout";
+import { BIG_METRICS, bypassKeys, layerKey, layoutMap, lineWeight, META_LINE, METRICS, orderBands, OUTSIDE_ROW, outsideLabel, upwardOf, WRAP } from "./archLayout";
 import { clipText, compareNote, joinNames, legendItems, mapStatus, metaRowCount, nameOf, overlayNote, partsText, referencesText, reviewTold, tileBadges, tileMeta } from "./archText";
 
 const layout = layoutMap(ledgerMap);
@@ -195,14 +195,33 @@ describe("layoutMap", () => {
 
 describe("hidden layers and calls", () => {
   it("leaves a hidden layer's band out but still lists every layer", () => {
-    const hidden = layoutMap({ ...ledgerMap, hide: ["Front ends", OUTSIDE_ROW] });
+    const hidden = layoutMap({ ...ledgerMap, hide: [layerKey("Front ends"), "outside"] });
     expect(hidden.bands.map((band) => band.label)).toEqual(["Service", "Domain", "Storage"]);
-    expect(hidden.layers).toEqual(["Front ends", "Service", "Domain", "Storage", OUTSIDE_ROW]);
+    expect(hidden.layers.map((layer) => layer.label)).toEqual(["Front ends", "Service", "Domain", "Storage", OUTSIDE_ROW]);
     expect(hidden.lines.some((drawn) => drawn.from === "web")).toBe(false);
   });
 
+  it("keeps a layer named like the outside band apart from it, by key", () => {
+    const named = { ...ledgerMap, parts: [...ledgerMap.parts, part("stripe-gateway", OUTSIDE_ROW, 9)], edges: [...ledgerMap.edges, archEdge("stripe-gateway", "x-svc-stripe", 3)] };
+    const shown = layoutMap(named);
+    expect(shown.layers.map((layer) => layer.label).filter((label) => label === OUTSIDE_ROW)).toHaveLength(2);
+    expect(new Set(shown.layers.map((layer) => layer.key)).size).toBe(shown.layers.length);
+    const noLayer = layoutMap({ ...named, hide: [layerKey(OUTSIDE_ROW)] });
+    expect(noLayer.bands.filter((band) => band.label === OUTSIDE_ROW).map((band) => band.outside)).toEqual([true]);
+    expect(tiles(noLayer).some((held) => held.id === "stripe-gateway")).toBe(false);
+    const noOutside = layoutMap({ ...named, hide: ["outside"] });
+    expect(noOutside.bands.filter((band) => band.label === OUTSIDE_ROW).map((band) => band.outside)).toEqual([false]);
+    expect(tile("stripe-gateway", noOutside)).toBeDefined();
+  });
+
+  it("hides parts with no layer under the Unlayered key", () => {
+    const loose = layoutMap({ parts: [part("loose", ""), part("kept", "Domain")], edges: [], findings: [], hide: [layerKey("")] });
+    expect(loose.bands.map((band) => band.label)).toEqual(["Domain"]);
+    expect(loose.layers).toContainEqual({ key: layerKey("Unlayered"), label: "Unlayered" });
+  });
+
   it("keeps every call with its port, drawn or not", () => {
-    const { calls } = layoutMap({ ...ledgerMap, hide: ["Front ends"], addedEdges: ledgerOverlay.newEdges });
+    const { calls } = layoutMap({ ...ledgerMap, hide: [layerKey("Front ends")], addedEdges: ledgerOverlay.newEdges });
     expect(calls).toHaveLength(ledgerMap.edges.length + 1);
     expect(calls.find((call) => call.from === "mobile" && call.to === "x-svc-stripe")).toMatchObject({ bypass: true, port: "payments" });
     expect(calls.find((call) => call.from === "payments" && call.to === "ledger-store")).toMatchObject({ added: true, bypass: false, port: null });

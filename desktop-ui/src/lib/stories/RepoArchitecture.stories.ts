@@ -45,7 +45,7 @@ export const WhatItReaches: Story = { args: { backend: backend(ledgerMap), start
 
 export const BypassSelected: Story = { args: { backend: backend(ledgerMap), start: { edge: { from: "mobile", to: "x-svc-stripe" } } } };
 
-export const OnlyPortBypasses: Story = { args: { backend: backend(ledgerMap), start: { only: ["port_bypass"], hide: ["Front ends"] } } };
+export const OnlyPortBypasses: Story = { args: { backend: backend(ledgerMap), start: { only: ["port_bypass"], hide: ["layer:Front ends"] } } };
 
 export const FullScreen: Story = { args: { backend: backend(ledgerLargeMap), start: { full: true, part: "reconciliation" } } };
 
