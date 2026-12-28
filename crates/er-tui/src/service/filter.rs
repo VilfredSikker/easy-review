@@ -1,4 +1,4 @@
-use er_service::front_end::filter::FILTER_PRESETS;
+use er_service::front_end::filter::{read_filter_expr, FILTER_PRESETS};
 use er_service::front_end::TabKey;
 use er_service::TabContent;
 
@@ -92,7 +92,7 @@ pub fn filter(
                 "Filter cleared".into()
             } else {
                 let (visible, total) = (state.visible(content).len(), content.diff.files.len());
-                format!("Filter: {expr} ({visible}/{total})")
+                format!("Filter: {expr} ({visible}/{total}){}", unread_note(expr))
             });
             view.input_mode = Mode::Normal;
         }
@@ -107,6 +107,14 @@ pub fn filter(
         _ => {}
     }
     done
+}
+
+fn unread_note(expr: &str) -> String {
+    let unread = read_filter_expr(expr).unread;
+    if unread.is_empty() {
+        return String::new();
+    }
+    format!(" · not read: {}", unread.join(", "))
 }
 
 pub fn history(
@@ -135,7 +143,7 @@ pub fn history(
             if let Some(expr) = expr {
                 let state = view.tab_mut(key, content);
                 done.selected = state.apply_filter(content, &expr, shown);
-                done.notice = Some(format!("Filter: {expr}"));
+                done.notice = Some(format!("Filter: {expr}{}", unread_note(&expr)));
             }
         }
         _ => {}

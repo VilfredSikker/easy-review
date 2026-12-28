@@ -14,4 +14,4 @@ The alternative was to have the review flow rewrite `triage.json` when it finish
 
 - A review of an older diff adds nothing: an overlay from another diff would be a less precise verdict, not a more precise one.
 - Resolving or dropping findings changes the overlay on the next build, so "Fix 2 high findings" counts down as the reader works.
-- The overlay lives in the annotations resource that `er-service` serves to the desktop (ADR 0072). The TUI still shows triage as written; giving it the same view means moving the derivation into `er-engine`.
+- The overlay lives in the annotations resource that `er-service` serves to the desktop (ADR 0072). The TUI still shows triage as written; giving it the same view means moving the derivation into `er-service`, where the TUI reads it in-process (ADR 0073).

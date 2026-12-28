@@ -393,6 +393,75 @@ exit faults.empty? ? 0 : 1
 RB
   check "CI pins its actions, reads only, and runs in full on a push to staging" \
     ruby "$work/ci-pins.rb" "$root/.github/workflows/ci.yml" "$root/.github/actions/tauri-linux-deps/action.yml"
+
+  cat >"$work/apt-steps.rb" <<'RB'
+require "yaml"
+steps = YAML.load_file(ARGV[0]).dig("runs", "steps")
+dir = ARGV[1]
+cache = steps.find { |step| step["uses"].to_s.include?("cache-apt-pkgs-action") }
+File.write("#{dir}/key.sh", steps.find { |step| step["id"] == "key" }["run"])
+File.write("#{dir}/fallback.sh", steps.last["run"])
+File.write("#{dir}/cache-with", "#{cache["with"]["packages"]}|#{cache["with"]["version"]}")
+RB
+  apt_dir="$work/apt"
+  mkdir -p "$apt_dir/bin"
+  check "the composite action's apt steps can be read" \
+    ruby "$work/apt-steps.rb" "$root/.github/actions/tauri-linux-deps/action.yml" "$apt_dir"
+  cat >"$apt_dir/bin/sudo" <<'SH'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$APT_LOG"
+SH
+  cat >"$apt_dir/bin/pkg-config" <<'SH'
+#!/usr/bin/env bash
+[ -z "${STILL_MISSING:-}" ] && [ -s "$APT_LOG" ]
+SH
+  chmod +x "$apt_dir/bin/sudo" "$apt_dir/bin/pkg-config"
+  apt_keys_on_image_and_packages() {
+    [ "$(cat "$apt_dir/cache-with")" = '${{ steps.key.outputs.packages }}|${{ steps.key.outputs.image }}' ] || return 1
+    : >"$apt_dir/out"
+    GITHUB_OUTPUT="$apt_dir/out" ImageOS=ubuntu24 ImageVersion=20261220.1 "$shell" "$apt_dir/key.sh" || return 1
+    grep -qx 'image=ubuntu24-20261220.1' "$apt_dir/out" && grep -q '^packages=.*libwebkit2gtk-4.1-dev' "$apt_dir/out"
+  }
+  check "the apt cache is keyed on the runner image and the package list" apt_keys_on_image_and_packages
+  apt_installs_on_an_empty_cache() {
+    local packages
+    packages="$(sed -n 's/^packages=//p' "$apt_dir/out")"
+    : >"$apt_dir/log"
+    PATH="$apt_dir/bin:$PATH" APT_LOG="$apt_dir/log" PACKAGES="$packages" "$shell" -e "$apt_dir/fallback.sh" >/dev/null || return 1
+    [ "$(cat "$apt_dir/log")" = "apt-get install -y -qq --no-install-recommends $packages" ]
+  }
+  check "an empty apt cache falls back to installing the same packages" apt_installs_on_an_empty_cache
+  apt_skips_install_on_a_hit() {
+    printf 'restored\n' >"$apt_dir/log"
+    PATH="$apt_dir/bin:$PATH" APT_LOG="$apt_dir/log" PACKAGES="x" "$shell" -e "$apt_dir/fallback.sh" >/dev/null || return 1
+    [ "$(cat "$apt_dir/log")" = "restored" ]
+  }
+  check "a restored apt cache installs nothing" apt_skips_install_on_a_hit
+  apt_reports_libraries_still_missing() {
+    : >"$apt_dir/log"
+    local output
+    if output="$(PATH="$apt_dir/bin:$PATH" APT_LOG="$apt_dir/log" PACKAGES="x" STILL_MISSING=1 "$shell" -e "$apt_dir/fallback.sh" 2>&1)"; then
+      return 1
+    fi
+    printf '%s\n' "$output" | grep -q '^::error::'
+  }
+  check "an install that leaves the libraries missing fails with an error" apt_reports_libraries_still_missing
+
+  cat >"$work/herdr.rb" <<'RB'
+require "yaml"
+job = YAML.load_file(ARGV[0])["jobs"]["herdr-plugin"]
+rows = job.dig("strategy", "matrix", "include") || []
+mac = rows.find { |row| row["os"].to_s.start_with?("macos") }
+faults = []
+faults << "the herdr plugin tests do not run on macOS" unless mac && job["runs-on"] == "${{ matrix.os }}"
+faults << "the macOS herdr run does not use /bin/bash 3" unless mac && mac["bash"] == "/bin/bash" && mac["bash_major"].to_s == "3"
+env = job["steps"].find { |step| step["run"].to_s.include?("npm test") }&.fetch("env", {}) || {}
+faults << "the herdr test step does not pass the bash to the tests" unless env["HERDR_TEST_BASH"] == "${{ matrix.bash }}" && env["HERDR_TEST_BASH_MAJOR"] == "${{ matrix.bash_major }}"
+puts faults
+exit faults.empty? ? 0 : 1
+RB
+  check "CI runs the herdr plugin tests under macOS's /bin/bash 3.2" \
+    ruby "$work/herdr.rb" "$root/.github/workflows/ci.yml"
 else
   echo "skip: no ruby for the workflow test"
 fi

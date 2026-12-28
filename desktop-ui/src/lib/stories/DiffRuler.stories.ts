@@ -44,6 +44,7 @@ function file(i: number): FileView {
     reviewed: i % 5 === 1,
     compacted: false,
     risk: null,
+    risk_tier: "ai",
     finding_count: i % 7 === 3 ? 1 : 0,
     comment_count: i % 6 === 2 ? 2 : 0,
     question_count: 0,

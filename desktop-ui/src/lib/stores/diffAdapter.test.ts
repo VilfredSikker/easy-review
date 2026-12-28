@@ -9,7 +9,7 @@ import type { ResourceKey } from "$lib/protocol/generated/ResourceKey";
 import type { TabDiff } from "$lib/protocol/generated/TabDiff";
 import type { Hunk } from "$lib/protocol/generated/Hunk";
 import type { PageView, FileView, ThreadView } from "$lib/pageTypes";
-import { DiffAdapter, diffKey, prStale, tabIsStale, wireDiffCommand, type DiffSlice, type HunkSource } from "./diffAdapter";
+import { DiffAdapter, diffKey, prStale, sliceFromResource, tabIsStale, wireDiffCommand, type DiffSlice, type HunkSource } from "./diffAdapter";
 import { ResourceStore } from "./resourceStore";
 import { perfState } from "$lib/perf/recorder";
 import { restoreProfileSwitch, useProfileSwitch } from "$lib/perf/testSupport";
@@ -240,6 +240,14 @@ describe("DiffAdapter", () => {
       ["exit_history", {}, "exit_history"],
     ];
     for (const [command, args, kind] of cases) expect(wireDiffCommand(command, args, KEY)?.kind).toBe(kind);
+  });
+});
+
+describe("the filter segments the backend could not read", () => {
+  it("passes them through, and reads an absent list as none", () => {
+    const unread = ["kind:bogus", "[oops"];
+    expect(sliceFromResource(tabDiff({ filter: "kind:bogus,[oops", filter_unread: unread }), null).filter_unread).toEqual(unread);
+    expect(sliceFromResource(tabDiff(), null).filter_unread).toEqual([]);
   });
 });
 

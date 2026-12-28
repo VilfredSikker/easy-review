@@ -191,3 +191,22 @@ fn the_filter_runs_on_the_view_state() {
         }
     }
 }
+
+#[test]
+fn a_filter_segment_that_does_not_read_is_named_in_the_notice() {
+    let storage = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+    let repo = fixture(3);
+    er_store::root::with_process_test_storage_root(storage.path(), || {
+        let mut shell = start(&path_of(&repo), storage.path(), None);
+        let mut codes = vec![KeyCode::Char('f')];
+        codes.extend(typed("kind:bogus,f00"));
+        codes.push(KeyCode::Enter);
+        for code in codes {
+            shell.handle_key(key(code));
+            settle(&mut shell, |shell| shell.in_flight() == 0);
+        }
+        let notice = shell.view().notification.clone().unwrap_or_default();
+        assert!(notice.ends_with(" · not read: kind:bogus"), "{notice}");
+        assert!(notice.starts_with("Filter: kind:bogus,f00 ("), "{notice}");
+    });
+}

@@ -11,6 +11,7 @@
   import {
     globProblem,
     ignoreSuggestions,
+    literalGlobWarning,
     projectLocation,
     saveTracker,
     sizeLimitCommit,
@@ -36,6 +37,11 @@
   const maxDiffKb = $derived(project.auto_triage_max_diff_kb ?? 0);
   const ignoreGlobs = $derived(project.review_ignore_globs ?? []);
   const suggestions = $derived(ignoreSuggestions(ignoreGlobs));
+  const addWarning = $derived(literalGlobWarning(addGlob));
+  const addHint = $derived.by(() => {
+    if (globError) return `glob-error-${project.id}`;
+    return addWarning ? `glob-warning-${project.id}` : undefined;
+  });
   const limitOn = $derived(maxDiffKb > 0 || limitOpening);
   let limitText = $derived(maxDiffKb === 0 ? "" : String(maxDiffKb));
 
@@ -152,8 +158,12 @@
     {#if ignoreGlobs.length > 0}
       <ul class="w-full -mx-1.5 grid" aria-label="Ignored paths">
         {#each ignoreGlobs as glob, index (glob + index)}
+          {@const literal = literalGlobWarning(glob)}
           <li class="group flex items-center gap-2 h-[26px] pl-1.5 rounded-[5px] font-mono text-xs text-fg-2 hover:bg-hover">
             <span class="flex-1 truncate" title={glob}>{glob}</span>
+            {#if literal}
+              <span class="shrink-0 font-sans text-[11px] text-warning" title={literal}>Literal</span>
+            {/if}
             <button
               type="button"
               class="w-[26px] h-[26px] grid place-items-center rounded-[5px] text-[15px] leading-none text-fg-3 outline-none hover:text-risk-high focus-visible:ring-2 focus-visible:ring-accent/40"
@@ -179,7 +189,7 @@
         class={INPUT_CLASS}
         aria-label="Pattern to ignore"
         aria-invalid={!!globError}
-        aria-describedby={globError ? `glob-error-${project.id}` : undefined}
+        aria-describedby={addHint}
         placeholder="*.lock, dist/**, **/*.pem, or a file name"
         bind:value={addGlob}
         oninput={() => (globError = null)}
@@ -189,6 +199,8 @@
     </form>
     {#if globError}
       <p id="glob-error-{project.id}" class="m-0 -mt-1 text-xs text-error">{globError}</p>
+    {:else if addWarning}
+      <p id="glob-warning-{project.id}" class="m-0 -mt-1 text-xs text-warning">{addWarning}</p>
     {/if}
     {#if suggestions.length > 0}
       <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Common noise to ignore">
