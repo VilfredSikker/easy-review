@@ -31,7 +31,7 @@ actor and one app registry, each started on first use.
 - **View state is the TUI's own.** `TuiView` holds, per tab key, the
   selection, cursor, scroll, panel, layers, filter, layout widths and text
   areas, and app wide the input mode and the overlay. Navigation runs on it
-  through `er_engine::navigation`. `session.json` is its file: saved from the
+  through `er_service::front_end::navigation`. `session.json` is its file: saved from the
   `TuiView` beside the tab's branch diff hash, restored only on the same hash.
 - **Nothing on the loop waits on an actor.** Commands go out with `post`,
   replies are drained each tick, and an event from any actor or the registry
@@ -50,11 +50,10 @@ actor and one app registry, each started on first use.
 
 ## Consequences
 
-- er-engine has had no App and no `ui` feature since P77; er-engine's
-  manifest test keeps the feature from coming back. er-tui's manifest test
-  holds its er-engine lines to `default-features = false`, and the own-graph
-  check (`cargo check -p er-tui --all-targets`) fails if a module relies on
-  an engine feature that only another crate turns on.
+- The App and its `ui` feature went with the engine crate, which is deleted
+  (ADR 0098). The own-graph check (`cargo check -p er-tui --all-targets`)
+  fails if a module relies on an er-service feature that only another crate
+  turns on (ADR 0202).
 - A source scan walks `crates/er-tui/src` and keeps every module from naming
   the App, from calling `send_and_wait` or `recv_timeout`, from writing or
   discovering settings itself, and from starting a thread. Four threads are
@@ -72,8 +71,8 @@ actor and one app registry, each started on first use.
   er-service and er-protocol among workspace crates, so a new engine call has
   to pass a reviewed service function.
 - A write guard (`crates/er-tui/tests/writes.rs`) fails on a module that
-  calls a write it names: the git and GitHub ports, er-github, er-store,
-  er-engine's writers and `std::fs`. It exempts `crates/er-tui/src/service/session.rs`'s save,
+  calls a write it names: the git and GitHub ports, er-github, er-store
+  and `std::fs`. It exempts `crates/er-tui/src/service/session.rs`'s save,
   `update.rs`'s archive and binary, `crates/er-tui/src/service/shell.rs`'s first-launch notice
   (a one-time import of legacy projects) and `main.rs`'s `er uninstall`,
   which runs with no service. A git push whose result a match arm or a

@@ -3,24 +3,26 @@ description: Install the system libraries er-desktop links against, restored fro
 runs:
   using: composite
   steps:
+    - id: key
+      shell: bash
+      run: |
+        echo "packages=libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev patchelf libxdo-dev libssl-dev pkg-config" >> "$GITHUB_OUTPUT"
+        echo "image=${ImageOS:-unknown}-${ImageVersion:-unknown}" >> "$GITHUB_OUTPUT"
     - shell: bash
       run: sudo apt-get update -qq
     # ADR 0202
     - uses: awalsh128/cache-apt-pkgs-action@553a35bb8ebd9fcabcb1c9451aa4c98e1b4ca8a9 # v1
       with:
-        packages: >-
-          libwebkit2gtk-4.1-dev
-          libgtk-3-dev
-          libayatana-appindicator3-dev
-          librsvg2-dev
-          patchelf
-          libxdo-dev
-          libssl-dev
-          pkg-config
-        version: 2
+        packages: ${{ steps.key.outputs.packages }}
+        version: ${{ steps.key.outputs.image }}
     - shell: bash
+      env:
+        PACKAGES: ${{ steps.key.outputs.packages }}
       run: |
-        if ! pkg-config --exists webkit2gtk-4.1 gtk+-3.0; then
-          echo "::error::Tauri libraries missing after the apt cache step; bump 'version' in .github/actions/tauri-linux-deps/action.yml"
-          exit 1
+        if pkg-config --exists webkit2gtk-4.1 gtk+-3.0; then
+          exit 0
         fi
+        echo "::warning::Tauri libraries missing after the apt cache step; installing them with apt-get"
+        read -r -a packages <<< "$PACKAGES"
+        sudo apt-get install -y -qq --no-install-recommends "${packages[@]}"
+        pkg-config --exists webkit2gtk-4.1 gtk+-3.0

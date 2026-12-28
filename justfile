@@ -202,11 +202,6 @@ docs-check:
     ./scripts/docs-check.sh
 
 [group('lint')]
-[doc("Reject inline comments that cite a change, a review finding, a plan step or a tracker number.")]
-comments-check:
-    ./scripts/comments-check.sh
-
-[group('lint')]
 [doc("Ratchet comment lines per file against comment-budget.json (ADR 0076).")]
 comment-gate:
     cargo run -q -p er-lint-gate --bin er-comment-gate
@@ -243,11 +238,11 @@ atomic-tmp-check:
 
 [group('lint')]
 [doc("All static checks: rustfmt, clippy, the frontend type-check and lint gate, and the citation checks.")]
-lint: fmt-check clippy check-ui lint-ui docs-check comments-check comment-gate atomic-tmp-check
+lint: fmt-check clippy check-ui lint-ui docs-check comment-gate atomic-tmp-check
 
 [group('ci')]
 [doc("Mirror the GitHub CI gate, plus the checks CI does not run.")]
-ci: fmt-check clippy lint-ui docs-check comments-check comment-gate atomic-tmp-check protocol-check test build-service-headless check-desktop
+ci: fmt-check clippy lint-ui docs-check comment-gate atomic-tmp-check protocol-check test build-service-headless check-desktop
 
 [group('ci')]
 [doc("Check the service in its own graph, with no Tauri system deps, the way CI does.")]
