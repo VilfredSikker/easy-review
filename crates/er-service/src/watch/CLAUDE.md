@@ -20,9 +20,11 @@ and `refs/` (commits). The rest of `.git/` is filtered out, as is any path
 containing `/.er/` — an `.er/` directory left in a repo by an older version or
 another tool must not refresh the diff.
 
-The top-level plan is re-made when a top-level directory appears, goes or
-changes, or the root `.gitignore` changes, so an ignored `node_modules/` or
-`target/` costs no inotify watches (ADR 0217). Ignored directories below the
+The top-level plan is re-made when a top-level directory appears, goes or is
+replaced, or the root `.gitignore` is written, so an ignored `node_modules/` or
+`target/` costs no inotify watches (ADR 0217). An event alone is not a change:
+inotify reports opens, so the plan compares each directory's identity before it
+re-watches anything. Ignored directories below the
 top level are still watched. Paths the repo ignores are dropped from every
 batch as well: each debounced batch asks `git check-ignore` once, so a build
 writing under an ignored tree does not reload the diff.

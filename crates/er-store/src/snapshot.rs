@@ -8,7 +8,8 @@ const SNAPSHOT_LIMIT: u64 = 4 * 1024 * 1024;
 // ADR 0097
 pub fn save_snapshot(repo_root: &str, rel_path: &str, snapshots_dir: &str) -> io::Result<()> {
     let src = regular_file_within(repo_root, rel_path)?;
-    let len = std::fs::metadata(&src)?.len();
+    let src_meta = std::fs::metadata(&src)?;
+    let len = src_meta.len();
     if len > SNAPSHOT_LIMIT {
         return Err(too_large(rel_path, len));
     }
@@ -17,7 +18,9 @@ pub fn save_snapshot(repo_root: &str, rel_path: &str, snapshots_dir: &str) -> io
         std::fs::create_dir_all(parent)?;
     }
     let tmp = snapshot_tmp_path(&dst);
-    let copied = copy_at_most(&src, &tmp, rel_path).and_then(|()| std::fs::rename(&tmp, dst));
+    let copied = copy_at_most(&src, &tmp, rel_path)
+        .and_then(|()| std::fs::set_permissions(&tmp, src_meta.permissions()))
+        .and_then(|()| std::fs::rename(&tmp, dst));
     if copied.is_err() {
         let _ = std::fs::remove_file(&tmp);
     }
@@ -39,8 +42,7 @@ fn too_large(rel_path: &str, len: u64) -> io::Error {
     io::Error::new(
         io::ErrorKind::InvalidInput,
         format!(
-            "Watched file is too large to snapshot: {rel_path} ({len} bytes, limit {} MB)",
-            SNAPSHOT_LIMIT / (1024 * 1024)
+            "Watched file is too large to snapshot: {rel_path} ({len} bytes, limit {SNAPSHOT_LIMIT} bytes)"
         ),
     )
 }
@@ -194,6 +196,21 @@ mod tests {
 
         let saved = std::fs::metadata(Path::new(&snapshots).join("config/full.env")).unwrap();
         assert_eq!(saved.len(), SNAPSHOT_LIMIT);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_snapshot_keeps_the_files_executable_bit() {
+        use std::os::unix::fs::PermissionsExt;
+        let (_dir, repo, snapshots) = dirs();
+        let file = Path::new(&repo).join("config/run.sh");
+        std::fs::write(&file, "echo ledger\n").unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        save_snapshot(&repo, "config/run.sh", &snapshots).unwrap();
+
+        let saved = std::fs::metadata(Path::new(&snapshots).join("config/run.sh")).unwrap();
+        assert_eq!(saved.permissions().mode() & 0o777, 0o755);
     }
 
     #[test]

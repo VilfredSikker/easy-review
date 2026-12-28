@@ -1007,6 +1007,7 @@ pub(crate) fn join_within(root: &str, rel_path: &str) -> Result<std::path::PathB
 
 pub fn discover_watched_files(repo_root: &str, patterns: &[String]) -> Result<Vec<WatchedFile>> {
     let mut files = Vec::new();
+    let real_root = std::fs::canonicalize(repo_root).ok();
     for pattern in patterns {
         let normalized = if pattern.ends_with("/**") {
             format!("{}/*", pattern)
@@ -1035,7 +1036,10 @@ pub fn discover_watched_files(repo_root: &str, patterns: &[String]) -> Result<Ve
                 }
                 _ => continue,
             };
-            let Ok((_, metadata)) = watched_regular_file(repo_root, &rel_path) else {
+            let Some(real_root) = real_root.as_deref() else {
+                continue;
+            };
+            let Ok((_, metadata)) = watched_regular_file_in(real_root, repo_root, &rel_path) else {
                 continue;
             };
             files.push(WatchedFile {
@@ -1068,13 +1072,20 @@ pub(crate) fn gitignored_paths(
 }
 
 fn contained_path(repo_root: &str, rel_path: &str) -> Result<std::path::PathBuf> {
+    contained_path_in(&std::fs::canonicalize(repo_root)?, repo_root, rel_path)
+}
+
+fn contained_path_in(
+    real_root: &Path,
+    repo_root: &str,
+    rel_path: &str,
+) -> Result<std::path::PathBuf> {
     let path = join_within(repo_root, rel_path)?;
     let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
         anyhow::bail!("Path names no file: {rel_path}");
     };
-    let root = std::fs::canonicalize(repo_root)?;
     let parent = std::fs::canonicalize(parent)?;
-    if !parent.starts_with(&root) {
+    if !parent.starts_with(real_root) {
         anyhow::bail!("Path escapes its root: {rel_path}");
     }
     Ok(parent.join(name))
@@ -1085,7 +1096,17 @@ pub(crate) fn watched_regular_file(
     repo_root: &str,
     rel_path: &str,
 ) -> Result<(std::path::PathBuf, std::fs::Metadata)> {
-    let path = contained_path(repo_root, rel_path)
+    let real_root = std::fs::canonicalize(repo_root)
+        .with_context(|| format!("Failed to read watched file: {rel_path}"))?;
+    watched_regular_file_in(&real_root, repo_root, rel_path)
+}
+
+fn watched_regular_file_in(
+    real_root: &Path,
+    repo_root: &str,
+    rel_path: &str,
+) -> Result<(std::path::PathBuf, std::fs::Metadata)> {
+    let path = contained_path_in(real_root, repo_root, rel_path)
         .with_context(|| format!("Failed to read watched file: {rel_path}"))?;
     let meta = std::fs::symlink_metadata(&path)
         .with_context(|| format!("Failed to read watched file: {rel_path}"))?;
@@ -2899,8 +2920,12 @@ mod tests {
         let diff = untracked_diff(&dir);
 
         let header = |path: &str| {
-            let start = diff.find(&format!("b/{path}\n")).expect("header");
-            diff[start..].lines().nth(1).expect("mode line").to_string()
+            let suffix = format!(" b/{path}");
+            diff.lines()
+                .skip_while(|line| !(line.starts_with("diff --git") && line.ends_with(&suffix)))
+                .nth(1)
+                .expect("mode line")
+                .to_string()
         };
         assert_eq!(header("deploy.sh"), "new file mode 100755");
         assert_eq!(header("notes.txt"), "new file mode 100644");
