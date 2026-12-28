@@ -11,25 +11,35 @@ name = "er"
 path = "src/main.rs"
 
 [dependencies]
-er-engine = { path = "../er-engine" }
+er-service = { path = "../er-service", features = ["watch"] }
+er-protocol = { path = "../er-protocol" }
 
-# TUI
 ratatui = "0.30"
 crossterm = "0.29"
 
-# CLI
 clap = { version = "4", features = ["derive"] }
 
-tui-textarea-2 = { version = "0.10.2", default-features = false, features = ["crossterm"] }
+tui-textarea-2 = { version = "0.13", default-features = false, features = ["crossterm"] }
 
-# Shared (needed for types crossing the boundary, e.g. serde derives, anyhow::Result)
+syntect = "5"
+two-face = "0.5.1"
+
 serde.workspace = true
 serde_json.workspace = true
 anyhow.workspace = true
 
-# `er update` and the status-bar release check (HTTP stays out of er-engine, ADR 0026)
-ureq = { version = "2", default-features = false, features = ["tls"] }
+# ADR 0026
+ureq = { version = "3", default-features = false, features = ["rustls"] }
 tempfile = "3"
+
+[target.'cfg(unix)'.dependencies]
+# ADR 0073
+signal-hook = "0.3"
+
+[dev-dependencies]
+# ADR 0067
+er-service = { path = "../er-service", features = ["test-support"] }
+toml.workspace = true
 
 [lints]
 workspace = true

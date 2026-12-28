@@ -4,7 +4,7 @@ import {
   uniqueAgentLabels,
   type AgentFilter,
 } from "$lib/aiReviewAgents";
-import type { FlatFinding } from "$lib/types";
+import type { FlatFinding } from "$lib/pageTypes";
 
 class AiReviewFilterStore {
   filter = $state<AgentFilter>(ALL_REVIEWERS);
@@ -21,7 +21,6 @@ class AiReviewFilterStore {
     this.filter = coerceAgentFilter(labels, this.filter);
   }
 
-  /** Clear sticky agent filter when switching PR/tab. */
   reset() {
     this.filter = ALL_REVIEWERS;
     this.labelsKey = "";

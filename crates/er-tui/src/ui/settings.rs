@@ -6,20 +6,18 @@ use ratatui::{
 };
 
 use super::styles;
-use er_engine::app::{App, ConfigEditState};
-use er_engine::config::{ConfigItem, SettingsScope};
+use crate::screen::view::ConfigEditState;
+use er_service::front_end::config::{ConfigItem, ErConfig, SettingsScope};
 
-/// Render the config hub overlay
 pub fn render_config_hub(
     f: &mut Frame,
     area: Rect,
-    app: &App,
+    config: &ErConfig,
     tab: SettingsScope,
     items: &[ConfigItem],
     selected: usize,
     editing: Option<&ConfigEditState>,
 ) {
-    // Calculate popup dimensions — taller and wider than old settings overlay
     let max_height = area.height.saturating_sub(4);
     let popup_height = (items.len() as u16 + 4).min(max_height).max(12);
     let popup_width = 70u16.min(area.width.saturating_sub(4));
@@ -27,10 +25,8 @@ pub fn render_config_hub(
 
     f.render_widget(Clear, popup);
 
-    // Viewport: how many items can fit (subtract 2 for border, 2 for help lines)
     let visible_rows = popup_height.saturating_sub(4) as usize;
 
-    // Scroll so selected item stays in view
     let scroll_offset = if selected >= visible_rows {
         selected - visible_rows + 1
     } else {
@@ -67,7 +63,7 @@ pub fn render_config_hub(
                 get,
                 ..
             } => {
-                let value = get(&app.config);
+                let value = get(config);
                 let checkbox = if value { "[x]" } else { "[ ]" };
                 let marker = if is_sel { "▸ " } else { "  " };
 
@@ -112,7 +108,7 @@ pub fn render_config_hub(
                 get,
                 ..
             } => {
-                let value = get(&app.config);
+                let value = get(config);
                 let marker = if is_sel { "▸ " } else { "  " };
 
                 let mut spans = vec![
@@ -151,7 +147,7 @@ pub fn render_config_hub(
                 get,
                 ..
             } => {
-                let value = get(&app.config);
+                let value = get(config);
                 let marker = if is_sel { "▸ " } else { "  " };
                 let mut spans = vec![
                     Span::styled(marker, ratatui::style::Style::default().fg(styles::CYAN())),
@@ -204,7 +200,7 @@ pub fn render_config_hub(
                         Span::styled("█", ratatui::style::Style::default().fg(styles::CYAN())),
                     ])
                 } else {
-                    let value = get(&app.config);
+                    let value = get(config);
                     let (value_span, _placeholder_used) = if value.is_empty() {
                         (
                             Span::styled(
@@ -257,7 +253,7 @@ pub fn render_config_hub(
                 get,
                 ..
             } => {
-                let value = get(&app.config);
+                let value = get(config);
                 let marker = if is_sel { "▸ " } else { "  " };
 
                 let mut spans = vec![
@@ -388,7 +384,6 @@ pub fn render_config_hub(
         }
     }
 
-    // Help line
     let help_line = if editing.is_some() {
         Line::from(vec![
             Span::styled(
@@ -483,5 +478,4 @@ pub fn render_config_hub(
     f.render_widget(list, popup);
 }
 
-// Use the shared centered_rect from utils (deduplicated from overlay + settings)
 use super::utils::centered_rect;

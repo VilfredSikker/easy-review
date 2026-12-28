@@ -1,4 +1,4 @@
-import type { InboxItemSnapshot, PrInfo, ProjectSnapshot, TabSummary } from "$lib/types";
+import type { InboxItemView, PrInfo, ProjectView, TabSummary } from "$lib/pageTypes";
 import {
   INBOX_CATEGORY_LABELS,
   INBOX_CATEGORY_ORDER,
@@ -7,16 +7,10 @@ import {
   type InboxCategoryId,
 } from "$lib/inboxCategories";
 
-/**
- * The inbox lists one row per PR, not per event: five comments on one PR are
- * one thing to go and look at. A thread is every inbox item that points at
- * the same PR (or branch, for CI and AI items that only know a branch).
- */
 export interface InboxThread {
   key: string;
-  /** Oldest first, the order the detail timeline reads in. */
-  items: InboxItemSnapshot[];
-  latest: InboxItemSnapshot;
+  items: InboxItemView[];
+  latest: InboxItemView;
   projectId: string | null;
   prNumber: number | null;
   unreadIds: string[];
@@ -31,7 +25,6 @@ export interface InboxThreadFilter {
   category: "all" | InboxCategoryId;
 }
 
-/** Theme token per type, so the row tint follows the theme (ADR 0030). */
 export const INBOX_CATEGORY_TONE: Record<InboxCategoryId, string> = {
   pr_comment: "comment",
   comment_reply: "comment",
@@ -46,7 +39,6 @@ export const INBOX_CATEGORY_TONE: Record<InboxCategoryId, string> = {
   other: "muted",
 };
 
-/** Types whose body is something a person wrote or a failure to read, worth quoting. */
 const QUOTED_CATEGORIES: ReadonlySet<InboxCategoryId> = new Set<InboxCategoryId>([
   "pr_comment",
   "comment_reply",
@@ -56,7 +48,6 @@ const QUOTED_CATEGORIES: ReadonlySet<InboxCategoryId> = new Set<InboxCategoryId>
   "ai",
 ]);
 
-/** Categories that only reach you about a PR you opened. */
 const AUTHOR_CATEGORIES: ReadonlySet<InboxCategoryId> = new Set<InboxCategoryId>([
   "pr_comment",
   "review_received",
@@ -72,7 +63,7 @@ export function isQuotedCategory(category: InboxCategoryId): boolean {
   return QUOTED_CATEGORIES.has(category);
 }
 
-function threadKey(item: InboxItemSnapshot, projectId: string | null): string {
+function threadKey(item: InboxItemView, projectId: string | null): string {
   const t = item.target;
   const scope = projectId ?? t.remote?.toLowerCase() ?? t.repo_root ?? "";
   if (t.pr_number != null) return `pr:${scope}#${t.pr_number}`;
@@ -80,12 +71,11 @@ function threadKey(item: InboxItemSnapshot, projectId: string | null): string {
   return `item:${item.id}`;
 }
 
-/** Newest activity first. */
 export function groupInboxThreads(
-  items: InboxItemSnapshot[],
-  projects: ProjectSnapshot[],
+  items: InboxItemView[],
+  projects: ProjectView[],
 ): InboxThread[] {
-  const byKey = new Map<string, { projectId: string | null; items: InboxItemSnapshot[] }>();
+  const byKey = new Map<string, { projectId: string | null; items: InboxItemView[] }>();
   for (const item of items) {
     const projectId = inboxItemProjectId(item, projects);
     const key = threadKey(item, projectId);
@@ -146,7 +136,6 @@ export interface InboxTypeChip {
   count: number;
 }
 
-/** A PR counts once under every type it has an event of. */
 export function inboxTypeChips(threads: InboxThread[]): InboxTypeChip[] {
   return INBOX_CATEGORY_ORDER.flatMap((category) => {
     const count = threads.filter((t) => t.categories.includes(category)).length;
@@ -165,7 +154,6 @@ export function inboxDay(ms: number, now: number = Date.now()): InboxDay {
   return ms >= start.getTime() ? "Yesterday" : "Earlier";
 }
 
-/** Rows with a day label on the first row of each day. */
 export function withDaySeparators(
   threads: InboxThread[],
   now: number = Date.now(),
@@ -179,18 +167,17 @@ export function withDaySeparators(
   });
 }
 
-function projectFor(thread: InboxThread, projects: ProjectSnapshot[]): ProjectSnapshot | undefined {
+function projectFor(thread: InboxThread, projects: ProjectView[]): ProjectView | undefined {
   if (thread.projectId) return projects.find((p) => p.id === thread.projectId);
   const remote = thread.latest.target.remote?.toLowerCase();
   return remote ? projects.find((p) => p.remote?.toLowerCase() === remote) : undefined;
 }
 
-function projectPrs(p: ProjectSnapshot): PrInfo[] {
+function projectPrs(p: ProjectView): PrInfo[] {
   return [...p.my_prs, ...p.prs_to_review, ...p.saved_prs, ...p.recent_prs, ...p.recently_merged];
 }
 
-/** The PR's own title when the sidebar lists it; otherwise the newest event's. */
-export function inboxThreadTitle(thread: InboxThread, projects: ProjectSnapshot[]): string {
+export function inboxThreadTitle(thread: InboxThread, projects: ProjectView[]): string {
   const project = projectFor(thread, projects);
   const pr = project && thread.prNumber != null
     ? projectPrs(project).find((p) => p.number === thread.prNumber)
@@ -198,14 +185,14 @@ export function inboxThreadTitle(thread: InboxThread, projects: ProjectSnapshot[
   return pr?.title || thread.latest.title;
 }
 
-export function inboxThreadRepo(thread: InboxThread, projects: ProjectSnapshot[]): string {
+export function inboxThreadRepo(thread: InboxThread, projects: ProjectView[]): string {
   const project = projectFor(thread, projects);
   if (project) return project.name;
   const remote = thread.latest.target.remote ?? "";
   return remote.split("/").filter(Boolean).pop() ?? "";
 }
 
-export function inboxThreadRef(thread: InboxThread, projects: ProjectSnapshot[]): string {
+export function inboxThreadRef(thread: InboxThread, projects: ProjectView[]): string {
   const repo = inboxThreadRepo(thread, projects);
   if (thread.prNumber != null) return `${repo} #${thread.prNumber}`.trim();
   return [repo, thread.latest.target.branch].filter(Boolean).join(" · ");
@@ -213,8 +200,7 @@ export function inboxThreadRef(thread: InboxThread, projects: ProjectSnapshot[])
 
 export type InboxRole = "author" | "reviewer";
 
-/** From the sidebar's PR lists first, then from what the events imply. */
-export function inboxThreadRole(thread: InboxThread, projects: ProjectSnapshot[]): InboxRole | null {
+export function inboxThreadRole(thread: InboxThread, projects: ProjectView[]): InboxRole | null {
   const project = projectFor(thread, projects);
   const n = thread.prNumber;
   if (project && n != null) {
@@ -226,17 +212,14 @@ export function inboxThreadRole(thread: InboxThread, projects: ProjectSnapshot[]
   return null;
 }
 
-/** A tab already showing this thread's PR or branch: select it instead of opening another. */
 export function findOpenTab(
   thread: InboxThread,
   tabs: TabSummary[],
-  projects: ProjectSnapshot[],
+  projects: ProjectView[],
 ): TabSummary | null {
   const project = projectFor(thread, projects);
   const remote = (thread.latest.target.remote ?? project?.remote ?? "").toLowerCase();
   const root = thread.latest.target.repo_root ?? project?.root_path ?? "";
-  // A remote PR tab views a repo other than the clone it sits in, so the
-  // remote decides whenever both sides know one.
   const sameRepo = (t: TabSummary) =>
     remote !== "" && t.remote
       ? t.remote.toLowerCase() === remote
@@ -251,18 +234,10 @@ export function findOpenTab(
   );
 }
 
-/** The thread to show: the chosen one while it is visible, else the first. */
 export function selectedInboxThread(threads: InboxThread[], key: string | null): InboxThread | null {
   return threads.find((t) => t.key === key) ?? threads[0] ?? null;
 }
 
-/**
- * Selecting a row marks it read, so under the Unread filter it would vanish
- * the moment it is chosen and the detail pane, Enter and j/k would jump to a
- * PR the reader never picked. The selected thread therefore stays listed, in
- * its own place, while it is selected, as long as it still matches every
- * filter except read state (`candidates`).
- */
 export function keepSelectedListed(
   visible: InboxThread[],
   candidates: InboxThread[],
@@ -275,12 +250,10 @@ export function keepSelectedListed(
   return candidates.filter((t) => shown.has(t.key));
 }
 
-/** Item ids of the threads with nothing unread: what "Clear read" removes. */
 export function readThreadItemIds(threads: InboxThread[]): string[] {
   return threads.filter((t) => !isThreadUnread(t)).flatMap((t) => t.items.map((i) => i.id));
 }
 
-/** j/k: the neighbour of the current row, clamped at both ends. */
 export function stepInboxSelection(
   threads: InboxThread[],
   key: string | null,

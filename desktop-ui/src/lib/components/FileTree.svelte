@@ -1,34 +1,31 @@
 <script lang="ts">
+  import { getDiffList, type DiffListState } from "$lib/diffList/diffListState";
   import { app } from "$lib/stores/app.svelte";
+  import { pageView } from "$lib/stores/pageView.svelte";
+  import { diffResource } from "$lib/stores/diffResource.svelte";
   import { buildTree, filesByPathMap, resolveTreeFile, visibleTree } from "$lib/treeFromPaths";
   import ScopeSelector from "./ScopeSelector.svelte";
   import ScopeSegment from "./ScopeSegment.svelte";
   import { railView } from "$lib/stores/railView.svelte";
   import FileRailRow from "./FileRailRow.svelte";
-  import { onDestroy } from "svelte";
+  import { onDestroy, onMount } from "svelte";
+  import { logMount } from "$lib/viewSwitchProfile";
   import { windowFromScroll } from "$lib/virtualWindow";
-  import { diffNav } from "$lib/stores/diffNav.svelte";
-  import { diffScroll } from "$lib/stores/diffScroll.svelte";
   import { fileTreeCollapse } from "$lib/stores/fileTreeCollapse.svelte";
-  import type { FileSnapshot } from "$lib/types";
+  import type { FileView } from "$lib/pageTypes";
   import { hiddenFindingCounts, toggledPath, toggledPaths } from "$lib/fileTreeModel";
   import { moveHighlight, suggestionFooter, suggestionLabel, visibleSuggestions } from "$lib/filterSuggestions";
-  import { findingsVisibility } from "$lib/stores/findingsVisibility.svelte";
 
   interface Props {
-    /** When true, render narrow icon-only rail (mock lines 414–421). */
     collapsed?: boolean;
-    /** Checkbox multi-select for AI file picker modals. */
     pickerMode?: boolean;
-    /** Fill parent flex area (no fixed sidebar width). */
     embedded?: boolean;
-    /** Override file list (picker uses full diff paths, not filtered snapshot). */
-    files?: FileSnapshot[];
-    /** Checked paths when `pickerMode` is true. */
+    files?: FileView[];
     selectedPaths?: Set<string>;
     onSelectedPathsChange?: (paths: Set<string>) => void;
-    /** Enter in picker mode (e.g. run review). */
     onPickerEnter?: () => void;
+    onjump?: (path: string) => void;
+    list?: DiffListState;
   }
   const {
     collapsed = false,
@@ -38,27 +35,21 @@
     selectedPaths,
     onSelectedPathsChange,
     onPickerEnter,
+    onjump,
+    list: diffList = getDiffList(),
   }: Props = $props();
 
-  // The design puts the local scope at the top of the rail, above the filter.
-  // Same test as ScopeSegment's own, so its padding goes with it.
   const rail = railView();
   const showScope = $derived(!pickerMode && rail.scopes.length > 1 && !rail.isPr);
 
-  const snapshot = $derived(app.snapshot);
+  const snapshot = $derived(pageView.current);
+  const diff = $derived(diffResource.read());
 
-  /** Accurate tooltip for the annotation badge — breaks out comments / questions
-   *  / findings so a question never reads as a "comment". */
-  /// Findings the confidence gate is holding back, per file.
-  ///
-  /// The backend's `finding_count` is every active finding; the gate is the
-  /// reader's, so only the client can say how many it is hiding. A count that
-  /// silently shrinks is how a filter stops being trusted.
   const hiddenFindings = $derived(
-    hiddenFindingCounts(app.snapshot?.ai, (fallback) => findingsVisibility.minTrust(fallback)),
+    hiddenFindingCounts(pageView.current?.ai, (fallback) => diffList.findings.minTrust(fallback)),
   );
 
-  function annotationTitle(file: FileSnapshot): string {
+  function annotationTitle(file: FileView): string {
     const parts: string[] = [];
     if (file.comment_count > 0) {
       parts.push(`${file.comment_count} comment${file.comment_count !== 1 ? "s" : ""}`);
@@ -74,15 +65,13 @@
     return parts.join(" · ");
   }
 
-  // ── Filter input state ────────────────────────────────────────────────────
   let filterDraft = $state("");
   let inputFocused = $state(false);
 
-  const sourceFiles = $derived(
-    pickerMode && filesOverride !== undefined ? filesOverride : (snapshot?.files ?? []),
-  );
+  const listed = $derived(snapshot ? diff.files : []);
+  const sourceFiles = $derived(pickerMode && filesOverride !== undefined ? filesOverride : listed);
 
-  function localFilterFiles(list: FileSnapshot[], query: string): FileSnapshot[] {
+  function localFilterFiles(list: FileView[], query: string): FileView[] {
     const q = query.trim().toLowerCase();
     if (!q) return list;
     return list.filter((f) => f.path.toLowerCase().includes(q));
@@ -104,7 +93,7 @@
 
   $effect(() => {
     if (pickerMode) return;
-    const backendValue = snapshot?.filter ?? "";
+    const backendValue = diff.filter ?? "";
     if (!inputFocused || filterDraft === backendValue) {
       filterDraft = backendValue;
     }
@@ -124,11 +113,9 @@
     else app.cmd("clear_filter");
   }
 
-  /** Quick filters listed under the box for the current draft. */
   const suggestions = $derived(
-    pickerMode ? [] : visibleSuggestions(snapshot?.filter_suggestions ?? [], filterDraft),
+    pickerMode ? [] : visibleSuggestions(diff.filter_suggestions ?? [], filterDraft),
   );
-  /** Row the arrow keys have moved to; -1 while the caret is in the input. */
   let highlight = $state(-1);
   let suggestionsEl: HTMLDivElement | null = $state(null);
 
@@ -151,9 +138,6 @@
     }, DEBOUNCE_MS);
   }
 
-  // Blur hides the list after a delay so a suggestion's mousedown lands first.
-  // Refocusing inside that window must cancel it, or the list vanishes while
-  // the input still has focus and the arrows move a highlight nobody can see.
   let blurTimer: ReturnType<typeof setTimeout> | null = null;
 
   function onFilterFocus() {
@@ -183,7 +167,6 @@
       else applyFilter(filterDraft);
       inputEl?.blur();
     } else if (e.key === "Escape" && highlight >= 0) {
-      // First Escape leaves the list; the next one clears the filter.
       e.preventDefault();
       highlight = -1;
     } else if (e.key === "Escape") {
@@ -202,12 +185,14 @@
     applyFilter(expr);
   }
 
+  const mountStartedAt = performance.now();
+  onMount(() => logMount("file_tree_mount", mountStartedAt, { picker: pickerMode }));
+
   onDestroy(() => {
     clearTimer();
     if (blurTimer !== null) clearTimeout(blurTimer);
   });
 
-  // ── Virtualization ────────────────────────────────────────────────────────
   const VIRTUALIZE_THRESHOLD = 1000;
   const ROW_HEIGHT = 28;
   let listEl: HTMLDivElement | null = $state(null);
@@ -219,6 +204,7 @@
     if (!el) return;
     const ro = new ResizeObserver(() => {
       viewportHeight = el.clientHeight;
+      scrollTop = el.scrollTop;
     });
     ro.observe(el);
     viewportHeight = el.clientHeight;
@@ -233,11 +219,12 @@
   );
   const visibleNodes = $derived(displayTree.slice(vw.start, vw.end));
 
-  const viewportPath = $derived(diffScroll.currentFilePath);
+  const viewportPath = $derived(diffList.scroll.currentFilePath);
 
   function jumpToFile(path: string, sourceIdx: number) {
     fileTreeCollapse.expandAncestorsOf(path);
-    diffNav.scrollToFile(path);
+    diffList.nav.scrollToFile(path);
+    onjump?.(path);
     app.cmd("select_file", { idx: sourceIdx });
   }
 
@@ -249,7 +236,6 @@
     return selectedPaths?.has(path) ?? false;
   }
 
-  /** All file paths under `folderPath` (this folder and nested subfolders). */
   function filePathsUnderFolder(folderPath: string): string[] {
     const prefix = `${folderPath}/`;
     return files.filter((f) => f.path.startsWith(prefix)).map((f) => f.path);
@@ -276,7 +262,6 @@
     onSelectedPathsChange?.(toggledPaths(selectedPaths, under, allSelected));
   }
 
-  /** Sets the native `indeterminate` property (not an HTML attribute). */
   function indeterminateCheckbox(
     node: HTMLInputElement,
     indeterminate: boolean,
@@ -291,7 +276,7 @@
 
   const visibleFilePaths = $derived(
     displayTree
-      .filter((n): n is typeof n & { file: FileSnapshot } => n.kind === "file" && !!n.file)
+      .filter((n): n is typeof n & { file: FileView } => n.kind === "file" && !!n.file)
       .map((n) => n.file.path),
   );
 
@@ -366,7 +351,7 @@
     </button>
     {#if snapshot}
       <div class="mono text-[10px] text-muted [writing-mode:vertical-rl] mt-2">
-        {files.length} files · {snapshot.reviewed_count}/{snapshot.total_count}
+        {files.length} files · {snapshot.reviewed_count}/{diff.total_count}
       </div>
     {/if}
   </div>
@@ -397,10 +382,6 @@
         />
         <span class="kbd">/</span>
       </div>
-      <!-- Quick filters render in normal flow ABOVE the results: all of them
-           while the query is empty, only matching kinds while typing `kind:`,
-           none otherwise — so the live matching files below stay visible rather
-           than sitting under a dropdown. -->
       {#if !pickerMode && inputFocused && suggestions.length > 0}
         <div
           class="mt-1.5 grid p-1 rounded-lg border border-hairline bg-card shadow-lg max-h-48 overflow-y-auto"
@@ -424,7 +405,7 @@
           {/each}
           {#if snapshot}
             <div class="border-t border-hairline mt-1 pt-1.5 px-2 pb-0.5 text-[11px] text-fg-3">
-              {suggestionFooter(files.length, snapshot.reviewed_count, snapshot.total_count)}
+              {suggestionFooter(files.length, snapshot.reviewed_count, diff.total_count)}
             </div>
           {/if}
         </div>
@@ -438,18 +419,17 @@
       {#if pickerMode && selectedPaths}
         <span>{selectedPaths.size} selected</span>
       {:else if !pickerMode && snapshot}
-        <span>{snapshot.reviewed_count}/{snapshot.total_count} reviewed</span>
+        <span>{snapshot.reviewed_count}/{diff.total_count} reviewed</span>
       {/if}
     </div>
   {/if}
 
-  {#if !pickerMode && snapshot && snapshot.total_count > 0}
-    <!-- Review progress meter: single fill (O(1) DOM regardless of file count) -->
+  {#if !pickerMode && snapshot && diff.total_count > 0}
     <div class="px-3 pb-1.5 shrink-0">
       <div class="h-[3px] rounded-[2px] overflow-hidden" style="background: color-mix(in srgb, var(--color-fg) 6%, transparent)">
         <div
           class="h-full rounded-[2px] transition-[width] duration-150"
-          style="width: {(snapshot.reviewed_count / snapshot.total_count) * 100}%; background: var(--color-periwinkle)"
+          style="width: {(snapshot.reviewed_count / diff.total_count) * 100}%; background: var(--color-periwinkle)"
         ></div>
       </div>
     </div>
@@ -539,9 +519,10 @@
   {#if snapshot && !pickerMode}
     <ScopeSelector
       showScopeSegment={false}
-      mode={snapshot.mode}
-      total_count={snapshot.total_count}
+      mode={diff.mode}
+      total_count={diff.total_count}
       reviewed_count={snapshot.reviewed_count}
+      commitList={diffList.commits}
     />
   {/if}
 </div>

@@ -140,7 +140,7 @@ The board project id is `easy-review` (the `<project>` argument to `board.py`).
 
 - **Epic branch.** `release/vX.Y.Z`, cut from the branch the owner names (root CLAUDE.md, "Branching & release"). Sub-task PRs target it; the epic ends with its PR into `main` and release notes. `release/v1.0.0` runs its own epic from `docs/epics/1.0.0/`; don't run it with this skill unless the owner says so.
 - **CI.** `ci.yml` runs on pull requests into `main`, `staging` and `release/**`, so epic PRs get CI. Wait for it before merging; a red check is the PR's to fix.
-- **Checks.** `just ci` before the PR (format, clippy, UI lint, docs check, comments check, tests, headless engine build); `just test` while working. Lint only tightens (ADR 0038): never grow a baseline.
+- **Checks.** `just ci` before the PR (format, clippy, UI lint, docs check, comments check, tests, headless service build); `just test` while working. Lint only tightens (ADR 0038): never grow a baseline.
 - **Worktrees** stay outside the repo. Each has its own cargo target dirs, which are large: remove a worktree as soon as its PR merges, and watch disk space.
-- **Serial lanes.** None by default. Sequence PRs that touch `er-engine`'s public types or the shared theme tokens (`crates/er-tui/src/ui/themes.rs`, `desktop-ui/src/lib/themes.ts`).
+- **Serial lanes.** None by default. Sequence PRs that touch `er-core`'s public types or the shared theme tokens (`crates/er-tui/src/ui/themes.rs`, `desktop-ui/src/lib/themes.ts`).
 - **Repo rules** agents must follow: root `CLAUDE.md`, `CONTEXT.md` for naming, the ADRs touching their area, and `docs/agents/writing-docs.md` before editing a doc.

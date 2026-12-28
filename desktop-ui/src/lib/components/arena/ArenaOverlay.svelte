@@ -1,5 +1,7 @@
 <script lang="ts">
-  import type { ArenaRunSnapshot, ArenaRunSummary } from "$lib/types/arena";
+  import { getNavigator } from "$lib/nav/navigator";
+  import { getDiffLists } from "$lib/diffList/diffLists.svelte";
+  import type { ArenaRunView, ArenaRunSummary } from "$lib/types/arena";
   import {
     endedRunNotice,
     importableFindings,
@@ -23,18 +25,18 @@
   import VerificationView from "$lib/components/arena/VerificationView.svelte";
   import { startWindowDrag } from "$lib/windowDrag";
 
+  const nav = getNavigator();
+
+  const diffLists = getDiffLists();
+
   export type ArenaLayoutMode = "bracket" | "matrix" | "funnel";
 
   interface Props {
     open: boolean;
-    snapshot: ArenaRunSnapshot;
+    snapshot: ArenaRunView;
     layoutMode?: ArenaLayoutMode;
     onClose: () => void;
     onLayoutMode?: (mode: ArenaLayoutMode) => void;
-    /**
-     * Not called: "+ New arena" opens the launcher over this page, which stays
-     * open beneath it. Kept so the host's existing binding still type-checks.
-     */
     onNewRun?: () => void;
     flowAcceptance?: boolean;
   }
@@ -63,16 +65,13 @@
     }),
   );
   const readOnlyFlow = $derived(access.readOnlyFlow);
-  // A seeded run and a review flow's Deep pass are both an arbiter ruling on findings already made.
   const isVerificationPage = $derived(isReadOnlyVerification || run.config.run_kind === "review_flow");
   const readOnly = $derived(access.readOnly);
 
-  // The page always shows a detail; a stale pick from another run falls back to the first finding.
   const selectedId = $derived(
     run.findings.some((f) => f.id === pickedId) ? pickedId : run.findings[0]?.id ?? null,
   );
 
-  /** Arena runs on this branch as tabs; single reviews live in the Review tab, not here. */
   const runTabs = $derived.by((): ArenaRunSummary[] => {
     const list = arena.branchSummaries.filter((s) => s.reviewer_count >= 2 || s.id === run.id);
     if (!list.some((s) => s.id === run.id)) {
@@ -144,7 +143,6 @@
   $effect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      // The launcher and the running card sit over the page; Escape belongs to them.
       const covered = arena.launcherOpen || (arena.runningOpen && !arena.runningMinimized);
       if (e.key === "Escape" && !covered) onClose();
     };
@@ -164,13 +162,8 @@
   async function importAll() {
     if (!canImport) return;
     importing = true;
-    try {
-      await arena.importSurvivors(snapshot);
-    } catch {
-      // acceptFindings already told the user what failed.
-    } finally {
-      importing = false;
-    }
+    await arena.importSurvivors(snapshot).catch(() => {});
+    importing = false;
   }
 
   function tabTitle(s: ArenaRunSummary): string {
@@ -183,7 +176,6 @@
     {#if isVerificationPage && !ended}
     <VerificationView {snapshot} {flowAcceptance} {onClose} />
     {:else}
-    <!-- Tauri window-drag region (platform chrome, mouse-only by design); the dialog is aria-labelled -->
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <header
       class="ar-head titlebar-drag"
@@ -256,7 +248,7 @@
             onSelect={(id) => (pickedId = id)}
           />
           {#if selectedId}
-            <ArenaFindingDetail {snapshot} findingId={selectedId} readOnly onOpenInDiff={(p) => void arena.openFileInDiff(p)} />
+            <ArenaFindingDetail {snapshot} findingId={selectedId} readOnly onOpenInDiff={(p) => void arena.openFileInDiff(nav, diffLists, p)} />
           {/if}
         </div>
       {:else}
@@ -267,8 +259,8 @@
               <b>No diff was captured for this run</b>
               <p class="dim">
                 Scope was <span class="mono">{run.config.scope}</span> against
-                <span class="mono">{run.base_branch}</span>, with no changes to review. Start a new arena on
-                Unstaged, Staged or selected files.
+                <span class="mono">{run.base_branch}</span>, with no changes to review. Switch the tab to a view
+                with changes and start a new arena.
               </p>
             {:else}
               <b>Reviewers reported no issues</b>
@@ -317,7 +309,7 @@
               excluded={selectedId ? excluded.has(selectedId) : false}
               onToggleExcluded={(id) => arena.toggleImportExcluded(run.id, id)}
               onKeepAnyway={access.keepAnyway ? (id) => void arena.keepAnyway(run.id, id) : undefined}
-              onOpenInDiff={(p) => void arena.openFileInDiff(p)}
+              onOpenInDiff={(p) => void arena.openFileInDiff(nav, diffLists, p)}
             />
           </div>
         {/if}

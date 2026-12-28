@@ -1,36 +1,42 @@
 <script module lang="ts">
-  // The theme the button last switched away from. Module scope so it outlives
-  // a remount (tab switch, view change) within the session.
   let themeBeforeToggle: string | null = null;
 </script>
 
 <script lang="ts">
-  import { invoke } from "@tauri-apps/api/core";
+  import { openSettings, shownReviewPage } from "$lib/nav/entryPoints";
+  import type { ReviewPageName as ReviewPage } from "$lib/nav/routes";
   import { app } from "$lib/stores/app.svelte";
+  import { pageView } from "$lib/stores/pageView.svelte";
+  import { tabsResource } from "$lib/stores/tabsResource.svelte";
+  import { settingsResource } from "$lib/stores/settingsResource.svelte";
+  import { sessionResource } from "$lib/stores/sessionResource.svelte";
   import { browser } from "$lib/stores/browser.svelte";
   import { terminal } from "$lib/stores/terminal.svelte";
   import { rightRail } from "$lib/stores/rightRail.svelte";
   import { commandPalette } from "$lib/stores/commandPalette.svelte";
-  import { reviewPage, type ReviewPage } from "$lib/stores/reviewPage.svelte";
+  import { getNavigator } from "$lib/nav/navigator";
+  import { isTabRoute } from "$lib/nav/routes";
   import { resolveActivePrNumber } from "$lib/prUrl";
   import { activeDiffSource, sourceToggleState, type DiffSource } from "$lib/sourceToggle";
   import { applyTheme, themeByName } from "$lib/themes";
-  import { themeToggleTarget } from "$lib/viewBarModel";
-  import { pendingReviewKey, reviewGate } from "$lib/reviewSubmit";
-  import { pendingReview } from "$lib/stores/pendingReview.svelte";
+  import { rightPanelToggleText, themeToggleTarget } from "$lib/viewBarModel";
+  import { reviewGate } from "$lib/reviewSubmit";
+  import { followActivePendingReview, pendingReview } from "$lib/stores/pendingReview.svelte";
   import DisplayMenu from "./DisplayMenu.svelte";
   import ReviewSubmitPopover from "./ReviewSubmitPopover.svelte";
   import { diffSync } from "./diffSync.svelte";
 
-  /** The row under the top bar: which review page is open, where the diff
-   *  comes from, how it is drawn, the panel toggles, and Review. */
-  const snapshot = $derived(app.snapshot);
-  const activeTab = $derived(
-    snapshot?.tabs.find((t) => t.is_active) ?? snapshot?.tabs[snapshot?.active_tab ?? 0],
-  );
+  const snapshot = $derived(pageView.current);
+  const activeTab = $derived(tabsResource.activeTab ?? undefined);
 
-  const page = $derived(reviewPage.current);
-  const pages = $derived<{ id: ReviewPage; label: string; key: string; count: number | null }[]>([
+  const nav = getNavigator();
+  const page = $derived(shownReviewPage(nav.current));
+  const shownTab = $derived.by(() => {
+    const route = nav.current;
+    return route && isTabRoute(route) ? route.tab : tabsResource.activeKey;
+  });
+  const rightPanelText = $derived(rightPanelToggleText(page));
+  const allPages = $derived<{ id: ReviewPage; label: string; key: string; count: number | null }[]>([
     { id: "overview", label: "Overview", key: "1", count: null },
     {
       id: "tour",
@@ -40,6 +46,7 @@
     },
     { id: "diff", label: "Diff", key: "3", count: snapshot ? snapshot.total_count : null },
   ]);
+  const pages = $derived(allPages.filter((p) => nav.pageAvailable(p.id)));
 
   const prNumber = $derived(resolveActivePrNumber(snapshot));
   const source = $derived(activeDiffSource(snapshot?.mode, snapshot?.tour?.scope));
@@ -57,52 +64,32 @@
     if (next === "pr" && toggle.prAvailable) void app.cmd("set_mode", { mode: "pr_diff", prNumber });
   }
 
-  // Stale is the open diff falling behind origin, never artifact staleness,
-  // which findings and the tour report on their own (ADR 0010).
   const diffStale = $derived(snapshot?.diff_stale ?? null);
 
-  // What this button painted, until a snapshot reports a theme change. The
-  // patch does not push a snapshot, so without it a second click would read
-  // the old theme and switch to the one already showing.
-  let paintedTheme = $state<string | null>(null);
-  const snapshotTheme = $derived(snapshot?.theme);
-  $effect(() => {
-    void snapshotTheme;
-    paintedTheme = null;
-  });
-  const themeName = $derived(paintedTheme ?? themeByName(snapshotTheme).name);
+  const themeName = $derived(themeByName(sessionResource.theme).name);
   const themeTarget = $derived(themeToggleTarget(themeName, themeBeforeToggle));
 
-  // The theme is the global `display.theme` the TUI also reads (ADR 0005), so
-  // it goes through the config patch like a Settings pick. Painting it here
-  // keeps the click instant; the next snapshot carries the same name.
   async function toggleTheme(e: MouseEvent) {
     if (e.altKey) {
-      app.setMainView("settings");
+      void openSettings(nav);
       return;
     }
     const from = themeName;
     const to = themeTarget;
     try {
-      await invoke("apply_config_patch", { patch: { key: "display.theme", value: to } });
+      await settingsResource.patch("display.theme", to);
     } catch (err) {
       app.showToast("error", `Theme change failed: ${err}`);
       return;
     }
     themeBeforeToggle = from;
-    paintedTheme = to;
     const theme = applyTheme(to);
     app.currentSyntaxTheme = theme.syntaxThemeId;
   }
 
-  // The decision is picked in the popover, so a click only opens it; nothing
-  // reaches GitHub until Submit review.
   const review = $derived(reviewGate(prNumber, snapshot?.github));
-  const reviewKey = $derived(pendingReviewKey(prNumber, snapshot?.github));
   let reviewButton = $state<HTMLButtonElement | null>(null);
-  $effect(() => {
-    pendingReview.follow(reviewKey);
-  });
+  followActivePendingReview(() => pageView.current, () => tabsResource.activeKey);
 
   const iconBtn =
     "grid h-7 w-7 shrink-0 place-items-center rounded-[7px] hover:bg-card hover:text-fg aria-pressed:bg-card aria-pressed:text-accent aria-pressed:shadow-[inset_0_0_0_1px_var(--color-border)]";
@@ -113,21 +100,21 @@
 <div class="flex min-w-0 shrink-0 items-center gap-2 border-b border-line bg-bg px-3.5 py-2" data-testid="view-bar">
   <div class="flex gap-0.5 rounded-lg bg-card p-0.5" role="tablist" aria-label="Review views">
     {#each pages as p (p.id)}
-      {@const available = reviewPage.available(p.id)}
-      <button
-        type="button"
+      <a
         role="tab"
         class="inline-flex items-center gap-1.5 rounded-md px-[11px] py-1 text-[13px] font-medium text-fg-3 hover:text-fg aria-selected:bg-surface aria-selected:text-fg aria-selected:shadow-[0_0_0_1px_var(--color-border)] aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:text-fg-3"
+        href={shownTab === null ? undefined : nav.href({ to: p.id, tab: shownTab })}
         aria-selected={page === p.id}
-        aria-disabled={!available}
-        title={available ? `${p.label} (${p.key})` : `${p.label} is not available here`}
+        aria-disabled={shownTab === null}
+        aria-current={page === p.id ? "page" : undefined}
+        data-sveltekit-replacestate={page === p.id ? "" : undefined}
+        title="{p.label} ({p.key})"
         data-testid="view-tab-{p.id}"
-        onclick={() => available && reviewPage.show(p.id)}
       >
         {p.label}
         {#if p.count != null}<span class="font-mono text-[11px] text-muted">{p.count}</span>{/if}
         <kbd class="font-mono text-[10px] text-muted max-[880px]:hidden">{p.key}</kbd>
-      </button>
+      </a>
     {/each}
   </div>
 
@@ -211,9 +198,9 @@
   <button
     type="button"
     class="{iconBtn} text-fg-3"
-    aria-label="Toggle findings panel"
+    aria-label={rightPanelText.label}
     aria-pressed={!rightRail.collapsed}
-    title="Findings & risks panel (])"
+    title={rightPanelText.title}
     onclick={() => rightRail.toggle()}
   >
     <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">

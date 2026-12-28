@@ -1,7 +1,7 @@
 import { createBundledHighlighter } from "shiki/core";
 import { createJavaScriptRegexEngine } from "shiki/engine/javascript";
-import type { HighlighterGeneric, ThemeInput } from "shiki";
-import type { SpanSnapshot } from "./types";
+import type { HighlighterGeneric } from "shiki";
+import type { SpanView } from "./pageTypes";
 
 const DEFAULT_THEME = "one-dark-pro";
 
@@ -53,20 +53,18 @@ export type HighlightWorkerRequest =
       kind: "init";
       id: number;
       themeName: string;
-      themeJson?: Record<string, unknown>;
     }
   | {
       kind: "highlight";
       id: number;
       lang: string | null;
       themeName: string;
-      themeJson?: Record<string, unknown>;
       lines: string[];
     };
 
 export type HighlightWorkerResponse =
   | { kind: "init"; id: number }
-  | { kind: "highlight"; id: number; spans: SpanSnapshot[][] };
+  | { kind: "highlight"; id: number; spans: SpanView[][] };
 
 let highlighter: WorkerHighlighter | null = null;
 const loadedThemes = new Set<string>();
@@ -88,20 +86,7 @@ async function ensureHighlighter(): Promise<WorkerHighlighter> {
   return initPromise;
 }
 
-/** Load the requested theme and return the name to tokenize with (falls back to the default). */
-async function ensureTheme(
-  hl: WorkerHighlighter,
-  themeName: string,
-  themeJson?: Record<string, unknown>,
-): Promise<string> {
-  if (themeJson) {
-    const key = `custom:${themeName}`;
-    if (!loadedThemes.has(key)) {
-      await hl.loadTheme(themeJson as ThemeInput);
-      loadedThemes.add(key);
-    }
-    return (themeJson.name as string | undefined) ?? themeName;
-  }
+async function ensureTheme(hl: WorkerHighlighter, themeName: string): Promise<string> {
   const name: BundledThemeId =
     themeName in bundledThemes ? (themeName as BundledThemeId) : DEFAULT_THEME;
   if (!loadedThemes.has(name)) {
@@ -127,20 +112,13 @@ async function ensureLang(hl: WorkerHighlighter, lang: string): Promise<boolean>
   }
 }
 
-/**
- * Tokenize each line independently with fresh grammar state (mirrors the
- * TUI's per-line syntect highlighting). The input is stitched diff hunks,
- * not a contiguous source file: a multi-line construct whose opener lies
- * outside the diff (e.g. the closing `"""` of a module docstring as hunk
- * context) would otherwise flip the lexer into string/comment mode and
- * poison every line after it.
- */
+// ADR 0176
 function tokenizeLinesStateless(
   hl: WorkerHighlighter,
   lines: string[],
   lang: BundledLangId,
   themeName: string,
-): SpanSnapshot[][] {
+): SpanView[][] {
   return lines.map((line) => {
     if (line.length === 0) return [];
     const { tokens } = hl.codeToTokens(line, {
@@ -168,23 +146,23 @@ self.onmessage = (event: MessageEvent<HighlightWorkerRequest>) => {
     try {
       if (msg.kind === "init") {
         const hl = await ensureHighlighter();
-        await ensureTheme(hl, msg.themeName, msg.themeJson);
+        await ensureTheme(hl, msg.themeName);
         self.postMessage({ kind: "init", id: msg.id } satisfies HighlightWorkerResponse);
         return;
       }
 
-      const { id, lang, themeName, themeJson, lines } = msg;
+      const { id, lang, themeName, lines } = msg;
       if (!lang || lines.length === 0) {
-        const empty = lines.map(() => [] as SpanSnapshot[]);
+        const empty = lines.map(() => [] as SpanView[]);
         self.postMessage({ kind: "highlight", id, spans: empty } satisfies HighlightWorkerResponse);
         return;
       }
 
       const hl = await ensureHighlighter();
-      const resolvedTheme = await ensureTheme(hl, themeName, themeJson);
+      const resolvedTheme = await ensureTheme(hl, themeName);
       const langReady = await ensureLang(hl, lang);
       if (!langReady || !loadedLangs.has(lang as BundledLangId)) {
-        const empty = lines.map(() => [] as SpanSnapshot[]);
+        const empty = lines.map(() => [] as SpanView[]);
         self.postMessage({ kind: "highlight", id, spans: empty } satisfies HighlightWorkerResponse);
         return;
       }
@@ -196,7 +174,7 @@ self.onmessage = (event: MessageEvent<HighlightWorkerRequest>) => {
       if (msg.kind === "init") {
         self.postMessage({ kind: "init", id: msg.id } satisfies HighlightWorkerResponse);
       } else {
-        const empty = msg.lines.map(() => [] as SpanSnapshot[]);
+        const empty = msg.lines.map(() => [] as SpanView[]);
         self.postMessage({
           kind: "highlight",
           id: msg.id,

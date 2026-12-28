@@ -6,12 +6,12 @@ import {
   maxLineNumber,
   SPLIT_GUTTER_PX,
 } from "./splitDiffLayout";
-import type { FileSnapshot } from "./types";
+import type { FileView } from "./pageTypes";
 
 function file(hunks: [oldStart: number, oldCount: number, newStart: number, newCount: number][]) {
   return {
     hunks: hunks.map(([old_start, old_count, new_start, new_count]) => ({ old_start, old_count, new_start, new_count })),
-  } as unknown as FileSnapshot;
+  } as unknown as FileView;
 }
 
 describe("maxLineNumber", () => {
@@ -39,7 +39,6 @@ describe("gutterWidthPx", () => {
     const five = gutterWidthPx(10626, CHAR);
     expect(four).toBeGreaterThan(SPLIT_GUTTER_PX);
     expect(five).toBeGreaterThan(four);
-    // Digits plus the right pad never reach the 3px accent bar on the left.
     expect(five - 8 - 5 * CHAR).toBeGreaterThanOrEqual(6);
   });
 

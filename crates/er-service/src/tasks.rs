@@ -1,0 +1,676 @@
+use std::collections::{HashMap, VecDeque};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::Sender;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use crate::agent_jobs::agent_prompt::AgentPromptRun;
+use crate::agent_jobs::cost::estimate_prompt_cost_usd;
+use crate::agent_jobs::job_staging::JobStaging;
+use crate::agent_jobs::stage_job::{staging_for, HostWriteDiagram, StageJob, StageJobRequest};
+use er_agent::agent_log::{AgentLogEntry, AgentLogSource};
+use er_agent::agent_run::AgentRunHandle;
+use er_agent::job::JobProgress;
+use er_core::config::{AiSelection, ErConfig};
+use er_core::scoped::ScopedRunStamp;
+use er_core::task_target::BackgroundTaskTarget;
+use er_github::ports::Ports;
+use er_protocol::{ErError, ErErrorKind, TaskJob, TaskLogLine};
+
+const FINISHED_WINDOW_MS: u64 = 8_000;
+const LOG_LINES: usize = 500;
+pub const BUCKET_LOG_LINES: usize = 5_000;
+const PROGRESS_CAPACITY: usize = 256;
+// ADR 0191
+pub const TOUR_TASK_KIND: &str = "tour";
+
+#[derive(Clone, Default)]
+pub struct TaskHost {
+    tasks: Arc<Mutex<Vec<Task>>>,
+    logs: Arc<Mutex<HashMap<String, VecDeque<AgentLogEntry>>>>,
+    pub clock: TaskClock,
+}
+
+#[derive(Clone, Default)]
+pub struct TaskClock {
+    revision: Arc<AtomicU64>,
+    wake: Option<Arc<dyn Fn(u64) + Send + Sync>>,
+    watchers: Arc<Mutex<Vec<Watcher>>>,
+}
+
+type Watcher = Box<dyn Fn(u64) -> bool + Send + Sync>;
+
+impl TaskClock {
+    pub fn revision(&self) -> u64 {
+        self.revision.load(Ordering::Acquire)
+    }
+
+    pub fn bump(&self) {
+        let revision = self.revision.fetch_add(1, Ordering::AcqRel) + 1;
+        if let Some(wake) = &self.wake {
+            wake(revision);
+        }
+        lock(&self.watchers).retain(|watch| watch(revision));
+    }
+}
+
+// ADR 0074
+#[derive(Clone)]
+pub struct TaskHooks {
+    pub ports: Ports,
+    pub config: Arc<dyn Fn() -> Arc<ErConfig> + Send + Sync>,
+    pub notify: Arc<dyn Fn(String, bool) + Send + Sync>,
+    pub finished: Arc<dyn Fn(Finished<'_>) + Send + Sync>,
+}
+
+pub struct Finished<'a> {
+    pub row: &'a TaskJob,
+    pub target: &'a BackgroundTaskTarget,
+    pub agent: bool,
+}
+
+struct Task {
+    row: TaskJob,
+    log: VecDeque<TaskLogLine>,
+    written: u64,
+    run: Option<Arc<AgentRunHandle>>,
+    queued: Option<Queued>,
+    target: BackgroundTaskTarget,
+    agent: bool,
+}
+
+struct Queued {
+    launch: Launch,
+    staging: Option<Arc<JobStaging>>,
+}
+
+pub struct Launch {
+    pub kind: String,
+    pub command_name: String,
+    pub target: BackgroundTaskTarget,
+    pub prompt: String,
+    pub prepared_diff: bool,
+    pub host_write_diagram: Option<HostWriteDiagram>,
+    pub scoped_stamp: Option<ScopedRunStamp>,
+    pub scoped_inputs: Option<Arc<er_core::prepared_diff::ScopedInputs>>,
+    pub config: Arc<ErConfig>,
+    pub selection: AiSelection,
+    pub quiet: bool,
+}
+
+impl TaskHost {
+    pub fn new(wake: impl Fn(u64) + Send + Sync + 'static) -> Self {
+        Self {
+            clock: TaskClock {
+                revision: Arc::default(),
+                wake: Some(Arc::new(wake)),
+                watchers: Arc::default(),
+            },
+            ..Self::default()
+        }
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Vec<Task>> {
+        self.tasks.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    // ADR 0191
+    pub fn watch(&self, watch: impl Fn(u64) -> bool + Send + Sync + 'static) {
+        lock(&self.clock.watchers).push(Box::new(watch));
+    }
+
+    pub fn writes_into(&self, er_dir: &str) -> bool {
+        self.lock().iter().any(|task| {
+            task.target.er_dir == er_dir
+                && task.row.kind != TOUR_TASK_KIND
+                && (task.run.is_some() || task.queued.is_some())
+        })
+    }
+
+    pub(crate) fn price(&self, id: &str, cost_usd_est: Option<f32>) {
+        let priced = self
+            .lock()
+            .iter_mut()
+            .find(|task| task.row.id == id)
+            .map(|task| task.row.cost_usd_est = cost_usd_est);
+        if priced.is_some() {
+            self.clock.bump();
+        }
+    }
+
+    pub fn rows(&self) -> Vec<TaskJob> {
+        self.lock().iter().map(|task| task.row.clone()).collect()
+    }
+
+    pub fn log(&self, id: &str) -> Vec<TaskLogLine> {
+        self.lock()
+            .iter()
+            .find(|task| task.row.id == id)
+            .map(|task| task.log.iter().cloned().collect())
+            .unwrap_or_default()
+    }
+
+    pub fn log_written(&self, id: &str) -> Option<u64> {
+        self.lock()
+            .iter()
+            .find(|task| task.row.id == id)
+            .map(|task| task.written)
+    }
+
+    pub fn cancel_queued(&self, id: &str) -> bool {
+        let removed = {
+            let mut tasks = self.lock();
+            let before = tasks.len();
+            tasks.retain(|task| task.row.id != id || task.queued.is_none());
+            tasks.len() != before
+        };
+        if removed {
+            self.clock.bump();
+        }
+        removed
+    }
+
+    pub fn stop(&self, id: &str) -> bool {
+        let run = self
+            .lock()
+            .iter()
+            .find(|task| task.row.id == id)
+            .and_then(|task| task.run.clone());
+        run.inspect(|run| run.kill()).is_some()
+    }
+
+    fn running_count(&self) -> usize {
+        self.lock().iter().filter(|task| task.run.is_some()).count()
+    }
+
+    pub fn bucket_log(&self, er_dir: &str) -> Vec<AgentLogEntry> {
+        lock(&self.logs)
+            .get(er_dir)
+            .map(|log| log.iter().cloned().collect())
+            .unwrap_or_default()
+    }
+
+    pub fn drop_bucket_log(&self, er_dir: &str) {
+        lock(&self.logs).remove(er_dir);
+    }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+pub fn refused(message: impl Into<String>) -> ErError {
+    ErError {
+        kind: ErErrorKind::Refused,
+        message: message.into(),
+    }
+}
+
+fn cap(hooks: &TaskHooks) -> usize {
+    (hooks.config)().ai_hub.effective_max_concurrent_reviews()
+}
+
+// ADR 0191
+pub(crate) fn enqueue(
+    host: &TaskHost,
+    hooks: &TaskHooks,
+    launch: Launch,
+) -> Result<String, String> {
+    let target = launch.target.clone();
+    if target.repo_root.is_empty() && target.remote_repo.is_none() {
+        return Err("Open a repository or PR first — nothing to review yet".to_string());
+    }
+    let (staging, prompt) =
+        staging_for(&launch.kind, launch.prompt, &target.er_dir).map_err(|e| e.to_string())?;
+    let prompt_bytes = prompt.len();
+    let launch = Launch { prompt, ..launch };
+    let id = task_id(&launch.kind, &target);
+    let row = TaskJob {
+        id: id.clone(),
+        label: er_core::task_target::kind_label(&launch.kind),
+        kind: launch.kind.clone(),
+        target_label: target.display_label(),
+        scope: target.scope.clone(),
+        repo_root: target.repo_root.clone(),
+        branch_label: target.branch_label.clone(),
+        pr_number: target.pr_number,
+        remote_repo: target.remote_repo.clone(),
+        er_dir: target.er_dir.clone(),
+        status: "queued".to_string(),
+        error: None,
+        started_at_ms: er_core::clock::now_epoch_ms(),
+        finished_at_ms: None,
+        cost_usd_est: estimate_prompt_cost_usd(&launch.config, &launch.selection, prompt_bytes),
+    };
+    let command_name = launch.command_name.clone();
+    let quiet = launch.quiet;
+    {
+        let mut tasks = host.lock();
+        admit(&launch.kind, &target.er_dir)?;
+        let busy = tasks.iter().any(|task| {
+            task.row.kind == launch.kind
+                && task.target == target
+                && (task.run.is_some() || task.queued.is_some())
+        });
+        if busy {
+            return Err(format!(
+                "{} already running for {}",
+                launch.command_name,
+                target.display_label()
+            ));
+        }
+        tasks.push(Task {
+            row,
+            log: VecDeque::new(),
+            written: 0,
+            run: None,
+            queued: Some(Queued { launch, staging }),
+            target: target.clone(),
+            agent: false,
+        });
+    }
+    host.clock.bump();
+    dispatch(host, hooks);
+    let position = {
+        let mut tasks = host.lock();
+        let position = tasks
+            .iter()
+            .filter(|task| task.queued.is_some())
+            .position(|task| task.row.id == id);
+        if position.is_some() && quiet {
+            hear_from_queue(&mut tasks, &id);
+        }
+        position
+    };
+    if let Some(position) = position {
+        if quiet {
+            return Ok(id);
+        }
+        let label = target.display_label();
+        (hooks.notify)(
+            format!("{command_name} queued (#{}, {label})", position + 1),
+            false,
+        );
+    }
+    Ok(id)
+}
+
+pub(crate) fn hold_agent(
+    host: &TaskHost,
+    hooks: &TaskHooks,
+    target: BackgroundTaskTarget,
+    name: &str,
+    launch: impl FnOnce(Sender<AgentLogEntry>) -> anyhow::Result<AgentPromptRun>,
+) -> Result<String, String> {
+    let conflicts = crate::runs::tree::tree_conflicts(name);
+    hold(host, hooks, target, name, conflicts, true, launch)
+}
+
+#[cfg(test)]
+pub(crate) fn hold_agent_unadmitted(
+    host: &TaskHost,
+    hooks: &TaskHooks,
+    target: BackgroundTaskTarget,
+    name: &str,
+    launch: impl FnOnce(Sender<AgentLogEntry>) -> anyhow::Result<AgentPromptRun>,
+) -> Result<String, String> {
+    let conflicts = crate::runs::tree::tree_conflicts(name);
+    hold(host, hooks, target, name, conflicts, false, launch)
+}
+
+// ADR 0163, 0191
+fn hold(
+    host: &TaskHost,
+    hooks: &TaskHooks,
+    target: BackgroundTaskTarget,
+    name: &str,
+    conflicts: &[&str],
+    admitted: bool,
+    launch: impl FnOnce(Sender<AgentLogEntry>) -> anyhow::Result<AgentPromptRun>,
+) -> Result<String, String> {
+    let mut tasks = host.lock();
+    if admitted {
+        admit(name, &target.er_dir)?;
+    }
+    let busy = tasks.iter().any(|task| {
+        task.row.kind == name && task.target.er_dir == target.er_dir && task.run.is_some()
+    });
+    if busy {
+        return Err(format!(
+            "{name} already running for {}",
+            target.display_label()
+        ));
+    }
+    let checkout = crate::runs::tree::checkout_key(&target.repo_root);
+    let editing = tasks.iter().any(|task| {
+        task.run.is_some()
+            && conflicts.contains(&task.row.kind.as_str())
+            && crate::runs::tree::checkout_key(&task.target.repo_root) == checkout
+    });
+    if editing {
+        return Err(crate::runs::tree::tree_busy_message());
+    }
+    let (lines_tx, lines) = std::sync::mpsc::channel();
+    let started = launch(lines_tx).map_err(|e| e.to_string())?;
+    let id = task_id(name, &target);
+    let row = TaskJob {
+        id: id.clone(),
+        label: er_core::task_target::kind_label(name),
+        kind: name.to_string(),
+        target_label: target.display_label(),
+        scope: target.scope.clone(),
+        repo_root: target.repo_root.clone(),
+        branch_label: target.branch_label.clone(),
+        pr_number: target.pr_number,
+        remote_repo: target.remote_repo.clone(),
+        er_dir: target.er_dir.clone(),
+        status: "running".to_string(),
+        error: None,
+        started_at_ms: er_core::clock::now_epoch_ms(),
+        finished_at_ms: None,
+        cost_usd_est: started.cost_usd_est,
+    };
+    tasks.push(Task {
+        row,
+        log: VecDeque::new(),
+        written: 0,
+        run: Some(started.run),
+        queued: None,
+        target,
+        agent: true,
+    });
+    drop(tasks);
+    host.clock.bump();
+    let (host, hooks, task) = (host.clone(), hooks.clone(), id.clone());
+    std::thread::Builder::new()
+        .spawn(move || {
+            for entry in lines {
+                append(&host, &task, agent_line(entry));
+            }
+            let result = started
+                .result
+                .recv()
+                .unwrap_or_else(|_| Err(anyhow::anyhow!("the agent thread crashed")));
+            finish(&host, &hooks, &task, result.map_err(|e| e.to_string()));
+        })
+        .map_err(|e| format!("start the task worker: {e}"))?;
+    Ok(id)
+}
+
+// ADR 0191
+fn admit(kind: &str, er_dir: &str) -> Result<(), String> {
+    if kind == TOUR_TASK_KIND {
+        return Ok(());
+    }
+    crate::review_flow::arena::check_bucket_admission(er_dir).map_err(|e| e.to_string())
+}
+
+fn hear_from_queue(tasks: &mut [Task], id: &str) {
+    if let Some(queued) = tasks
+        .iter_mut()
+        .find(|task| task.row.id == id)
+        .and_then(|task| task.queued.as_mut())
+    {
+        queued.launch.quiet = false;
+    }
+}
+
+pub fn dispatch(host: &TaskHost, hooks: &TaskHooks) {
+    let cap = cap(hooks);
+    loop {
+        if host.running_count() >= cap || er_agent::jobs::active_agent_slots() >= cap {
+            return;
+        }
+        let next = {
+            let mut tasks = host.lock();
+            let Some(task) = tasks.iter_mut().find(|task| task.queued.is_some()) else {
+                return;
+            };
+            let queued = task.queued.take();
+            let run = AgentRunHandle::new();
+            task.run = Some(Arc::clone(&run));
+            task.row.status = "running".to_string();
+            task.row.started_at_ms = er_core::clock::now_epoch_ms();
+            queued.map(|queued| (task.row.id.clone(), queued, run))
+        };
+        let Some((id, queued, run)) = next else {
+            return;
+        };
+        host.clock.bump();
+        if let Err(error) = launch(host, hooks, &id, queued, run) {
+            let label = host
+                .lock()
+                .iter()
+                .find(|task| task.row.id == id)
+                .map(|task| task.row.target_label.clone())
+                .unwrap_or_default();
+            finish(
+                host,
+                hooks,
+                &id,
+                Err(format!("failed to start ({label}): {error}")),
+            );
+        }
+    }
+}
+
+// ADR 0163, 0191
+fn launch(
+    host: &TaskHost,
+    hooks: &TaskHooks,
+    id: &str,
+    queued: Queued,
+    run: Arc<AgentRunHandle>,
+) -> Result<(), String> {
+    let Queued { launch, staging } = queued;
+    let job = StageJob::prepare(
+        StageJobRequest {
+            kind: &launch.kind,
+            command_name: &launch.command_name,
+            target: &launch.target,
+            execution_root: None,
+            prompt: launch.prompt,
+            prepared_diff: launch.prepared_diff,
+            host_write_diagram: launch.host_write_diagram,
+            scoped_stamp: launch.scoped_stamp,
+            scoped_inputs: launch.scoped_inputs,
+            staging,
+            config: &launch.config,
+            selection: &launch.selection,
+        },
+        &hooks.ports.git,
+        &hooks.ports.github,
+    )
+    .map_err(|e| e.to_string())?
+    .committing_proposals(Arc::clone(&hooks.notify));
+    let limits = er_agent::jobs::JobLimits {
+        slot_cap: launch.config.ai_hub.effective_max_concurrent_reviews(),
+        ceiling: launch.config.ai_hub.effective_max_concurrent_agents(),
+        retry: er_agent::job::RetryPolicy::none(),
+    };
+    let name = launch.command_name;
+    let started = format!("{name} started ({})", launch.target.display_label());
+    append(host, id, status_line(&name, started.clone()));
+    let is_stream_json = job.is_stream_json();
+    let (progress, lines) = std::sync::mpsc::sync_channel::<JobProgress>(PROGRESS_CAPACITY);
+    let (log_host, log_id, log_name) = (host.clone(), id.to_string(), name.clone());
+    let drain = std::thread::spawn(move || {
+        for event in lines {
+            if let Some(line) = log_line(&log_name, event, is_stream_json) {
+                append(&log_host, &log_id, line);
+            }
+        }
+    });
+    if !launch.quiet {
+        (hooks.notify)(started, false);
+    }
+    let (worker_host, worker_hooks, id) = (host.clone(), hooks.clone(), id.to_string());
+    std::thread::Builder::new()
+        .spawn(move || {
+            let result = job.run(&er_agent::jobs::LocalJobSink, limits, run, Some(progress));
+            let _ = drain.join();
+            finish(
+                &worker_host,
+                &worker_hooks,
+                &id,
+                result.map_err(|e| e.to_string()),
+            );
+            dispatch(&worker_host, &worker_hooks);
+        })
+        .map_err(|e| format!("start the task worker: {e}"))?;
+    Ok(())
+}
+
+pub fn finish(host: &TaskHost, hooks: &TaskHooks, id: &str, result: Result<(), String>) {
+    let finished = {
+        let mut tasks = host.lock();
+        let Some(task) = tasks.iter_mut().find(|task| task.row.id == id) else {
+            return;
+        };
+        let label = task.row.target_label.clone();
+        let what = if task.agent {
+            task.row.kind.clone()
+        } else {
+            "review".to_string()
+        };
+        let (status, error, message) = match result {
+            Ok(()) => ("done", None, completed(&what, &label)),
+            Err(error) => (
+                "failed",
+                Some(error.clone()),
+                format!("{what} failed ({label}): {error}"),
+            ),
+        };
+        task.row.status = status.to_string();
+        task.row.error = error;
+        task.row.finished_at_ms = Some(er_core::clock::now_epoch_ms());
+        task.run = None;
+        let line = status_line(&what, message.clone());
+        push_line(task, line.clone());
+        host.keep_line(&task.target.er_dir, line);
+        (task.row.clone(), message, task.agent, task.target.clone())
+    };
+    host.clock.bump();
+    let (row, message, agent, target) = finished;
+    (hooks.notify)(message, true);
+    (hooks.finished)(Finished {
+        row: &row,
+        target: &target,
+        agent,
+    });
+}
+
+pub(crate) fn completed(what: &str, label: &str) -> String {
+    if what == crate::runs::tree::FIX_FINDINGS_COMMAND {
+        format!("{what} completed ({label}): run Validate to close what it fixed")
+    } else {
+        format!("{what} completed ({label})")
+    }
+}
+
+pub fn poll(host: &TaskHost, hooks: &TaskHooks) {
+    retire(
+        host,
+        er_core::clock::now_epoch_ms().saturating_sub(FINISHED_WINDOW_MS),
+    );
+    dispatch(host, hooks);
+}
+
+pub(crate) fn retire(host: &TaskHost, cutoff: u64) {
+    let retired = {
+        let mut tasks = host.lock();
+        let before = tasks.len();
+        tasks.retain(|task| task.row.finished_at_ms.is_none_or(|at| at >= cutoff));
+        tasks.len() != before
+    };
+    if retired {
+        host.clock.bump();
+    }
+}
+
+fn append(host: &TaskHost, id: &str, line: TaskLogLine) {
+    let er_dir = {
+        let mut tasks = host.lock();
+        let Some(task) = tasks.iter_mut().find(|task| task.row.id == id) else {
+            return;
+        };
+        push_line(task, line.clone());
+        task.target.er_dir.clone()
+    };
+    host.keep_line(&er_dir, line);
+}
+
+impl TaskHost {
+    fn keep_line(&self, er_dir: &str, line: TaskLogLine) {
+        let source = match line.source.as_str() {
+            "stdout" => AgentLogSource::Stdout,
+            "stderr" => AgentLogSource::Stderr,
+            _ => AgentLogSource::Status,
+        };
+        let mut logs = lock(&self.logs);
+        let log = logs.entry(er_dir.to_string()).or_default();
+        log.push_back(AgentLogEntry {
+            timestamp: std::time::Instant::now(),
+            command_name: Arc::from(line.command_name),
+            source,
+            text: line.text,
+        });
+        while log.len() > BUCKET_LOG_LINES {
+            log.pop_front();
+        }
+    }
+}
+
+fn push_line(task: &mut Task, line: TaskLogLine) {
+    task.written += 1;
+    task.log.push_back(line);
+    while task.log.len() > LOG_LINES {
+        task.log.pop_front();
+    }
+}
+
+fn status_line(name: &str, text: String) -> TaskLogLine {
+    TaskLogLine {
+        command_name: name.to_string(),
+        source: "status".to_string(),
+        text,
+    }
+}
+
+fn log_line(name: &str, event: JobProgress, is_stream_json: bool) -> Option<TaskLogLine> {
+    let (source, text) = match event {
+        JobProgress::StdoutLine(line) => (
+            "stdout",
+            er_agent::agent_log::stdout_log_text(
+                line.trim_end_matches(['\r', '\n']),
+                is_stream_json,
+            )?,
+        ),
+        JobProgress::StderrLine(line) => {
+            ("stderr", line.trim_end_matches(['\r', '\n']).to_string())
+        }
+    };
+    Some(TaskLogLine {
+        command_name: name.to_string(),
+        source: source.to_string(),
+        text,
+    })
+}
+
+fn agent_line(entry: AgentLogEntry) -> TaskLogLine {
+    let source = match entry.source {
+        AgentLogSource::Stdout => "stdout",
+        AgentLogSource::Stderr => "stderr",
+        AgentLogSource::Status => "status",
+    };
+    TaskLogLine {
+        command_name: entry.command_name.to_string(),
+        source: source.to_string(),
+        text: entry.text,
+    }
+}
+
+fn task_id(kind: &str, target: &BackgroundTaskTarget) -> String {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    let sequence = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    format!("{kind}:{}:{}:{sequence}", target.key(), std::process::id())
+}

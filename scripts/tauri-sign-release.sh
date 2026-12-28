@@ -1,33 +1,4 @@
 #!/usr/bin/env bash
-# Signed + notarized macOS desktop release (.app + .dmg).
-#
-# Uses your Developer ID Application identity and Apple notarization credentials.
-# Unlike tauri-build.sh, this never ad-hoc re-signs (which would wipe Developer ID).
-#
-# Credentials — export in the shell, or put in repo-root `.env.signing` (gitignored):
-#
-#   APPLE_SIGNING_IDENTITY="Developer ID Application: Name (TEAMID)"  # optional; auto-detected
-#   APPLE_ID="you@example.com"
-#   APPLE_PASSWORD="xxxx-xxxx-xxxx-xxxx"   # app-specific password
-#   APPLE_TEAM_ID="XXXXXXXXXX"
-#
-# Or App Store Connect API key auth instead of Apple ID:
-#   APPLE_API_KEY / APPLE_API_ISSUER / APPLE_API_KEY_PATH
-#
-# Optional, for the in-app updater archive (skipped when unset):
-#   TAURI_SIGNING_PRIVATE_KEY / TAURI_SIGNING_PRIVATE_KEY_PASSWORD
-#
-# Usage:
-#   ./scripts/tauri-sign-release.sh
-#   cargo desktop-sign-release
-#   just sign-release-desktop
-#
-# Env knobs:
-#   ER_SKIP_DMG=1          skip DMG (default: build DMG)
-#   ER_SKIP_INSTALL=0      also copy .app to /Applications (default: skip)
-#   ER_SKIP_OPEN_DMG=0     open the DMG in Finder when done (default: skip)
-#   ER_SKIP_NOTARIZE=1     sign only (no notarization) — Gatekeeper will still warn
-#   ER_SIGNING_ENV=path    load credentials from a different file
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -47,10 +18,7 @@ if [[ -f "$SIGNING_ENV" ]]; then
   set +a
 fi
 
-# The updater key lets its holder ship an update every installed desktop
-# accepts, and it cannot be rotated (ADR 0043). Keep it out of the environment
-# of `cargo tauri build`, whose npm scripts and build.rs files would inherit it;
-# only the signer sees it again.
+# ADR 0043
 UPDATER_KEY="${TAURI_SIGNING_PRIVATE_KEY:-}"
 UPDATER_KEY_PASSWORD="${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}"
 unset TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD
@@ -98,7 +66,6 @@ resolve_team_id() {
     printf '%s\n' "$APPLE_TEAM_ID"
     return 0
   fi
-  # Identity form: Developer ID Application: Name (TEAMID)
   if [[ "${APPLE_SIGNING_IDENTITY}" =~ \(([A-Z0-9]+)\)\s*$ ]]; then
     printf '%s\n' "${BASH_REMATCH[1]}"
     return 0
@@ -106,15 +73,23 @@ resolve_team_id() {
   return 1
 }
 
-require_notarization_creds() {
+choose_notarization_credentials() {
   if [[ "${ER_SKIP_NOTARIZE}" == "1" ]]; then
+    NOTARIZE_WITH=none
+    return 0
+  fi
+  if [[ -n "${APPLE_KEYCHAIN_PROFILE:-}" ]]; then
+    NOTARIZE_WITH=keychain-profile
+    unset APPLE_ID APPLE_PASSWORD APPLE_API_KEY APPLE_API_ISSUER APPLE_API_KEY_PATH
     return 0
   fi
   if [[ -n "${APPLE_API_KEY:-}" && -n "${APPLE_API_ISSUER:-}" && -n "${APPLE_API_KEY_PATH:-}" ]]; then
-    if [[ ! -f "${APPLE_API_KEY_PATH}" ]]; then
-      echo "error: APPLE_API_KEY_PATH does not exist: ${APPLE_API_KEY_PATH}" >&2
+    if [[ ! -s "${APPLE_API_KEY_PATH}" ]]; then
+      echo "error: APPLE_API_KEY_PATH is missing or empty: ${APPLE_API_KEY_PATH}" >&2
       return 1
     fi
+    NOTARIZE_WITH=api-key
+    unset APPLE_ID APPLE_PASSWORD
     return 0
   fi
   if [[ -n "${APPLE_ID:-}" && -n "${APPLE_PASSWORD:-}" ]]; then
@@ -126,15 +101,17 @@ require_notarization_creds() {
         return 1
       fi
     fi
+    NOTARIZE_WITH=apple-id
+    unset APPLE_API_KEY APPLE_API_ISSUER APPLE_API_KEY_PATH
     return 0
   fi
   cat >&2 <<'EOF'
 error: notarization credentials missing.
 
-Set either:
-  APPLE_ID + APPLE_PASSWORD (app-specific) + APPLE_TEAM_ID
-or:
+Set one of:
+  APPLE_KEYCHAIN_PROFILE (saved with xcrun notarytool store-credentials)
   APPLE_API_KEY + APPLE_API_ISSUER + APPLE_API_KEY_PATH
+  APPLE_ID + APPLE_PASSWORD (app-specific) + APPLE_TEAM_ID
 
 Put them in .env.signing (see .env.signing.example), or export them.
 To sign without notarizing: ER_SKIP_NOTARIZE=1
@@ -144,25 +121,47 @@ EOF
 
 notarytool_submit() {
   local path="$1"
-  if [[ -n "${APPLE_API_KEY:-}" && -n "${APPLE_API_ISSUER:-}" && -n "${APPLE_API_KEY_PATH:-}" ]]; then
-    xcrun notarytool submit "$path" \
-      --key "$APPLE_API_KEY_PATH" \
-      --key-id "$APPLE_API_KEY" \
-      --issuer "$APPLE_API_ISSUER" \
-      --wait
-  else
-    xcrun notarytool submit "$path" \
-      --apple-id "$APPLE_ID" \
-      --password "$APPLE_PASSWORD" \
-      --team-id "$APPLE_TEAM_ID" \
-      --wait
-  fi
+  case "${NOTARIZE_WITH:-}" in
+    keychain-profile)
+      xcrun notarytool submit "$path" \
+        --keychain-profile "$APPLE_KEYCHAIN_PROFILE" \
+        --wait
+      ;;
+    api-key)
+      xcrun notarytool submit "$path" \
+        --key "$APPLE_API_KEY_PATH" \
+        --key-id "$APPLE_API_KEY" \
+        --issuer "$APPLE_API_ISSUER" \
+        --wait
+      ;;
+    apple-id)
+      xcrun notarytool submit "$path" \
+        --apple-id "$APPLE_ID" \
+        --password "$APPLE_PASSWORD" \
+        --team-id "$APPLE_TEAM_ID" \
+        --wait
+      ;;
+    *)
+      echo "error: no notarization credentials were chosen" >&2
+      return 1
+      ;;
+  esac
+}
+
+notarize_app() {
+  local app="$1" zip
+  echo "Notarizing app (zipping for upload) …" >&2
+  zip="$(mktemp "${TMPDIR:-/tmp}/er-app-notarize.XXXXXX.zip")"
+  ditto -c -k --keepParent "$app" "$zip"
+  notarytool_submit "$zip"
+  rm -f "$zip"
+  xcrun stapler staple "$app"
+  spctl -a -vv "$app"
 }
 
 resign_and_notarize_app() {
   local app="$1"
   echo "Re-signing $app …" >&2
-  # Clear extended attrs that can break Gatekeeper after local copies.
   xattr -cr "$app" 2>/dev/null || true
   codesign --force --deep --options runtime --timestamp \
     --sign "$APPLE_SIGNING_IDENTITY" "$app"
@@ -172,14 +171,7 @@ resign_and_notarize_app() {
     echo "ER_SKIP_NOTARIZE=1 — skipping app notarization" >&2
     return 0
   fi
-  echo "Notarizing app (zipping for upload) …" >&2
-  local zip
-  zip="$(mktemp "${TMPDIR:-/tmp}/er-app-notarize.XXXXXX.zip")"
-  ditto -c -k --keepParent "$app" "$zip"
-  notarytool_submit "$zip"
-  rm -f "$zip"
-  xcrun stapler staple "$app"
-  spctl -a -vv "$app"
+  notarize_app "$app"
 }
 
 patch_macos_bundle_plist() {
@@ -187,9 +179,9 @@ patch_macos_bundle_plist() {
   if [[ ! -f "$plist" ]]; then
     return 1
   fi
-  if /usr/libexec/PlistBuddy -c "Print :NSRequiresCarbon" "$plist" >/dev/null 2>&1; then
-    /usr/libexec/PlistBuddy -c "Delete :NSRequiresCarbon" "$plist"
-    echo "Removed legacy NSRequiresCarbon from Info.plist (will re-sign)" >&2
+  if /usr/libexec/PlistBuddy -c "Print :LSRequiresCarbon" "$plist" >/dev/null 2>&1; then
+    /usr/libexec/PlistBuddy -c "Delete :LSRequiresCarbon" "$plist"
+    echo "Removed legacy LSRequiresCarbon from Info.plist (will re-sign)" >&2
     return 0
   fi
   return 1
@@ -241,7 +233,7 @@ bundle_dmg_hdiutil() {
   detach_easy_review_volume
 
   staging="$(mktemp -d "${TMPDIR:-/tmp}/er-dmg-stage.XXXXXX")"
-  # Preserve the Developer ID signature — do not codesign ad-hoc here.
+  # ADR 0088
   ditto "$APP_PATH" "$staging/Easy Review.app"
   ln -s /Applications "$staging/Applications"
 
@@ -266,10 +258,6 @@ bundle_dmg_hdiutil() {
   fi
 }
 
-# The in-app updater downloads this archive and checks it against the pubkey in
-# tauri.conf.json. Tauri's `createUpdaterArtifacts` would archive the .app
-# before the plist re-sign and stapling above, so the update would ship a
-# bundle Gatekeeper has never seen notarized; this archives the final one.
 build_updater_archive() {
   if [[ -z "$UPDATER_KEY" ]]; then
     echo "TAURI_SIGNING_PRIVATE_KEY unset — skipping updater archive" >&2
@@ -284,9 +272,6 @@ build_updater_archive() {
   archive="$out/Easy-Review_${arch_tag}.app.tar.gz"
   rm -rf "$out"
   mkdir -p "$out"
-  # COPYFILE_DISABLE keeps macOS from adding ._ resource-fork entries.
-  # Explicit returns: the caller runs this under `||`, which suspends errexit.
-  # stdin is closed so a key missing its password fails instead of prompting.
   if ! COPYFILE_DISABLE=1 tar -czf "$archive" -C "$MACOS_BUNDLE_DIR" "Easy Review.app" \
     || ! TAURI_SIGNING_PRIVATE_KEY="$UPDATER_KEY" \
       TAURI_SIGNING_PRIVATE_KEY_PASSWORD="$UPDATER_KEY_PASSWORD" \
@@ -294,8 +279,6 @@ build_updater_archive() {
     rm -rf "$out"
     return 1
   fi
-  # Signing succeeds with any key, but installed apps reject every key except
-  # the pubkey's. v0.5.9 and v0.5.10 shipped with a pubkey nobody signed with.
   local trusted signed
   trusted="$(minisign_key_id "$(sed -n 's/.*"pubkey": "\([^"]*\)".*/\1/p' "$CONF")")"
   signed="$(minisign_key_id "$(cat "$archive.sig")")"
@@ -307,9 +290,6 @@ build_updater_archive() {
   echo "Updater archive: $archive (+ .sig)" >&2
 }
 
-# Key ID of a Tauri updater pubkey or signature, as minisign prints it. Both are
-# base64 of minisign's text form, whose second line holds the ID little-endian
-# at bytes 2–10.
 minisign_key_id() {
   base64 -d <<<"$1" | sed -n 2p | base64 -d | xxd -p -s 2 -l 8 | fold -w2 | tail -r | tr -d '\n' | tr 'a-f' 'A-F'
 }
@@ -322,11 +302,9 @@ install_to_applications() {
   fi
   echo "Installing to $dest …" >&2
   ditto "$APP_PATH" "$dest"
-  # Clear quarantine only — keep Developer ID signature intact.
+  # ADR 0088
   xattr -cr "$dest" 2>/dev/null || true
 }
-
-# ── main ──────────────────────────────────────────────────────────────────────
 
 APPLE_SIGNING_IDENTITY="$(resolve_signing_identity)"
 export APPLE_SIGNING_IDENTITY
@@ -336,19 +314,15 @@ if team="$(resolve_team_id)"; then
   export APPLE_TEAM_ID="${APPLE_TEAM_ID:-$team}"
 fi
 
-require_notarization_creds
+choose_notarization_credentials
 
 preflight_desktop "$ROOT"
 "$ROOT/scripts/cargo-gc.sh" --quiet
 
 cd "$ROOT/crates/er-desktop"
-# ACL manifests live in gen/ (gitignored). Wipe so build.rs always re-embeds
-# permission changes from permissions/*.toml into the binary.
 rm -rf gen/schemas
 
 echo "Building signed .app (Tauri) …" >&2
-# App only — Tauri's create-dmg path is flaky on macOS; we pack the DMG below.
-# With APPLE_* notarization env set, Tauri signs + notarizes the .app.
 cargo tauri build -c "$CONF" --bundles app "$@"
 
 if [[ ! -d "$APP_PATH" ]]; then
@@ -356,14 +330,14 @@ if [[ ! -d "$APP_PATH" ]]; then
   exit 1
 fi
 
-# Plist edit invalidates the signature — re-sign (+ re-notarize) when needed.
 if patch_macos_bundle_plist; then
   resign_and_notarize_app "$APP_PATH"
 else
   echo "Verifying existing signature …" >&2
   codesign --verify --deep --strict --verbose=2 "$APP_PATH"
-  if [[ "${ER_SKIP_NOTARIZE}" != "1" ]]; then
-    # Tauri should have notarized; staple if Apple's ticket is available.
+  if [[ "$NOTARIZE_WITH" == "keychain-profile" ]]; then
+    notarize_app "$APP_PATH"
+  elif [[ "${ER_SKIP_NOTARIZE}" != "1" ]]; then
     xcrun stapler staple "$APP_PATH" 2>/dev/null \
       || echo "note: stapler could not staple yet (notarization may still be processing)" >&2
     spctl -a -vv "$APP_PATH" || true
@@ -378,7 +352,6 @@ else
   bundle_dmg_hdiutil
 fi
 
-# After the DMG, and never fatal: a bad updater key must not cost the release its DMG.
 build_updater_archive || echo "warning: updater archive failed; this release ships no latest.json" >&2
 
 echo "Signed release complete." >&2

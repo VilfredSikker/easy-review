@@ -11,7 +11,6 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 const noop = () => {
-  /* storybook stub */
 };
 
 const COMMENT_ICON = "M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z";
@@ -21,7 +20,7 @@ export const FromComment: Story = {
     request: {
       key: "pr:p1#1756",
       title: "Reorder db migrations to unblock deployment",
-      ref: "discovery #1756",
+      ref: "ledger #1756",
       context: "Comment on your PR · 9 min ago",
       iconPath: COMMENT_ICON,
       tone: "comment",
@@ -39,7 +38,7 @@ export const NoQuote: Story = {
     request: {
       key: "pr:p1#1752",
       title: "Plate maps: well picker keyboard support",
-      ref: "discovery #1752",
+      ref: "ledger #1752",
       context: "Review requested · 3 h ago",
       iconPath: "M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
       tone: "accent",

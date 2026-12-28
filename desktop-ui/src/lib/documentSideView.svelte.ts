@@ -3,30 +3,22 @@ import type { CrossFileModel } from "./diffRenderModel";
 import { documentBlocks, type DocumentBlock } from "./documentPreview";
 import { sideBlockSpans, type SideBlockSpan } from "./documentSideLayout";
 import { diffPreview } from "./stores/diffPreview.svelte";
-import type { AppSnapshot, FileSnapshot } from "./types";
+import type { PageView, FileView } from "./pageTypes";
 
 interface SideViewSource {
-  snapshot: AppSnapshot | null;
-  files: FileSnapshot[];
+  snapshot: PageView | null;
+  files: FileView[];
   model: CrossFileModel;
   sidePaths: ReadonlySet<string>;
 }
 
 const BLOCK_CACHE_LIMIT = 16;
 
-/**
- * State behind the side-by-side document view: loads each side file's full
- * text, splits it into rendered blocks, matches them to the raw rows, and
- * holds the blocks' measured heights. Create it during component init.
- */
 export class DocumentSideView {
   // eslint-disable-next-line svelte/prefer-svelte-reactivity -- replaced whole on change (setHeight), like FlatDiffView's overlayHeights
   private heights = $state(new Map<string, number>());
-  // Parsing re-renders every block, so keep the result per content key.
   // eslint-disable-next-line svelte/prefer-svelte-reactivity -- memo only; reactivity comes from diffPreview.state
   private blockCache = new Map<string, DocumentBlock[]>();
-  // Last blocks shown per path. A live update gives the file a new content key,
-  // and showing these until the new text loads keeps the column from blanking.
   // eslint-disable-next-line svelte/prefer-svelte-reactivity -- fallback memo, read inside the spans derived
   private lastBlocks = new Map<string, DocumentBlock[]>();
 
@@ -53,7 +45,7 @@ export class DocumentSideView {
     });
   }
 
-  private blocksFor(file: FileSnapshot): DocumentBlock[] | null {
+  private blocksFor(file: FileView): DocumentBlock[] | null {
     const key = file.preview_key;
     if (!key) return null;
     const state = diffPreview.state(key);

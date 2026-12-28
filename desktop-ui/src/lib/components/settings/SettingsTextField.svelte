@@ -22,7 +22,6 @@
     oncommit,
   }: Props = $props();
 
-  // Editable draft; resets whenever the committed value changes.
   let draft = $derived(value);
 </script>
 

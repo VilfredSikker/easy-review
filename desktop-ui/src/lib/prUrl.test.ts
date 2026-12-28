@@ -6,9 +6,9 @@ import {
   resolveActivePrNumber,
   resolveActivePrUrl,
 } from "./prUrl";
-import type { AppSnapshot, GithubStatusSnapshot, TabSummary } from "./types";
+import type { PageView, GithubStatusRecord, TabSummary } from "./pageTypes";
 
-function minimalSnapshot(overrides: Partial<AppSnapshot>): AppSnapshot {
+function minimalSnapshot(overrides: Partial<PageView>): PageView {
   return {
     mode: "branch",
     branch: "feat",
@@ -33,12 +33,12 @@ function minimalSnapshot(overrides: Partial<AppSnapshot>): AppSnapshot {
       comments: 0,
       questions: 0,
       notes: 0,
-      unpushed: 0,
       threads: [],
       findings: [],
       file_risks: [],
       has_review_json: false,
       eligible_comment_count: 0,
+      accepted_to_validate: 0,
       triage: null,
     },
     pr: null,
@@ -52,12 +52,11 @@ function minimalSnapshot(overrides: Partial<AppSnapshot>): AppSnapshot {
     notification: null,
     tabs: [],
     active_tab: 0,
-    bg_loading: { pr_list: false, gh_status: false, gh_comments: false },
     ...overrides,
   };
 }
 
-function githubSnap(number: number, url: string): GithubStatusSnapshot {
+function githubSnap(number: number, url: string): GithubStatusRecord {
   return {
     owner: "a",
     repo: "b",

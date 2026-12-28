@@ -1,17 +1,3 @@
-/**
- * Continuous-scroll DiffView invariants (pure-logic tests).
- *
- * We can't render Svelte components in Bun without a jsdom + testing-library
- * setup that this project doesn't have. Instead, we verify the contract that
- * the continuous-scroll refactor relies on:
- *
- * 1. The snapshot delivers hunks for normal non-compacted files, but can mark
- *    very large out-of-budget files as lazy stubs. DiffView must render those
- *    sections as placeholders until focused instead of pretending there are no
- *    changes.
- * 2. The cross-file hunk-nav math in keyboard.ts behaves correctly at file
- *    boundaries.
- */
 import { describe, expect, it } from "bun:test";
 import {
   fileMediaCombobox,
@@ -19,10 +5,10 @@ import {
   fileExperimentTemplate,
   richSnapshot,
 } from "$lib/stories/fixtures";
-import type { AppSnapshot, FileSnapshot, HunkSnapshot, LineSnapshot } from "$lib/types";
+import type { PageView, FileView, HunkView, Line } from "$lib/pageTypes";
 
-function hunk(start: number): HunkSnapshot {
-  const lines: LineSnapshot[] = [
+function hunk(start: number): HunkView {
+  const lines: Line[] = [
     { old_num: start, new_num: start, kind: "context", text: "ctx", spans: [{ text: "ctx", color: "" }] },
     { old_num: null, new_num: start + 1, kind: "add", text: "+", spans: [{ text: "+", color: "" }] },
   ];
@@ -37,7 +23,7 @@ function hunk(start: number): HunkSnapshot {
   };
 }
 
-function makeFile(path: string, hunks: HunkSnapshot[], compacted = false): FileSnapshot {
+function makeFile(path: string, hunks: HunkView[], compacted = false): FileView {
   return {
     path,
     status: "modified",
@@ -57,12 +43,12 @@ function makeFile(path: string, hunks: HunkSnapshot[], compacted = false): FileS
 
 describe("continuous-scroll snapshot contract", () => {
   it("allows only compacted files or explicit lazy stubs to omit hunks", () => {
-    const snap: AppSnapshot = {
+    const snap: PageView = {
       ...richSnapshot,
       files: [
         makeFile("a.ts", [hunk(1), hunk(20)]),
         makeFile("b.ts", [hunk(5)]),
-        makeFile("vendored.lock", [], true), // compacted, no hunks is allowed
+        makeFile("vendored.lock", [], true),
         { ...makeFile("huge.ts", [], false), is_lazy_stub: true },
       ],
       selected_file: 0,
@@ -79,19 +65,12 @@ describe("continuous-scroll snapshot contract", () => {
 
   // eslint-disable-next-line no-template-curly-in-string -- the test name quotes the id format
   it("uses an anchor id of `file-${path}` for FileTree → DiffView scroll-to", () => {
-    // FileTree.svelte calls getElementById(`file-${file.path}`). The contract
-    // is: every rendered <section> in DiffView must use this exact id format.
-    // Encoded here so a rename of either side fails the test.
     const f = makeFile("src/foo.ts", [hunk(1)]);
     expect(`file-${f.path}`).toBe("file-src/foo.ts");
   });
 });
 
 describe("cross-file hunk navigation", () => {
-  /**
-   * Mirrors the boundary check in keyboard.ts: `cur < lastHunk` stays inside
-   * the file; otherwise the navigation crosses to the next file.
-   */
   function shouldCrossNext(curHunk: number, hunksInFile: number): boolean {
     return curHunk >= hunksInFile - 1;
   }
@@ -118,9 +97,6 @@ describe("fixture sanity (compile-time check that the snapshot type still matche
   it("can construct a 3-file continuous snapshot", () => {
     const files = [fileMediaCombobox, fileVariantWarningCopy, fileExperimentTemplate];
     expect(files.length).toBe(3);
-    // The fixture's variant/template files don't ship hunks by default — the
-    // story uses synthetic hunks; this test just confirms paths are unique
-    // (the {#each ... (file.path)} key requires that).
     const paths = new Set(files.map((f) => f.path));
     expect(paths.size).toBe(3);
   });

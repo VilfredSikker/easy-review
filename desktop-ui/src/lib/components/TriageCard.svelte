@@ -1,10 +1,14 @@
 <script lang="ts">
-  import type { TriageSnapshot } from "$lib/types";
+  import { getNavigator } from "$lib/nav/navigator";
+  import { getDiffLists } from "$lib/diffList/diffLists.svelte";
+  import type { TriageView } from "$lib/pageTypes";
   import { app } from "$lib/stores/app.svelte";
+  import { pageView } from "$lib/stores/pageView.svelte";
   import { openOverviewFile } from "$lib/overviewFileOpen";
   import { arena } from "$lib/stores/arena.svelte";
   import Card from "$lib/components/ui/Card.svelte";
   import SectionLabel from "$lib/components/ui/SectionLabel.svelte";
+  import VerdictSaveRetry from "$lib/components/VerdictSaveRetry.svelte";
   import Button from "$lib/components/ui/Button.svelte";
   import Pill from "$lib/components/ui/Pill.svelte";
   import Disclosure from "$lib/components/ui/Disclosure.svelte";
@@ -27,33 +31,33 @@
     verdictLabel,
   } from "$lib/triageCard";
 
+  const nav = getNavigator();
+
+  const diffLists = getDiffLists();
+
   interface Props {
-    triage: TriageSnapshot;
+    triage: TriageView;
   }
 
   const { triage }: Props = $props();
 
   let open = $state(true);
 
-  // The verdict, pills, impression and takeaways are the first read; the
-  // reasoning rows stay collapsed until the reader wants them.
   let verdictOpen = $state(false);
   let filesOpen = $state(false);
   let advancedFollowUpPending = $state(false);
 
-  const reviewScope = $derived(reviewScopeFromMode(app.snapshot?.mode));
+  const reviewScope = $derived(reviewScopeFromMode(pageView.current?.mode));
   const label = $derived(verdictLabel(triage.verdict_primary));
-  // A review of this diff answers "what next" better than triage's routing
-  // call; the routing call stays under Verdict.
   const reviewed = $derived(reviewedNext(triage));
   const files = $derived(priorityFiles(triage));
   const pills = $derived(summaryPills(triage));
 
   const rows = $derived(takeaways(triage));
   const freshness = $derived(
-    triageFreshness(triage, app.snapshot?.diff_stale),
+    triageFreshness(triage, pageView.current?.diff_stale),
   );
-  const reviewFlow = $derived(app.snapshot?.review_flow ?? null);
+  const reviewFlow = $derived(pageView.current?.review_flow ?? null);
   const flowControls = $derived(reviewFlowControls(reviewFlow));
 
   const verdictSummary = $derived.by(() => {
@@ -62,7 +66,7 @@
     return parts.join(" ");
   });
 
-  const navigateToPath = (path: string, e?: MouseEvent) => openOverviewFile(path, e);
+  const navigateToPath = (path: string, e?: MouseEvent) => openOverviewFile(nav, diffLists, path, e);
 
   function runTriageAgain() {
     if (!reviewScope) return;
@@ -86,19 +90,19 @@
   }
 
   function startReviewFlow() {
-    const snap = app.snapshot;
+    const snap = pageView.current;
     if (!reviewScope || !snap?.review_bucket_er_dir || !flowControls.start) return;
     void app.cmd("start_review_flow", { scope: reviewScope, erDir: snap.review_bucket_er_dir });
   }
 
   function controlReviewFlow(command: "confirm_review_flow" | "decline_review_flow" | "cancel_review_flow") {
-    const erDir = app.snapshot?.review_bucket_er_dir;
+    const erDir = pageView.current?.review_bucket_er_dir;
     if (!erDir) return;
     void app.cmd(command, { erDir });
   }
 
   function openFlowResults() {
-    const snap = app.snapshot;
+    const snap = pageView.current;
     const runId = snap?.review_flow?.arena_run_id;
     if (snap?.review_bucket_er_dir && runId) {
       void arena.openFlowOverlay(snap.review_bucket_er_dir, runId);
@@ -113,12 +117,11 @@
 
   async function discardTriage() {
     try {
-      await app.cmd("delete_review_artifact", { kind: "triage" });
-      app.showToast("success", "Triage discarded");
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
-      app.showToast("error", msg);
+      await app.cmd("delete_review_artifact", { kind: "triage" }, { throwOnError: true });
+    } catch {
+      return;
     }
+    app.showToast("success", "Triage discarded");
   }
 </script>
 
@@ -146,6 +149,13 @@
       {#if reviewFlow}
         <div class="mb-3">
           <ReviewFlowProgress flow={reviewFlow} />
+          {#if reviewFlow.verdicts_save_error && reviewFlow.arena_run_id && pageView.current}
+            <VerdictSaveRetry
+              error={reviewFlow.verdicts_save_error}
+              erDir={pageView.current.review_bucket_er_dir}
+              runId={reviewFlow.arena_run_id}
+            />
+          {/if}
         </div>
       {/if}
       <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">

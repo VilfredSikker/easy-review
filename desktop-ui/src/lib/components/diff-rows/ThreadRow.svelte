@@ -2,13 +2,12 @@
   import InlineThread from "$lib/components/InlineThread.svelte";
   import { threadReviewSide } from "$lib/diffAnnotations";
   import type { CrossFileFlatRow } from "$lib/diffRenderModel";
-  import type { ThreadSnapshot } from "$lib/types";
+  import type { ThreadView } from "$lib/pageTypes";
   import AnnotationSplitRow from "./AnnotationSplitRow.svelte";
 
   interface Props {
     row: Extract<CrossFileFlatRow, { type: "inline-thread" | "fallback-thread" }>;
-    thread: ThreadSnapshot;
-    /** Constrain the card to the old/new pane (split diff). */
+    thread: ThreadView;
     split?: boolean;
   }
   const { row, thread, split = false }: Props = $props();

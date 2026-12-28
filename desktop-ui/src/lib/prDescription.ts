@@ -1,9 +1,10 @@
 import DOMPurify from "dompurify";
 import { Marked, type Tokens } from "marked";
 import { langForPath } from "./extToLang";
+import { leadingTableCells, TableBudget, untilBlankLine } from "./tableLimit";
 import { githubRefUrl, parseGithubRef, type GithubRef } from "./prLinks";
+import { blockedImageLink, isGithubImageHost } from "./remoteImages";
 
-/** The repo a bare `#12` in the body belongs to. */
 export interface DescriptionContext {
   owner?: string;
   repo?: string;
@@ -31,14 +32,7 @@ function escapeHtml(text: string): string {
   return text.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] ?? c);
 }
 
-/**
- * How an image in the body is loaded. GitHub's own attachment hosts can sit
- * behind the viewer's session (private repos), so they go through the
- * backend's authenticated fetch; a plain `<img>` would 404 or leak nothing
- * useful. Other https images load directly. Keep in step with `route` in
- * crates/er-desktop/src/github_image.rs.
- */
-export function imageRoute(src: string): "github" | "direct" | "blocked" {
+export function imageRoute(src: string): "github" | "direct" | "remote" | "blocked" {
   let url: URL;
   try {
     url = new URL(src);
@@ -59,17 +53,15 @@ export function imageRoute(src: string): "github" | "direct" | "blocked" {
   ) {
     return "github";
   }
-  return "direct";
+  return isGithubImageHost(host) ? "direct" : "remote";
 }
 
-// The workers' Shiki bundle; a fence tagged with anything else stays plain.
 const SHIKI_LANGS = new Set([
   "typescript", "tsx", "javascript", "jsx", "rust", "python", "svelte", "html", "css", "json",
   "toml", "yaml", "markdown", "bash", "sql", "go", "mdx", "scss", "jsonc",
 ]);
 const FENCE_ALIASES: Record<string, string> = { shell: "bash", console: "bash", rs: "rust", golang: "go" };
 
-/** The Shiki language for a fence's info string (`ts`, `rust`, `sh`…), or null. */
 export function fenceLanguage(info: string | null | undefined): string | null {
   const tag = info?.trim().split(/\s+/)[0]?.toLowerCase();
   if (!tag) return null;
@@ -79,6 +71,7 @@ export function fenceLanguage(info: string | null | undefined): string | null {
 }
 
 let context: DescriptionContext = {};
+let tables = new TableBudget();
 
 interface AlertToken extends Tokens.Generic {
   variant: AlertVariant;
@@ -87,17 +80,32 @@ interface AlertToken extends Tokens.Generic {
 
 const ALERT_RE = /^ {0,3}> ?\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][ \t]*(?:\n|$)((?: {0,3}>[^\n]*(?:\n|$))*)/i;
 const MENTION_RE = /^@([A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38})(?:\/([A-Za-z0-9][\w.-]*))?(?![\w@])/;
-const REF_RE = /^(?:([\w.-]+)\/([\w.-]+))?#(\d+)(?!\w)/;
+const REF_RE = /^(?:([\w.-]{1,39})\/([\w.-]{1,100}))?#(\d+)(?!\w)/;
+
+const LONG_RUN_RE = /^[\w.!#$%&'*+/=?`{|}~-]{1000}/;
+
+function startScanner(atStart: RegExp, inside: RegExp): (src: string) => number | undefined {
+  let scanned = "";
+  let fromEnd = 0;
+  return (src) => {
+    if (atStart.test(src)) return 0;
+    if (src.length < fromEnd || !scanned.endsWith(src)) {
+      const m = inside.exec(src);
+      scanned = src;
+      fromEnd = m ? src.length - m.index - 1 : 0;
+    }
+    return fromEnd > 0 ? src.length - fromEnd : undefined;
+  };
+}
 
 const parser = new Marked({
   gfm: true,
   async: false,
   extensions: [
     {
-      // GitHub's `> [!WARNING]` callouts; a plain blockquote otherwise.
       name: "alert",
       level: "block",
-      start: (src) => /^ {0,3}> ?\[!/m.exec(src)?.index,
+      start: startScanner(/^ {0,3}> ?\[!/, /\n {0,3}> ?\[!/),
       tokenizer(src) {
         const m = ALERT_RE.exec(src);
         if (!m) return undefined;
@@ -112,12 +120,8 @@ const parser = new Marked({
     {
       name: "mention",
       level: "inline",
-      start(src) {
-        const m = /(^|[^\w`/@.])@[A-Za-z0-9]/.exec(src);
-        return m ? m.index + m[1].length : undefined;
-      },
+      start: startScanner(/^@[A-Za-z0-9]/, /[^\w`/@.]@[A-Za-z0-9]/),
       tokenizer(src) {
-        // A link inside link text would nest anchors.
         if (this.lexer.state.inLink) return undefined;
         const m = MENTION_RE.exec(src);
         if (!m) return undefined;
@@ -132,13 +136,9 @@ const parser = new Marked({
       },
     },
     {
-      // `#12` and `owner/repo#12`, linked the way GitHub links them.
       name: "ghref",
       level: "inline",
-      start(src) {
-        const m = /(^|[\s(,;[])((?:[\w.-]+\/[\w.-]+)?#\d)/.exec(src);
-        return m ? m.index + m[1].length : undefined;
-      },
+      start: startScanner(/^(?:[\w.-]{1,39}\/[\w.-]{1,100})?#\d/, /[\s(,;[](?:[\w.-]{1,39}\/[\w.-]{1,100})?#\d/),
       tokenizer(src) {
         if (this.lexer.state.inLink) return undefined;
         const m = REF_RE.exec(src);
@@ -153,9 +153,24 @@ const parser = new Marked({
       },
     },
   ],
+  tokenizer: {
+    table(src) {
+      const cells = leadingTableCells(src, tables.remaining);
+      if (cells === 0) return undefined;
+      if (tables.take(cells)) return false;
+      const raw = untilBlankLine(src);
+      return { type: "code", raw, text: raw } as unknown as Tokens.Table;
+    },
+    url(src) {
+      return LONG_RUN_RE.test(src) && !/^www\./i.test(src) ? undefined : false;
+    },
+    inlineText(src) {
+      if (!LONG_RUN_RE.test(src)) return false;
+      const raw = src[0] + (/^[^\s\\<![`*~_]*/.exec(src.slice(1))?.[0] ?? "");
+      return { type: "text", raw, text: raw, escaped: false };
+    },
+  },
   renderer: {
-    // Bots hide bookkeeping in comments (`<!-- linear-linkback -->`). DOMPurify
-    // drops them too; doing it here keeps the unsanitized HTML honest for tests.
     html({ text }) {
       return text.replace(/<!--[\s\S]*?(?:-->|$)/g, "");
     },
@@ -169,14 +184,13 @@ const parser = new Marked({
     },
     listitem(item) {
       if (!item.task) return false;
-      const box = this.checkbox({ checked: !!item.checked });
-      const body = this.parser.parse(item.tokens, !!item.loose);
+      const box = this.checkbox({ type: "checkbox", raw: "", checked: !!item.checked });
+      const body = this.parser.parse(item.tokens.filter((token) => token.type !== "checkbox"));
       return `<li class="md-task${item.checked ? " md-done" : ""}">${box}<span>${body}</span></li>\n`;
     },
     table(token) {
       const header = `<tr>${token.header.map((cell) => this.tablecell(cell)).join("")}</tr>`;
       const rows = token.rows.map((row) => `<tr>${row.map((cell) => this.tablecell(cell)).join("")}</tr>`).join("");
-      // The wrapper scrolls; a wide table never widens the page.
       return `<div class="md-table-wrap"><table><thead>${header}</thead>${rows ? `<tbody>${rows}</tbody>` : ""}</table></div>\n`;
     },
     image({ href, text, title }) {
@@ -185,11 +199,14 @@ const parser = new Marked({
   },
 });
 
-/** The body as GitHub-flavoured HTML, before sanitizing. Exposed for tests. */
 export function prMarkdownHtml(body: string, ctx: DescriptionContext = {}): string {
   context = ctx;
+  tables = new TableBudget();
   try {
     return parser.parse(body, { async: false });
+  } catch (e) {
+    if (e instanceof RangeError) return `<pre>${escapeHtml(body)}</pre>`;
+    throw e;
   } finally {
     context = {};
   }
@@ -213,11 +230,6 @@ function httpUrl(value: string | null): value is string {
   }
 }
 
-/**
- * The ref a link opens as a tab, or null for a plain external link. Pull URLs
- * and the refs the `ghref` extension drew (a `#12` may be a PR) qualify; an
- * issue URL does not, since only PRs open as review tabs.
- */
 function tabRef(anchor: Element, href: string): GithubRef | null {
   const ref = parseGithubRef(href);
   if (!ref) return null;
@@ -225,16 +237,12 @@ function tabRef(anchor: Element, href: string): GithubRef | null {
   return ref.kind === "pull" ? ref : null;
 }
 
-/** A click on a description link that opens a tab, as the component acts on it. */
 export interface RefClick {
   ref: GithubRef;
-  /** The link's GitHub URL, for the browser. */
   url: string;
-  /** A plain left click opens a tab; a modified or middle click opens the browser. */
   plain: boolean;
 }
 
-/** The tab ref a click or auxclick landed on, or null when it is not on one. */
 export function refClickTarget(e: MouseEvent): RefClick | null {
   if (e.button > 1) return null;
   const anchor = (e.target as Element | null)?.closest?.("a[data-er-ref]") as HTMLElement | null | undefined;
@@ -247,12 +255,6 @@ export function refClickTarget(e: MouseEvent): RefClick | null {
   return { ref, url, plain };
 }
 
-/**
- * Render a PR description: GitHub-flavoured markdown, then DOMPurify, then the
- * attributes the component acts on. Those `data-er-*` attributes are set only
- * after sanitizing, from values this function checked, so a body cannot plant
- * them. Outside a DOM (tests, SSR) it fails closed to escaped text.
- */
 export function renderPrDescription(body: string, ctx: DescriptionContext = {}): string {
   if (typeof document === "undefined") return escapeHtml(body);
   const fragment = DOMPurify.sanitize(prMarkdownHtml(body, ctx), {
@@ -278,9 +280,6 @@ export function renderPrDescription(body: string, ctx: DescriptionContext = {}):
     anchor.setAttribute("target", "_blank");
     const ref = tabRef(anchor, href);
     if (!ref) continue;
-    // The app's external-link guard (a document capture listener) sends every
-    // `a[href]` to the system browser before this component sees the click, so
-    // a link that should open a tab carries its URL in data attributes instead.
     anchor.removeAttribute("href");
     anchor.removeAttribute("target");
     anchor.dataset.erRef = `${ref.owner}/${ref.repo}#${ref.number}`;
@@ -290,9 +289,6 @@ export function renderPrDescription(body: string, ctx: DescriptionContext = {}):
     anchor.setAttribute("tabindex", "0");
   }
 
-  // A table written as raw HTML (bots post these) never went through the
-  // `table` renderer; it gets the same scrolling wrapper so it cannot widen
-  // the column it sits in.
   for (const table of fragment.querySelectorAll("table")) {
     if (table.parentElement?.classList.contains("md-table-wrap")) continue;
     const wrap = document.createElement("div");
@@ -301,15 +297,19 @@ export function renderPrDescription(body: string, ctx: DescriptionContext = {}):
     wrap.append(table);
   }
 
-  // <picture> sources would let the browser pick an unchecked URL.
   for (const source of fragment.querySelectorAll("source")) source.remove();
 
+  // ADR 0170
   for (const image of fragment.querySelectorAll("img")) {
     const src = image.getAttribute("src") ?? "";
     image.removeAttribute("srcset");
     const route = imageRoute(src);
     if (route === "blocked") {
       image.replaceWith(document.createTextNode(image.getAttribute("alt") || "Image"));
+      continue;
+    }
+    if (route === "remote") {
+      image.replaceWith(blockedImageLink(src, new URL(src).hostname, image.getAttribute("alt"), "md-img-failed", image.closest("a") !== null));
       continue;
     }
     image.classList.add("md-img");

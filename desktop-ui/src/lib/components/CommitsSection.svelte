@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { CommitSummary } from "$lib/types";
+  import type { CommitSummary } from "$lib/pageTypes";
   import { commitColorVar } from "$lib/commitColors";
   import { commitDiffstat } from "$lib/scopeRail";
   import { timeAgo } from "$lib/time";
@@ -8,13 +8,9 @@
   interface Props {
     commits: CommitSummary[];
     selectedSha: string | null;
-    /** False on remote PR tabs: no object DB to diff a single commit in. */
     selectable: boolean;
-    /** "All changes" in the PR diff view, "Branch" in the local branch view. */
     allLabel: string;
     allActive: boolean;
-    /** Totals for the "All changes" row; null when the files on screen are
-     *  not that view's (a commit, or a working-tree scope). */
     allStat: { additions: number; deletions: number } | null;
     scopeLabel: string;
     scopeTitle?: string;
@@ -22,8 +18,8 @@
     totalCount: number;
     onSelectCommit: (sha: string) => void;
     onAllChanges: () => void;
-    /** Mark lines state and setter; default to the saved view preference, so
-     *  the host only passes them to override it (stories). */
+    open: boolean;
+    onToggle: () => void;
     markLines?: boolean;
     onMarkLines?: (on: boolean) => void;
   }
@@ -41,10 +37,14 @@
     totalCount,
     onSelectCommit,
     onAllChanges,
+    open,
+    onToggle,
     markLines,
     onMarkLines,
   }: Props = $props();
 
+  const listId = $props.id();
+  const selectedIndex = $derived(commits.findIndex((c) => c.sha === selectedSha));
   const markOn = $derived(markLines ?? app.markLines);
   function toggleMarkLines() {
     if (onMarkLines) onMarkLines(!markOn);
@@ -54,9 +54,6 @@
   const ON = "bg-[color-mix(in_srgb,var(--color-accent)_9%,var(--color-hover))]";
 </script>
 
-<!-- Pinned under the file list, so the commit context stays in view while the
-     list scrolls. Colours are by position in the engine's list, the index the
-     line attribution uses too. -->
 <section class="shrink-0 border-t border-line bg-surface px-2.5 pt-2 pb-1.5 grid gap-[2px]" aria-label="Commits">
   {#if commits.length > 0}
     <button
@@ -77,7 +74,34 @@
     </button>
 
     <div class="flex items-center justify-between px-2 pt-2 pb-[2px] text-[10.5px] font-semibold tracking-[0.06em] uppercase text-muted">
-      <span>Commits {commits.length}</span>
+      <button
+        type="button"
+        class="flex min-w-0 items-center gap-1.5 uppercase tracking-[0.06em] hover:text-fg-2"
+        aria-expanded={open}
+        aria-controls={listId}
+        onclick={onToggle}
+      >
+        <svg
+          width="8"
+          height="8"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2.5"
+          class="shrink-0 transition-transform motion-reduce:transition-none"
+          class:rotate-90={open}
+          aria-hidden="true"
+        >
+          <path d="M9 6l6 6-6 6" />
+        </svg>
+        <span>Commits {commits.length}</span>
+        {#if !open && selectedIndex >= 0}
+          <span class="flex items-center gap-1 normal-case tracking-normal font-normal" style="--cc: {commitColorVar(selectedIndex)}" data-testid="selected-commit">
+            <span class="w-2 h-2 rounded-full bg-[var(--cc)]" aria-hidden="true"></span>
+            <span class="mono text-[var(--cc)]">{commits[selectedIndex].sha.slice(0, 7)}</span>
+          </span>
+        {/if}
+      </button>
       <button
         type="button"
         class="toggle"
@@ -90,7 +114,7 @@
       </button>
     </div>
 
-    <div class="grid gap-[2px] max-h-[240px] overflow-y-auto">
+    <div id={listId} class="grid gap-[2px] max-h-[240px] overflow-y-auto" hidden={!open}>
       {#each commits as commit, i (commit.sha)}
         {@const on = commit.sha === selectedSha}
         {@const stat = commitDiffstat(commit)}

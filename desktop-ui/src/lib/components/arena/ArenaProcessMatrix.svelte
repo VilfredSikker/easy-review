@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { ArenaRunSnapshot } from "$lib/types/arena";
+  import type { ArenaRunView } from "$lib/types/arena";
   import { basename } from "$lib/arena/display";
   import {
     VOTE_META,
@@ -16,8 +16,7 @@
   import ArenaVerdictPill from "$lib/components/arena/ArenaVerdictPill.svelte";
 
   interface Props {
-    snapshot: ArenaRunSnapshot;
-    /** Reviewer round whose ballots fill the vote cells. */
+    snapshot: ArenaRunView;
     round: number;
     selectedId: string | null;
     onSelect: (id: string) => void;

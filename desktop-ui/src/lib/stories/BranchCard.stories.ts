@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/svelte";
 import BranchCard from "$lib/components/BranchCard.svelte";
-import type { GithubStatusSnapshot } from "$lib/types";
+import type { GithubStatusRecord } from "$lib/pageTypes";
 import { prDraft } from "./fixtures";
 
 const meta = {
@@ -12,17 +12,17 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-function baseGithub(overrides: Partial<GithubStatusSnapshot> = {}): GithubStatusSnapshot {
+function baseGithub(overrides: Partial<GithubStatusRecord> = {}): GithubStatusRecord {
   return {
-    owner: "reshape",
+    owner: "northwind",
     repo: "easy-review",
     number: 42,
-    url: "https://github.com/reshape/easy-review/pull/42",
+    url: "https://github.com/northwind/ledger/pull/42",
     state: "OPEN",
     is_draft: false,
     title: "Wire SourcesCard to live GitHub data",
     body: "## Summary\n\nReplaces the placeholder cards with a real wiring to the live GitHub status snapshot. Pulls title, reviewers, mergeable state, and labels straight from `gh pr view`.\n\n## Test plan\n- [x] Open a PR-mode tab, confirm the card shows up\n- [x] Toggle draft mode and verify the pill flips\n- [x] Refresh button re-fetches",
-    author: "vilfred",
+    author: "dev",
     head_ref: "feat/sources-live",
     base_ref: "main",
     review_decision: "APPROVED",
@@ -79,8 +79,9 @@ export const ChecksPending: Story = {
       state: "draft",
       base: "main",
       head: "wip/refactor",
-      url: "https://github.com/reshape/easy-review/pull/99",
-      author: "vilfred",
+      url: "https://github.com/northwind/ledger/pull/99",
+      author: "dev",
+      checks_error: null,
     },
     reviewed_count: 1,
     total_count: 4,
@@ -126,8 +127,6 @@ export const WithGitHub_ChecksFailing: Story = {
   },
 };
 
-// ── Merge box states ─────────────────────────────────────────────────────────
-
 const mergeBoxArgs = {
   branch: "feat/sources-live",
   base: "main",
@@ -147,7 +146,7 @@ const repoMerge = {
   viewer_permission: "WRITE",
 };
 
-function mergeBoxGithub(overrides: Partial<GithubStatusSnapshot>): GithubStatusSnapshot {
+function mergeBoxGithub(overrides: Partial<GithubStatusRecord>): GithubStatusRecord {
   return baseGithub({ head_oid: "abc123", repo_merge: repoMerge, ...overrides });
 }
 

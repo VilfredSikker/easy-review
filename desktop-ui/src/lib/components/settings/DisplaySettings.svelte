@@ -7,12 +7,6 @@
   import { DISPLAY_ANNOTATION_ROWS, DISPLAY_LAYOUT_ROWS } from "./settingsSearch";
   import { settingsSectionDomId } from "$lib/settingsLink";
 
-  /*
-   * The desktop's diff display, the same values the diff's display menu flips.
-   * They live in this app only: the Terminal tab's display rows are the TUI's
-   * (`config.toml`), and only the theme is shared between the two.
-   */
-
   const vis = $derived(app.commentVisibility);
 
   type ShowKey = Parameters<typeof kindShown>[1];

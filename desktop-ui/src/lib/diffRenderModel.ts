@@ -1,9 +1,19 @@
-import { splitRows } from "$lib/splitRows";
-import { lineTotalCols, wrappedLineCount } from "$lib/lineWrap";
-import type { FileKind, FileSnapshot, FlatFinding, HunkSnapshot, LineSnapshot, ThreadSnapshot } from "$lib/types";
+import { computeUnifiedPairs, splitRowsFor, unifiedPairsFor, type UnifiedPair } from "$lib/hunkPairing";
+import {
+  expandedLinesKey,
+  isLineExpanded,
+  NO_EXPANDED_LINES,
+  splitLineKey,
+  type ExpandedLineMap,
+} from "$lib/expandedLines";
+import { drawnText, isLongLine, lineTotalCols, wrappedLineCount } from "$lib/lineWrap";
+import type { FileKind, FileView, FlatFinding, HunkView, Line, ThreadView } from "$lib/pageTypes";
 import { imagePreviewKey, isImagePreview } from "$lib/imagePreview";
 import type { PillarHeaderSpec } from "$lib/tourModel";
 import type { SplitRow } from "$lib/splitRows";
+import { profileStart } from "$lib/perf/span";
+
+export { computeUnifiedPairs, type UnifiedPair };
 import {
   fallbackFindings,
   fallbackThreadsForHunk,
@@ -17,45 +27,14 @@ import {
   type HunkQuery,
 } from "$lib/diffAnnotations";
 
-/**
- * For each line in a unified-diff hunk, holds the partner LineSnapshot for
- * word-diff pairing. For a `del` line paired with an `add`, `partner` is the
- * corresponding `add` line (and vice versa). For context, fold, and unpaired
- * lines, `partner` is null.
- */
-export interface UnifiedPair {
-  partner: LineSnapshot | null;
-}
-
-// ---------------- Legacy per-file model ----------------
-
-export type FlatRow =
-  | { type: "hunk-header"; hunkIdx: number; height: number }
-  | { type: "content"; hunkIdx: number; rowIdx: number; height: number };
-
-export interface FileRenderModel {
-  cacheKey: string;
-  unifiedPairsByHunk: UnifiedPair[][];
-  splitRowsByHunk: SplitRow[][];
-  flatRows: FlatRow[];
-  cumulativeOffsets: number[];
-  totalHeight: number;
-  hunkContentStartOffsets: number[];
-  splitHunkContentStartOffsets: number[];
-}
-
 export const LINE_HEIGHT = 24;
 export const HUNK_HEADER_HEIGHT = 22;
 export const FILE_HEADER_HEIGHT = 40;
 export const COMPACTED_STUB_HEIGHT = 44;
 export const NO_CHANGES_HEIGHT = 44;
 export const DOCUMENT_PREVIEW_HEIGHT = 120;
-/** The image row renders at exactly this height in every state. */
 export const IMAGE_PREVIEW_HEIGHT = 300;
-/** Eyebrow, title and padding of a pillar header, before its narrative. */
 export const PILLAR_HEADER_BASE_HEIGHT = 108;
-/** Narrative line height and the characters one line holds, for the first
- *  estimate only: the row is measured once drawn. */
 const PILLAR_NARRATIVE_LINE_PX = 22;
 const PILLAR_NARRATIVE_COLS = 100;
 
@@ -69,102 +48,8 @@ export function estimatePillarHeaderHeight(narrativeMarkdown: string): number {
   return PILLAR_HEADER_BASE_HEIGHT + lines * PILLAR_NARRATIVE_LINE_PX + 12;
 }
 
-const LEGACY_CACHE_LIMIT = 100;
-const _legacyCache = new Map<string, FileRenderModel>();
-
-export function computeUnifiedPairs(hunk: HunkSnapshot): UnifiedPair[] {
-  const lines = hunk.lines;
-  const pairs: UnifiedPair[] = new Array(lines.length).fill(null).map(() => ({ partner: null }));
-  let i = 0;
-  while (i < lines.length) {
-    if (lines[i].kind !== "del") {
-      i++;
-      continue;
-    }
-    const delStart = i;
-    while (i < lines.length && lines[i].kind === "del") i++;
-    const addStart = i;
-    while (i < lines.length && lines[i].kind === "add") i++;
-    const delCount = addStart - delStart;
-    const addCount = i - addStart;
-    const pairCount = Math.min(delCount, addCount);
-    for (let k = 0; k < pairCount; k++) {
-      pairs[delStart + k] = { partner: lines[addStart + k] };
-      pairs[addStart + k] = { partner: lines[delStart + k] };
-    }
-  }
-  return pairs;
-}
-
-export function getFileRenderModel(file: FileSnapshot): FileRenderModel {
-  const key = `${file.path}::${file.cache_key}`;
-  const cached = _legacyCache.get(key);
-  if (cached) return cached;
-
-  const unifiedPairsByHunk: UnifiedPair[][] = file.hunks.map(computeUnifiedPairs);
-  const splitRowsByHunk: SplitRow[][] = file.hunks.map((h) => splitRows(h.lines));
-
-  const flatRows: FlatRow[] = [];
-  const heights: number[] = [];
-
-  for (let hunkIdx = 0; hunkIdx < file.hunks.length; hunkIdx++) {
-    flatRows.push({ type: "hunk-header", hunkIdx, height: HUNK_HEADER_HEIGHT });
-    heights.push(HUNK_HEADER_HEIGHT);
-    const pairs = unifiedPairsByHunk[hunkIdx];
-    for (let rowIdx = 0; rowIdx < pairs.length; rowIdx++) {
-      flatRows.push({ type: "content", hunkIdx, rowIdx, height: LINE_HEIGHT });
-      heights.push(LINE_HEIGHT);
-    }
-  }
-
-  const cumulativeOffsets = new Array<number>(heights.length + 1);
-  cumulativeOffsets[0] = 0;
-  for (let i = 0; i < heights.length; i++) {
-    cumulativeOffsets[i + 1] = cumulativeOffsets[i] + heights[i];
-  }
-  const totalHeight = cumulativeOffsets[heights.length];
-
-  const hunkContentStartOffsets: number[] = [];
-  let unifiedOffset = 0;
-  for (let i = 0; i < file.hunks.length; i++) {
-    unifiedOffset += HUNK_HEADER_HEIGHT;
-    hunkContentStartOffsets.push(unifiedOffset);
-    unifiedOffset += unifiedPairsByHunk[i].length * LINE_HEIGHT;
-  }
-
-  const splitHunkContentStartOffsets: number[] = [];
-  let splitOffset = 0;
-  for (let i = 0; i < file.hunks.length; i++) {
-    splitOffset += HUNK_HEADER_HEIGHT;
-    splitHunkContentStartOffsets.push(splitOffset);
-    splitOffset += splitRowsByHunk[i].length * LINE_HEIGHT;
-  }
-
-  if (_legacyCache.size >= LEGACY_CACHE_LIMIT) {
-    const firstKey = _legacyCache.keys().next().value;
-    if (firstKey !== undefined) _legacyCache.delete(firstKey);
-  }
-  const model: FileRenderModel = {
-    cacheKey: file.cache_key,
-    unifiedPairsByHunk,
-    splitRowsByHunk,
-    flatRows,
-    cumulativeOffsets,
-    totalHeight,
-    hunkContentStartOffsets,
-    splitHunkContentStartOffsets,
-  };
-  _legacyCache.set(key, model);
-  return model;
-}
-
-// ---------------- Flat cross-file row block ----------------
-
 export type CrossFileFlatRow =
   | {
-      /** Opens a Tour pillar: eyebrow, title and narrative. It belongs to no
-       *  file, so `filePath` is empty. Reviewed counts are read live by the
-       *  row, never stored here, so ticking a file keeps the model cached. */
       type: "pillar-header";
       filePath: "";
       pillarId: string;
@@ -190,14 +75,11 @@ export type CrossFileFlatRow =
   | {
       type: "file-header";
       filePath: string;
-      fileIndex: number;
       sourceIndex: number;
       height: number;
       identity: string;
       additions: number;
       deletions: number;
-      /** Rename/copy source. Part of the row, never of reviewed state, so
-       *  toggling reviewed stays a block-cache hit (ADR 0013). */
       oldPath: string | null;
       similarity: number | null;
       kind: FileKind | null;
@@ -239,7 +121,6 @@ export type CrossFileFlatRow =
   | {
       type: "compacted-stub";
       filePath: string;
-      fileIndex: number;
       sourceIndex: number;
       height: number;
       identity: string;
@@ -247,7 +128,6 @@ export type CrossFileFlatRow =
   | {
       type: "lazy-stub";
       filePath: string;
-      fileIndex: number;
       sourceIndex: number;
       height: number;
       identity: string;
@@ -255,11 +135,9 @@ export type CrossFileFlatRow =
   | {
       type: "no-changes";
       filePath: string;
-      fileIndex: number;
       sourceIndex: number;
       height: number;
       identity: string;
-      /** Pure rename (no content change) — render the compact renamed row */
       renamed: boolean;
       oldPath: string | null;
       similarity: number | null;
@@ -301,23 +179,13 @@ export type CrossFileFlatRow =
       identity: string;
     };
 
-/** Side a line belongs to: removed lines read against the old file, everything
- *  else (added, context, fold) against the new one. */
-export function unifiedLineSide(line: LineSnapshot): "old" | "new" {
+export function unifiedLineSide(line: Line): "old" | "new" {
   return line.kind === "del" ? "old" : "new";
 }
 
-/**
- * Line number the flat row at this position presents on `side`, or null when
- * the row carries no line on that side — headers, annotation cards, the other
- * half of a modify pair, or an unknown (`null`) side.
- *
- * Drag-select and the comment composer's anchor scan both go through here, so
- * they cannot disagree about which row owns a selected line.
- */
 export function rowLineOnSide(
   row: CrossFileFlatRow,
-  file: FileSnapshot,
+  file: FileView,
   splitRowsByHunk: SplitRow[][] | undefined,
   side: "old" | "new" | null,
 ): number | null {
@@ -335,20 +203,14 @@ export function rowLineOnSide(
   return null;
 }
 
-/** Widest rendered line (in ch, marker prefix included) per diff side — sizes
- *  the in-panel horizontal scroll range when word wrap is off. */
 export interface MaxLineCols {
-  /** Widest line overall (unified view's single panel). */
   all: number;
-  /** Widest del/context line (split view left panel). */
   left: number;
-  /** Widest add/context line (split view right panel). */
   right: number;
 }
 
 export interface FileBlock {
   filePath: string;
-  fileIndex: number;
   modelKey: string;
   rows: CrossFileFlatRow[];
   cumulativeOffsets: number[];
@@ -359,23 +221,19 @@ export interface FileBlock {
 }
 
 export interface RenderModelInputs {
-  file: FileSnapshot;
-  fileIndex: number;
+  file: FileView;
   viewMode: "unified" | "split";
   mode: string;
   annotationIndex: AnnotationIndex;
   commentVisibility: CommentVisibility;
-  /** Column capacity of a code cell when word wrap is on; null = no wrapping
-   *  (all content rows are one LINE_HEIGHT tall). */
   wrapCols?: number | null;
   previewPaths?: ReadonlySet<string>;
-  /** Document files shown side by side: raw unified rows in the left half. */
   sidePaths?: ReadonlySet<string>;
-  /** Wrap capacity of that left half; null = no wrapping. */
   sideWrapCols?: number | null;
+  expandedLines?: ExpandedLineMap;
 }
 
-export function estimateLazyStubHeight(file: FileSnapshot): number {
+export function estimateLazyStubHeight(file: FileView): number {
   if (file.hunks.length === 0) {
     const lineCount = (file.additions ?? 0) + (file.deletions ?? 0);
     if (lineCount === 0) return 60;
@@ -388,24 +246,21 @@ export function estimateLazyStubHeight(file: FileSnapshot): number {
   return total;
 }
 
-/** Max scroll height for annotation body text (matches `.annotation-body-scroll`). */
 const ANNOTATION_BODY_MAX_PX = 192;
 
-export function estimateThreadHeight(thread: ThreadSnapshot, bodyCols = 80): number {
+export function estimateThreadHeight(thread: ThreadView, bodyCols = 80): number {
   const cols = bodyCols > 0 ? bodyCols : 80;
-  let h = 48; // header
+  let h = 48;
   const messages: Array<{ body_markdown: string }> = [thread.root, ...thread.replies];
   for (const m of messages) {
     const body = m.body_markdown ?? "";
     const bodyH = Math.min(ANNOTATION_BODY_MAX_PX, Math.ceil(body.length / cols) * 20);
     h += 24 + bodyH + 12;
   }
-  // composer_open not present on ThreadSnapshot — composer state lives outside the model.
-  // promoted_to !== null means promoted to a GitHub comment → "Promoted" badge in place of reply footer.
   if (thread.promoted_to !== null && thread.promoted_to !== undefined) {
     h += 20;
   } else {
-    h += 32; // reply footer
+    h += 32;
   }
   return h;
 }
@@ -426,7 +281,7 @@ function annotationBodyCols(wrapCols: number | null, viewMode: "unified" | "spli
   return viewMode === "split" ? 40 : 80;
 }
 
-function lineNumOf(line: LineSnapshot): number | null {
+function lineNumOf(line: Line): number | null {
   return line.new_num ?? line.old_num;
 }
 
@@ -442,9 +297,8 @@ function visBits(v: CommentVisibility): number {
   );
 }
 
-/** Threads whose review side matches this diff line (LEFT↔old_num, RIGHT↔new_num). */
-function threadsForDiffLine(q: HunkQuery, line: LineSnapshot): ThreadSnapshot[] {
-  const out: ThreadSnapshot[] = [];
+function threadsForDiffLine(q: HunkQuery, line: Line): ThreadView[] {
+  const out: ThreadView[] = [];
   const seen = new Set<string>();
   const take = (num: number | null, side: "old" | "new") => {
     if (num === null) return;
@@ -459,8 +313,7 @@ function threadsForDiffLine(q: HunkQuery, line: LineSnapshot): ThreadSnapshot[] 
   return out;
 }
 
-/** Line count for cache invalidation when hunks grow (lazy load, poll refresh). */
-export function diffLineCount(file: FileSnapshot): number {
+export function diffLineCount(file: FileView): number {
   let n = 0;
   for (const hunk of file.hunks) {
     n += hunk.lines.length;
@@ -468,34 +321,33 @@ export function diffLineCount(file: FileSnapshot): number {
   return n;
 }
 
-/** Fingerprint for cross-file model cache — busts when any file diff changes. */
-export function filesRenderFingerprint(files: FileSnapshot[]): string {
+export function filesRenderFingerprint(files: FileView[]): string {
   return files
     .map((f) => `${f.path}:${f.cache_key}:${diffLineCount(f)}:${f.is_lazy_stub ? 1 : 0}`)
     .join("|");
 }
 
-// Per-file block cache keyed by path (NOT by FileSnapshot object identity —
-// every poll deserializes fresh objects, so a WeakMap key would miss on every
-// snapshot and rebuild all blocks whenever any one file changed). The inner
-// modelKey carries the content hash + render inputs, so a stale entry can
-// never be returned; pruned against the current file list in
-// getCrossFileModel.
 const _blockCache = new Map<string, Map<string, FileBlock>>();
 const BLOCK_CACHE_PER_PATH = 3;
 
-/** Drop cached blocks for files no longer present (cache only grows while
- * the file list does). */
-function pruneBlockCache(files: FileSnapshot[]): void {
+// ADR 0175
+const RECENT_FILE_LISTS = 4;
+const _recentFileLists: { id: string; paths: Set<string> }[] = [];
+
+function pruneBlockCache(files: FileView[]): void {
+  const paths = files.map((f) => f.path);
+  const id = paths.join("\n");
+  const at = _recentFileLists.findIndex((list) => list.id === id);
+  if (at >= 0) _recentFileLists.splice(at, 1);
+  _recentFileLists.unshift({ id, paths: new Set(paths) });
+  _recentFileLists.length = Math.min(_recentFileLists.length, RECENT_FILE_LISTS);
   if (_blockCache.size <= files.length) return;
-  const live = new Set(files.map((f) => f.path));
   for (const path of _blockCache.keys()) {
-    if (!live.has(path)) _blockCache.delete(path);
+    if (!_recentFileLists.some((list) => list.paths.has(path))) _blockCache.delete(path);
   }
 }
 
-/** One pass over a file's lines: widest line per side (fold labels excluded). */
-function computeMaxCols(file: FileSnapshot): MaxLineCols {
+function computeMaxCols(file: FileView): MaxLineCols {
   let all = 0;
   let left = 0;
   let right = 0;
@@ -511,17 +363,15 @@ function computeMaxCols(file: FileSnapshot): MaxLineCols {
   return { all, left, right };
 }
 
-/** Content-row height honoring word wrap (single line when wrap is off). */
-function contentRowHeight(text: string, wrapCols: number | null): number {
+function contentRowHeight(text: string, wrapCols: number | null, expanded: boolean): number {
   if (wrapCols === null) return LINE_HEIGHT;
-  return wrappedLineCount(text, wrapCols) * LINE_HEIGHT;
+  if (expanded) return wrappedLineCount(text, wrapCols) * LINE_HEIGHT;
+  return (wrappedLineCount(drawnText(text), wrapCols) + (isLongLine(text) ? 1 : 0)) * LINE_HEIGHT;
 }
 
-/** Fingerprint of inline threads + findings that belong to one file.
- *  Used in the per-file block cache key so adding a comment on file A does
- *  not rebuild file B (the global `annotationIndex.version` would). */
+// ADR 0175
 export function fileAnnotationFingerprint(
-  file: FileSnapshot,
+  file: FileView,
   annotationIndex: AnnotationIndex,
 ): number {
   let h = 17;
@@ -532,13 +382,29 @@ export function fileAnnotationFingerprint(
       for (const r of t.replies) h = (h * 31 + hashStr(r.body_markdown)) | 0;
     }
   }
-  for (const f of annotationIndex.findingMap.values()) {
-    if (f.file !== file.path) continue;
+  for (const f of findingsForPath(annotationIndex, file.path)) {
     h = (h * 31 + hashStr(f.id) + (f.thread_id ? hashStr(f.thread_id) : 0) +
       (f.arbiter_verdict ? hashStr(f.arbiter_verdict) : 0) +
       hashStr(`${f.line}:${f.hunk_index}`)) | 0;
   }
   return h;
+}
+
+const _findingsByPath = new WeakMap<AnnotationIndex, Map<string, FlatFinding[]>>();
+const NO_FINDINGS: readonly FlatFinding[] = [];
+
+function findingsForPath(annotationIndex: AnnotationIndex, path: string): readonly FlatFinding[] {
+  let byPath = _findingsByPath.get(annotationIndex);
+  if (!byPath) {
+    byPath = new Map();
+    for (const f of annotationIndex.findingMap.values()) {
+      const list = byPath.get(f.file);
+      if (list) list.push(f);
+      else byPath.set(f.file, [f]);
+    }
+    _findingsByPath.set(annotationIndex, byPath);
+  }
+  return byPath.get(path) ?? NO_FINDINGS;
 }
 
 function hashStr(s: string): number {
@@ -549,14 +415,11 @@ function hashStr(s: string): number {
   return h;
 }
 
-/** The single row that stands in for a file with no renderable hunks, or null
- *  when the file's hunks render normally. */
-function stubRow(file: FileSnapshot, fileIndex: number): CrossFileFlatRow | null {
+function stubRow(file: FileView): CrossFileFlatRow | null {
   if (file.is_lazy_stub === true) {
     return {
       type: "lazy-stub",
       filePath: file.path,
-      fileIndex,
       sourceIndex: file.source_index,
       height: estimateLazyStubHeight(file),
       identity: `lazy:${file.path}`,
@@ -566,7 +429,6 @@ function stubRow(file: FileSnapshot, fileIndex: number): CrossFileFlatRow | null
     return {
       type: "compacted-stub",
       filePath: file.path,
-      fileIndex,
       sourceIndex: file.source_index,
       height: COMPACTED_STUB_HEIGHT,
       identity: `compact:${file.path}`,
@@ -576,7 +438,6 @@ function stubRow(file: FileSnapshot, fileIndex: number): CrossFileFlatRow | null
     return {
       type: "no-changes",
       filePath: file.path,
-      fileIndex,
       sourceIndex: file.source_index,
       height: NO_CHANGES_HEIGHT,
       identity: `nochanges:${file.path}`,
@@ -588,9 +449,7 @@ function stubRow(file: FileSnapshot, fileIndex: number): CrossFileFlatRow | null
   return null;
 }
 
-/** What the file header shows beyond path and counts. Keyed into the block
- *  cache so a rename or kind change rebuilds the header; `reviewed` stays out. */
-function headerIdentity(file: FileSnapshot) {
+function headerIdentity(file: FileView) {
   return {
     oldPath: file.old_path ?? null,
     similarity: file.similarity ?? null,
@@ -599,7 +458,6 @@ function headerIdentity(file: FileSnapshot) {
   };
 }
 
-/** Per-hunk state the row builders share, created once per hunk. */
 interface HunkBuild {
   rows: CrossFileFlatRow[];
   filePath: string;
@@ -607,9 +465,10 @@ interface HunkBuild {
   side: "unified" | "split";
   bodyCols: number;
   wrapCols: number | null;
-  /** Shared across the file's hunks so a thread renders once per file. */
+  expandedLines: ExpandedLineMap;
   placedThreadIds: Set<string>;
   renderedLineNums: Set<number>;
+  newNums: ReadonlySet<number | null>;
   q: HunkQuery;
 }
 
@@ -630,10 +489,9 @@ function pushFindingRow(
   });
 }
 
-/** Thread rows, skipping any thread an earlier row of this file already placed. */
 function pushThreadRows(
   b: HunkBuild,
-  threads: ThreadSnapshot[],
+  threads: ThreadView[],
   type: "inline-thread" | "fallback-thread",
   idPrefix: "it" | "ft",
 ): void {
@@ -652,7 +510,7 @@ function pushThreadRows(
   }
 }
 
-function pushUnifiedLine(b: HunkBuild, line: LineSnapshot, lineIdx: number): void {
+function pushUnifiedLine(b: HunkBuild, line: Line, lineIdx: number): void {
   if (line.kind === "fold") {
     b.rows.push({
       type: "content-fold",
@@ -665,40 +523,38 @@ function pushUnifiedLine(b: HunkBuild, line: LineSnapshot, lineIdx: number): voi
     });
     return;
   }
+  const identity = `cu:${b.filePath}:${b.hunkIdx}:${lineIdx}`;
   b.rows.push({
     type: "content-unified",
     filePath: b.filePath,
     hunkIdx: b.hunkIdx,
     lineIdx,
-    height: contentRowHeight(line.text, b.wrapCols),
-    identity: `cu:${b.filePath}:${b.hunkIdx}:${lineIdx}`,
+    height: contentRowHeight(line.text, b.wrapCols, isLineExpanded(b.expandedLines, identity, line.text)),
+    identity,
   });
   if (line.old_num !== null) b.renderedLineNums.add(line.old_num);
   if (line.new_num !== null) b.renderedLineNums.add(line.new_num);
   const ln = lineNumOf(line);
   if (ln === null) return;
 
-  const hunkLines = b.q.hunkLines;
-  const skipDel = line.kind === "del" && hunkLines.some((l) => l.new_num === ln);
+  const skipDel = line.kind === "del" && b.newNums.has(ln);
   for (const f of findingsForLine(b.q, ln, skipDel)) {
     pushFindingRow(b, f, "inline-finding", "if");
   }
   const threads = threadsForDiffLine(b.q, line).filter((t) => {
     if (threadReviewSide(t) === "old") return true;
-    return !(line.kind === "del" && hunkLines.some((l) => l.new_num === t.line));
+    return !(line.kind === "del" && b.newNums.has(t.line));
   });
   pushThreadRows(b, threads, "inline-thread", "it");
 }
 
-/** Threads on one split row, deduped across sides; right side first (matches
- *  findingsForSplitRow). */
 function splitRowThreads(
   q: HunkQuery,
   rightNew: number | null,
   leftOld: number | null,
-): ThreadSnapshot[] {
+): ThreadView[] {
   const seenThreads = new Set<string>();
-  const collected: ThreadSnapshot[] = [];
+  const collected: ThreadView[] = [];
   for (const [ln, rowSide] of [
     [rightNew, "new"],
     [leftOld, "old"],
@@ -713,19 +569,23 @@ function splitRowThreads(
   return collected;
 }
 
-function sideHeight(line: LineSnapshot | null | undefined, wrapCols: number | null): number {
-  return line ? contentRowHeight(line.text, wrapCols) : LINE_HEIGHT;
+function sideHeight(b: HunkBuild, line: Line | null | undefined, lineKey: string): number {
+  if (!line) return LINE_HEIGHT;
+  return contentRowHeight(line.text, b.wrapCols, isLineExpanded(b.expandedLines, lineKey, line.text));
 }
 
 function pushSplitRow(b: HunkBuild, r: SplitRow, splitRowIdx: number): void {
+  const identity = `cs:${b.filePath}:${b.hunkIdx}:${splitRowIdx}`;
   b.rows.push({
     type: "content-split",
     filePath: b.filePath,
     hunkIdx: b.hunkIdx,
     splitRowIdx,
-    // Sides wrap independently; the row is as tall as the taller side.
-    height: Math.max(sideHeight(r.left, b.wrapCols), sideHeight(r.right, b.wrapCols)),
-    identity: `cs:${b.filePath}:${b.hunkIdx}:${splitRowIdx}`,
+    height: Math.max(
+      sideHeight(b, r.left, splitLineKey(identity, "old")),
+      sideHeight(b, r.right, splitLineKey(identity, "new")),
+    ),
+    identity,
   });
   const leftOld = r.left?.old_num ?? null;
   const rightNew = r.right?.new_num ?? null;
@@ -742,9 +602,7 @@ function pushSplitRow(b: HunkBuild, r: SplitRow, splitRowIdx: number): void {
   pushThreadRows(b, splitRowThreads(b.q, rightNew, leftOld), "inline-thread", "it");
 }
 
-/** Hunk-level findings (no line anchor), then line-anchored findings and
- *  threads whose line did not render inline. */
-function pushHunkFallbacks(b: HunkBuild, hunk: HunkSnapshot): void {
+function pushHunkFallbacks(b: HunkBuild, hunk: HunkView): void {
   const seenFindingIds = new Set<string>();
   for (const list of [
     hunkLevelFindings(b.q.idx, b.filePath, b.hunkIdx, hunk, b.q.mode),
@@ -759,12 +617,10 @@ function pushHunkFallbacks(b: HunkBuild, hunk: HunkSnapshot): void {
   pushThreadRows(b, fallbackThreadsForHunk(b.q, b.renderedLineNums), "fallback-thread", "ft");
 }
 
-function documentPreviewKey(file: FileSnapshot, previewPaths?: ReadonlySet<string>): string | null {
+function documentPreviewKey(file: FileView, previewPaths?: ReadonlySet<string>): string | null {
   return previewPaths?.has(file.path) ? file.preview_key ?? file.cache_key : null;
 }
 
-/** Side by side reads raw rows top to bottom beside the rendered document, so
- *  it is always unified, at the width of its half. */
 function fileLayout(input: RenderModelInputs) {
   const sideBySide = input.sidePaths?.has(input.file.path) ?? false;
   return {
@@ -774,12 +630,8 @@ function fileLayout(input: RenderModelInputs) {
   };
 }
 
-/** The row that opens a file's body after its header, and whether the hunk
- *  rows follow it. A binary image has no hunks, so the image stands in for
- *  "No changes"; an SVG keeps its text hunks below the image. */
 function leadRow(
-  file: FileSnapshot,
-  fileIndex: number,
+  file: FileView,
   previewKey: string | null,
   imageKey: string | null,
 ): { row: CrossFileFlatRow | null; hunks: boolean } {
@@ -794,7 +646,7 @@ function leadRow(
       hunks: false,
     };
   }
-  const stub = stubRow(file, fileIndex);
+  const stub = stubRow(file);
   if (stub && stub.type !== "no-changes") return { row: stub, hunks: false };
   if (imageKey !== null) {
     return {
@@ -810,7 +662,6 @@ function leadRow(
   return { row: stub, hunks: stub === null };
 }
 
-/** Keep escalations visible even when no rendered hunk owns their anchor. */
 function pushUnplacedEscalations(
   rows: CrossFileFlatRow[],
   filePath: string,
@@ -820,8 +671,8 @@ function pushUnplacedEscalations(
 ): void {
   const placedFindings = new Set(rows.flatMap((row) =>
     row.type === "inline-finding" || row.type === "fallback-finding" ? [row.findingId] : []));
-  for (const finding of annotationIndex.findingMap.values()) {
-    if (finding.file !== filePath || finding.arbiter_verdict !== "escalated" || placedFindings.has(finding.id)) continue;
+  for (const finding of findingsForPath(annotationIndex, filePath)) {
+    if (finding.arbiter_verdict !== "escalated" || placedFindings.has(finding.id)) continue;
     rows.push({
       type: "fallback-finding",
       filePath,
@@ -835,15 +686,21 @@ function pushUnplacedEscalations(
   }
 }
 
+// ADR 0050
+function findingPlacement(file: FileView, annotationIndex: AnnotationIndex, mode: string): string {
+  if (!annotationIndex.findingFiles.has(file.path)) return "f";
+  return mode === "branch" ? "fb" : "fo";
+}
+
 export function getFileBlock(input: RenderModelInputs): FileBlock {
-  const { file, fileIndex, mode, annotationIndex, commentVisibility } = input;
+  const { file, mode, annotationIndex, commentVisibility, expandedLines = NO_EXPANDED_LINES } = input;
   const { sideBySide, viewMode, wrapCols } = fileLayout(input);
   const bodyCols = annotationBodyCols(wrapCols, viewMode);
   const annFp = fileAnnotationFingerprint(file, annotationIndex);
   const previewKey = documentPreviewKey(file, input.previewPaths);
   const preview = previewKey !== null;
   const imageKey = imagePreviewKey(file);
-  const modelKey = `${viewMode}|${annFp}|${visBits(commentVisibility)}|${fileIndex}|${file.cache_key}|${diffLineCount(file)}|${file.is_lazy_stub ? 1 : 0}|${file.compacted ? 1 : 0}|w${wrapCols ?? 0}|p${JSON.stringify(previewKey)}|i${JSON.stringify(imageKey)}|s${sideBySide ? 1 : 0}|h${JSON.stringify(headerIdentity(file))}`;
+  const modelKey = `${viewMode}|${annFp}|${findingPlacement(file, annotationIndex, mode)}|${visBits(commentVisibility)}|${file.cache_key}|x${file.source_index}|${diffLineCount(file)}|${file.is_lazy_stub ? 1 : 0}|${file.compacted ? 1 : 0}|w${wrapCols ?? 0}|p${JSON.stringify(previewKey)}|i${JSON.stringify(imageKey)}|s${sideBySide ? 1 : 0}|h${JSON.stringify(headerIdentity(file))}|e${expandedLinesKey(expandedLines, file.path)}`;
 
   let perFile = _blockCache.get(file.path);
   if (!perFile) {
@@ -853,15 +710,14 @@ export function getFileBlock(input: RenderModelInputs): FileBlock {
   const cached = perFile.get(modelKey);
   if (cached) return cached;
 
-  const unifiedPairsByHunk: UnifiedPair[][] = file.hunks.map(computeUnifiedPairs);
-  const splitRowsByHunk: SplitRow[][] = file.hunks.map((h) => splitRows(h.lines));
+  const unifiedPairsByHunk: UnifiedPair[][] = file.hunks.map(unifiedPairsFor);
+  const splitRowsByHunk: SplitRow[][] = file.hunks.map(splitRowsFor);
 
   const rows: CrossFileFlatRow[] = [];
 
   rows.push({
     type: "file-header",
     filePath: file.path,
-    fileIndex,
     sourceIndex: file.source_index,
     height: FILE_HEADER_HEIGHT,
     identity: `fh:${file.path}`,
@@ -870,7 +726,7 @@ export function getFileBlock(input: RenderModelInputs): FileBlock {
     ...headerIdentity(file),
   });
 
-  const lead = leadRow(file, fileIndex, previewKey, imageKey);
+  const lead = leadRow(file, previewKey, imageKey);
   if (lead.row) rows.push(lead.row);
   if (lead.hunks) {
     const placedThreadIds = new Set<string>();
@@ -893,8 +749,10 @@ export function getFileBlock(input: RenderModelInputs): FileBlock {
         side,
         bodyCols,
         wrapCols,
+        expandedLines,
         placedThreadIds,
         renderedLineNums: new Set<number>(),
+        newNums: new Set(hunk.lines.map((l) => l.new_num)),
         q: {
           idx: annotationIndex,
           filePath: file.path,
@@ -929,7 +787,6 @@ export function getFileBlock(input: RenderModelInputs): FileBlock {
 
   const block: FileBlock = {
     filePath: file.path,
-    fileIndex,
     modelKey,
     rows,
     cumulativeOffsets,
@@ -938,8 +795,6 @@ export function getFileBlock(input: RenderModelInputs): FileBlock {
     splitRowsByHunk,
     maxCols: preview ? { all: 0, left: 0, right: 0 } : computeMaxCols(file),
   };
-  // Insertion-order eviction: oldest render variant goes first (typically a
-  // stale annotation version or the other view mode).
   while (perFile.size >= BLOCK_CACHE_PER_PATH) {
     const oldest = perFile.keys().next().value;
     if (oldest === undefined) break;
@@ -949,43 +804,35 @@ export function getFileBlock(input: RenderModelInputs): FileBlock {
   return block;
 }
 
-// ---------------- Cross-file model ----------------
-
 export interface CrossFileModel {
   identity: string;
   rows: CrossFileFlatRow[];
   cumulativeOffsets: number[];
   totalHeight: number;
   fileStartRow: Map<string, number>;
-  /** filePath → row index of each hunk's header row, indexed by hunkIdx */
   hunkStartRow: Map<string, number[]>;
-  /** Tour pillar id → row index of its header. Empty outside the Tour. */
   pillarStartRow: Map<string, number>;
   rowFile: Uint32Array;
   threadRowIndex(threadId: string): number | null;
   findingRowIndex(findingId: string): number | null;
   unifiedPairsByFile: Map<string, UnifiedPair[][]>;
   splitRowsByFile: Map<string, SplitRow[][]>;
-  /** Per-file widest-line columns — consumers aggregate over non-collapsed
-   *  files to size the in-panel horizontal scroll range. */
   maxColsByFile: Map<string, MaxLineCols>;
 }
 
 export interface CrossFileInputs {
-  files: FileSnapshot[];
+  files: FileView[];
   viewMode: "unified" | "split";
   mode: string;
   annotationIndex: AnnotationIndex;
   commentVisibility: CommentVisibility;
   snapshotKey: string;
-  /** See {@link RenderModelInputs.wrapCols}. */
   wrapCols?: number | null;
   previewPaths?: ReadonlySet<string>;
-  /** See {@link RenderModelInputs.sidePaths}. */
   sidePaths?: ReadonlySet<string>;
   sideWrapCols?: number | null;
-  /** Tour only: one header row per pillar, placed above its anchor file. */
   pillarHeaders?: readonly PillarHeaderSpec[];
+  expandedLines?: ExpandedLineMap;
 }
 
 const CROSS_FILE_LRU_LIMIT = 4;
@@ -1010,7 +857,20 @@ function emptyCrossFileModel(identity: string): CrossFileModel {
 }
 
 export function getCrossFileModel(input: CrossFileInputs): CrossFileModel {
-  const { files, viewMode, mode, annotationIndex, commentVisibility, snapshotKey } = input;
+  const end = profileStart("diff_model");
+  const identity = crossFileIdentity(input);
+  const cached = _crossFileLru.get(identity);
+  if (cached) {
+    _crossFileLru.delete(identity);
+    _crossFileLru.set(identity, cached);
+  }
+  const model = cached ?? buildCrossFileModel(input, identity);
+  end?.({ hit: cached !== undefined, rows: model.rows.length, files: input.files.length });
+  return model;
+}
+
+function crossFileIdentity(input: CrossFileInputs): string {
+  const { files, viewMode, annotationIndex, commentVisibility, snapshotKey } = input;
   const wrapCols = input.wrapCols ?? null;
   let annFp = 17;
   for (const f of files) {
@@ -1023,15 +883,13 @@ export function getCrossFileModel(input: CrossFileInputs): CrossFileModel {
   const imageFingerprint = JSON.stringify(files.filter(isImagePreview).map((f) => [f.path, f.preview_key]));
   const pillarHeaders = input.pillarHeaders ?? [];
   const pillarFingerprint = pillarHeaders.length ? hashStr(JSON.stringify(pillarHeaders)) : 0;
-  const identity = `${snapshotKey}|${viewMode}|${annotationIndex.version}|${annFp}|${visBits(commentVisibility)}|w${wrapCols ?? 0}|${filesRenderFingerprint(files)}|p${previewFingerprint}|i${imageFingerprint}|s${sideFingerprint}|sw${input.sideWrapCols ?? 0}|t${pillarFingerprint}`;
+  return `${snapshotKey}|${viewMode}|${annotationIndex.version}|${annFp}|${visBits(commentVisibility)}|w${wrapCols ?? 0}|${filesRenderFingerprint(files)}|p${previewFingerprint}|i${imageFingerprint}|s${sideFingerprint}|sw${input.sideWrapCols ?? 0}|t${pillarFingerprint}|e${expandedLinesKey(input.expandedLines ?? NO_EXPANDED_LINES)}`;
+}
 
-  const cached = _crossFileLru.get(identity);
-  if (cached) {
-    // Mark recently used by moving to end.
-    _crossFileLru.delete(identity);
-    _crossFileLru.set(identity, cached);
-    return cached;
-  }
+function buildCrossFileModel(input: CrossFileInputs, identity: string): CrossFileModel {
+  const { files, viewMode, mode, annotationIndex, commentVisibility } = input;
+  const wrapCols = input.wrapCols ?? null;
+  const pillarHeaders = input.pillarHeaders ?? [];
 
   if (files.length === 0) {
     const model = emptyCrossFileModel(identity);
@@ -1045,7 +903,6 @@ export function getCrossFileModel(input: CrossFileInputs): CrossFileModel {
   for (let i = 0; i < files.length; i++) {
     blocks[i] = getFileBlock({
       file: files[i],
-      fileIndex: i,
       viewMode,
       mode,
       annotationIndex,
@@ -1054,6 +911,7 @@ export function getCrossFileModel(input: CrossFileInputs): CrossFileModel {
       previewPaths: input.previewPaths,
       sidePaths: input.sidePaths,
       sideWrapCols: input.sideWrapCols,
+      expandedLines: input.expandedLines,
     });
     totalRowCount += blocks[i].rows.length;
   }
@@ -1135,10 +993,9 @@ export function getCrossFileModel(input: CrossFileInputs): CrossFileModel {
   return model;
 }
 
-/** Groups headers by the file they sit above; an undrawn anchor goes last. */
 function placePillarHeaders(
   pillarHeaders: readonly PillarHeaderSpec[],
-  files: readonly FileSnapshot[],
+  files: readonly FileView[],
 ): { headersBefore: Map<string, PillarHeaderSpec[]>; trailingHeaders: PillarHeaderSpec[] } {
   const drawn = new Set(files.map((f) => f.path));
   const headersBefore = new Map<string, PillarHeaderSpec[]>();
@@ -1179,11 +1036,6 @@ function insertLru(identity: string, model: CrossFileModel): void {
   }
 }
 
-// ── applyCollapsedFiles memo ──────────────────────────────────────────────
-// Cache up to 2 results (current collapse state + last expand/collapse op).
-// Key: `${model.identity}::${sorted collapsed paths joined by \0}`.
-// Returns the identical object reference on a hit → downstream $derived
-// consumers see no change and skip re-render.
 interface CollapsedCacheEntry {
   key: string;
   result: CrossFileModel;
@@ -1193,11 +1045,9 @@ const COLLAPSED_CACHE_SIZE = 2;
 
 function collapsedCacheKey(modelIdentity: string, collapsedPaths: ReadonlySet<string>): string {
   if (collapsedPaths.size === 0) return `${modelIdentity}::`;
-  // Sort for deterministic key regardless of insertion order.
   return `${modelIdentity}::${[...collapsedPaths].sort().join("\x00")}`;
 }
 
-/** Hide diff body rows for collapsed files; keeps each file-header row. */
 export function applyCollapsedFiles(
   model: CrossFileModel,
   collapsedPaths: ReadonlySet<string>,
@@ -1215,7 +1065,6 @@ export function applyCollapsedFiles(
   for (let i = 0; i < model.rows.length; i++) {
     const row = model.rows[i];
     if (row.type === "pillar-header") {
-      // Opens the next pillar even when the file above it is collapsed.
       skipBody = false;
       filteredRows.push(row);
       filteredRowFile.push(model.rowFile[i]);
@@ -1241,8 +1090,6 @@ export function applyCollapsedFiles(
   const findingIdx = new Map<string, number>();
   const rowFile = new Uint32Array(rowCount);
 
-  // Every file's rows open with its file-header, so its hunk-headers land in
-  // the array that header created.
   let hunkStarts: number[] = [];
   for (let i = 0; i < rowCount; i++) {
     const row = filteredRows[i];
@@ -1264,8 +1111,6 @@ export function applyCollapsedFiles(
   }
 
   const result: CrossFileModel = {
-    // Use the full sorted-paths signature so two different sets of the same
-    // size (e.g. collapse A then swap to collapse B) don't share an identity.
     identity: memoKey,
     rows: filteredRows,
     cumulativeOffsets,
@@ -1287,7 +1132,6 @@ export function applyCollapsedFiles(
     maxColsByFile: model.maxColsByFile,
   };
 
-  // Store in bounded LRU cache (newest at end, evict oldest when full).
   _collapsedCache.push({ key: memoKey, result });
   if (_collapsedCache.length > COLLAPSED_CACHE_SIZE) _collapsedCache.shift();
 

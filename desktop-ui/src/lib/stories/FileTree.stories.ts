@@ -11,7 +11,6 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** Classic layout: status SVGs, › folders, sparkle findings, pipe summary header. */
 export const ClassicFileTree: Story = {
   args: { snapshot: classicTreeSnapshot },
 };

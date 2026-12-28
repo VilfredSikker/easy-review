@@ -1,7 +1,6 @@
 <script lang="ts">
   interface Props {
     checked: boolean;
-    /** Accessible name; the visible label sits in the row beside it. */
     label: string;
     disabled?: boolean;
     onchange: (checked: boolean) => void;

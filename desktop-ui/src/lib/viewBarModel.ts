@@ -1,14 +1,10 @@
+// ADR 0177
 import { annotationCounts, type AnnotationCounts } from "./annotationCounts";
 import { commentThreadsFromDiff } from "./commentVisibility";
 import { themeByName } from "./themes";
-import type { AppSnapshot, GithubStatusSnapshot } from "./types";
+import type { ReviewPageName as ReviewPage } from "./nav/routes";
+import type { PageView, GithubStatusRecord } from "./pageTypes";
 
-/**
- * Each palette's counterpart on the other side of light/dark. Eight themes
- * do not split into tidy pairs, so the three light ones each name the dark
- * theme they were drawn from, and every dark theme lands on the light one
- * closest in character.
- */
 const OPPOSITE_THEME: Record<string, string> = {
   graphite: "daylight",
   slate: "daylight",
@@ -20,11 +16,6 @@ const OPPOSITE_THEME: Record<string, string> = {
   "contrast-light": "contrast-dark",
 };
 
-/**
- * The theme the view bar's light/dark button switches to. `previous` is the
- * theme the button last switched away from: going back returns to it, so
- * slate → daylight → slate round-trips instead of landing on graphite.
- */
 export function themeToggleTarget(current: string | null | undefined, previous: string | null): string {
   const now = themeByName(current);
   if (previous) {
@@ -35,19 +26,13 @@ export function themeToggleTarget(current: string | null | undefined, previous: 
 }
 
 export interface ApproveGate {
-  /** A PR exists and is open, so there is something to approve. */
   visible: boolean;
   enabled: boolean;
-  /** Why it is disabled, for the tooltip. */
   reason: string | null;
 }
 
-/**
- * Same rule as the Branch card's Approve: GitHub refuses an approval from the
- * PR's author, so the button is shown but disabled with the reason rather
- * than failing on click.
- */
-export function approveGate(github: GithubStatusSnapshot | null | undefined, submitting: boolean): ApproveGate {
+// ADR 0040
+export function approveGate(github: GithubStatusRecord | null | undefined, submitting: boolean): ApproveGate {
   if (!github || github.state !== "OPEN") return { visible: false, enabled: false, reason: null };
   if (github.is_authored_by_me) {
     return { visible: true, enabled: false, reason: "GitHub does not allow approving your own PR" };
@@ -55,14 +40,9 @@ export function approveGate(github: GithubStatusSnapshot | null | undefined, sub
   return { visible: true, enabled: !submitting, reason: null };
 }
 
-type CountSnapshot = Pick<AppSnapshot, "ai" | "files">;
+type CountView = Pick<PageView, "ai" | "files">;
 
-/**
- * Totals for the display menu rows. GitHub comments are read from the hunks
- * the diff draws, as the Comments panel does, so the menu never counts a
- * comment the diff would not show.
- */
-export function displayMenuCounts(snapshot: CountSnapshot | null | undefined): AnnotationCounts {
+export function displayMenuCounts(snapshot: CountView | null | undefined): AnnotationCounts {
   const ai = snapshot?.ai;
   if (!ai) return annotationCounts(null, null);
   const threads = [
@@ -70,4 +50,9 @@ export function displayMenuCounts(snapshot: CountSnapshot | null | undefined): A
     ...ai.threads.filter((t) => t.kind !== "comment"),
   ];
   return annotationCounts(threads, ai.findings, ai.resolved_findings);
+}
+
+export function rightPanelToggleText(page: ReviewPage | null): { label: string; title: string } {
+  if (page === "overview") return { label: "Toggle details panel", title: "Details panel (])" };
+  return { label: "Toggle findings panel", title: "Findings & risks panel (])" };
 }

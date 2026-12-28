@@ -8,7 +8,6 @@ const src = readFileSync(
   "utf8",
 );
 
-/** The source of an `{#if …}` block, from its opening to its `{/if}`. */
 function ifBlock(opening: string): string {
   const start = src.indexOf(opening);
   expect(start).toBeGreaterThan(-1);
@@ -26,7 +25,6 @@ describe("Disclosure", () => {
 
   it("renders the body only inside the open block", () => {
     expect(ifBlock("{#if open}")).toContain("{@render children()}");
-    // Rendered once, so "inside the block" is also "nowhere else".
     expect(src.split("{@render children()}").length - 1).toBe(1);
   });
 

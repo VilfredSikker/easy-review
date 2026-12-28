@@ -15,12 +15,12 @@ import {
   stepInboxSelection,
   withDaySeparators,
 } from "./inboxThreads";
-import type { InboxItemSnapshot, PrInfo, ProjectSnapshot, TabSummary } from "./types";
+import type { InboxItemView, PrInfo, ProjectView, TabSummary } from "./pageTypes";
 
 const NOW = new Date(2026, 9, 30, 15, 0, 0).getTime();
 const HOUR = 3_600_000;
 
-function item(id: string, o: Partial<InboxItemSnapshot> = {}): InboxItemSnapshot {
+function item(id: string, o: Partial<InboxItemView> = {}): InboxItemView {
   return {
     id,
     kind: "pr_comment",
@@ -36,7 +36,7 @@ function item(id: string, o: Partial<InboxItemSnapshot> = {}): InboxItemSnapshot
   };
 }
 
-function project(o: Partial<ProjectSnapshot> = {}): ProjectSnapshot {
+function project(o: Partial<ProjectView> = {}): ProjectView {
   return {
     id: "p1",
     name: "discovery",
@@ -220,7 +220,6 @@ describe("selection under the Unread filter", () => {
     [1, 2, 3].map((n) => item(`i${n}`, { target: { project_id: "p1", pr_number: n }, created_at_ms: NOW - n * HOUR })),
     [project()],
   );
-  // PR 2 was just selected, so marking it read dropped it from the Unread list.
   const markedRead = all.map((t) => (t.prNumber === 2 ? { ...t, unreadIds: [] } : t));
   const unread = filterInboxThreads(markedRead, { read: "unread", projectId: "all", category: "all" });
 

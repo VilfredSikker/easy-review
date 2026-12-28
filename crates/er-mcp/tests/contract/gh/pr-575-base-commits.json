@@ -1,0 +1,35 @@
+{
+  "baseRefName": "main",
+  "commits": [
+    {
+      "authoredDate": "2026-11-16T12:21:27Z",
+      "authors": [
+        {
+          "email": "",
+          "id": "",
+          "login": "claude",
+          "name": "Claude"
+        }
+      ],
+      "committedDate": "2026-11-16T12:21:27Z",
+      "messageBody": "The Feature Board now sends tasks to a staging branch and merges them\nthere once CI is green. CI only ran on pull requests into main, so\nthose PRs had no checks. Add staging to the pull_request branch filter.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01XW5nQFP8EBk4PiXxdURXTD",
+      "messageHeadline": "CI: run on pull requests into staging",
+      "oid": "80beea788b855dc5300fe0828dc592a8774796c2"
+    },
+    {
+      "authoredDate": "2026-11-16T12:29:00Z",
+      "authors": [
+        {
+          "email": "",
+          "id": "",
+          "login": "claude",
+          "name": "Claude"
+        }
+      ],
+      "committedDate": "2026-11-16T12:29:00Z",
+      "messageBody": "A PR into staging runs the changed-area jobs, as a PR into a release\nbranch does. The PR from staging into main is the release PR, so it\ngets the CRAP report like a release/* PR into main.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01XW5nQFP8EBk4PiXxdURXTD",
+      "messageHeadline": "CI: the staging release PR into main gets the CRAP report",
+      "oid": "aec56103bae6b22bc8f98e45292bbcfe26f2e987"
+    }
+  ]
+}

@@ -1,6 +1,9 @@
 <script lang="ts">
-  import type { FileRiskSnapshot, RiskTier } from "$lib/types";
+  import { getNavigator } from "$lib/nav/navigator";
+  import { getDiffLists } from "$lib/diffList/diffLists.svelte";
+  import type { FileRiskView, RiskTier } from "$lib/pageTypes";
   import { app } from "$lib/stores/app.svelte";
+  import { pageView } from "$lib/stores/pageView.svelte";
   import { openOverviewFile } from "$lib/overviewFileOpen";
   import Card from "$lib/components/ui/Card.svelte";
   import SectionLabel from "$lib/components/ui/SectionLabel.svelte";
@@ -13,14 +16,16 @@
   } from "$lib/fileRiskQueue";
   import { baseName, shortFileName } from "$lib/shortFileName";
 
+  const nav = getNavigator();
+
+  const diffLists = getDiffLists();
+
   interface Props {
-    risks: FileRiskSnapshot[];
+    risks: FileRiskView[];
   }
 
   const { risks }: Props = $props();
 
-  /// A walk-the-list surface, so the order is the reader's choice. Every signal
-  /// here needs no AI: the level comes from the risk rules, churn from the diff.
   const SORTS: { value: RiskQueueSort; label: string; hint: string }[] = [
     { value: "risk", label: "risk", hint: "Risk level, highest first" },
     { value: "churn", label: "churn", hint: "Added + deleted lines, most first" },
@@ -45,20 +50,18 @@
 
   let sort = $state<RiskQueueSort>("risk");
 
-  const allRows = $derived(riskQueueRows(risks, app.snapshot?.files ?? [], sort));
+  const allRows = $derived(riskQueueRows(risks, pageView.current?.files ?? [], sort));
   const rows = $derived(ratedRows(allRows));
   const counts = $derived(riskCounts(allRows));
-  const currentPaths = $derived(new Set((app.snapshot?.files ?? []).map((file) => file.path)));
+  const currentPaths = $derived(new Set((pageView.current?.files ?? []).map((file) => file.path)));
   const activeSortHint = $derived(SORTS.find((option) => option.value === sort)?.hint ?? "");
 
   function canJumpTo(path: string): boolean {
     return currentPaths.has(path);
   }
 
-  const jumpTo = (path: string, e?: MouseEvent) => openOverviewFile(path, e);
+  const jumpTo = (path: string, e?: MouseEvent) => openOverviewFile(nav, diffLists, path, e);
 
-  /// Reviewed rows dim rather than vanish, so the queue keeps its shape while
-  /// you work down it.
   function toggleReviewed(path: string, reviewed: boolean) {
     void app.cmd(reviewed ? "unmark_reviewed" : "mark_reviewed", { path });
   }

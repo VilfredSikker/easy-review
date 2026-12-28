@@ -1,22 +1,30 @@
 <script lang="ts">
+  import { asErError } from "$lib/protocol/client";
   import { annotationDrafts } from "$lib/stores/annotationDrafts.svelte";
-  import type { FlatFinding, ThreadSnapshot } from "$lib/types";
+  import type { FlatFinding, ThreadView } from "$lib/pageTypes";
   import { app } from "$lib/stores/app.svelte";
+  import { pageView } from "$lib/stores/pageView.svelte";
   import PromoteModal from "$lib/components/PromoteModal.svelte";
   import EditMessageModal from "$lib/components/EditMessageModal.svelte";
   import ReplyActionBar from "$lib/components/ReplyActionBar.svelte";
+  import DispositionMenu from "$lib/components/DispositionMenu.svelte";
+  import { dismissArgs, dismissCommand } from "$lib/dispositions";
+  import type { Disposition } from "$lib/protocol/generated/Disposition";
   import MarkdownText from "$lib/components/ui/MarkdownText.svelte";
-  import { confidenceGlyph } from "$lib/diffAnnotations";
+  import { confidenceGlyph, findingMarkLabel, findingPlaceTags } from "$lib/diffAnnotations";
   import { mergeFindingReplies, type MergedReply } from "$lib/findingReplies";
   import { contributingProviderSummary } from "$lib/aiReviewAgents";
+  import { FIX_APPLIED_NOTICE, fixLines, sentPromoteBody } from "$lib/findingFix";
+  import { COPY_AS_PROMPT, COPY_AS_PROMPT_TITLE } from "$lib/handoff";
+  import { copyAsPrompt } from "$lib/stores/copyAsPrompt";
 
   interface Props {
     finding: FlatFinding;
-    thread?: ThreadSnapshot | null;
+    thread?: ThreadView | null;
   }
 
   const { finding, thread = null }: Props = $props();
-  const draft = $derived(annotationDrafts.get(app.snapshot, "finding", finding.id));
+  const draft = $derived(annotationDrafts.get(pageView.current, "finding", finding.id));
 
   function severityColorFor(severity: FlatFinding["severity"]): string {
     if (severity === "high") return "var(--color-risk-high)";
@@ -25,14 +33,19 @@
   }
   const severityColor = $derived(severityColorFor(finding.severity));
 
+  const markLabel = $derived(findingMarkLabel(finding));
+  const markColor = $derived.by(() => {
+    if (finding.mark === "pre-existing") return "var(--color-pre-existing)";
+    if (finding.mark === "nit") return "var(--color-fg-3)";
+    return severityColor;
+  });
+
   const isPromoted = $derived(finding.promoted_to != null);
 
   const agentLabel = $derived(finding.agent_label ?? finding.expert_label ?? "General");
   const isProfessor = $derived(agentLabel === "Professor");
   const headerKind = $derived(isProfessor ? "Insight" : "Finding");
 
-  /// The engine's `producers · category` tag, hidden when it only repeats the
-  /// agent pill beside it.
   const lensCategory = $derived(finding.lens_category.trim());
   const providerSummary = $derived(contributingProviderSummary(finding.providers ?? []));
   const showLensCategory = $derived(
@@ -50,6 +63,10 @@
   });
 
   let showPromote = $state(false);
+  let confirmingFix = $state(false);
+  let applyingFix = $state(false);
+  let fixError = $state<string | null>(null);
+  let promoteError = $state<string | null>(null);
   let editMessageId = $state<string | null>(null);
   let editOrigin = $state<"finding_response" | "thread_reply" | null>(null);
   let editInitialBody = $state("");
@@ -57,8 +74,6 @@
 
   const mergedReplies = $derived(mergeFindingReplies(finding, thread));
 
-  // The prototype's reply box is closed until asked for; an unsent draft keeps
-  // it open so switching files never hides typed text.
   let replyOpen = $state(false);
   const replyVisible = $derived(replyOpen || draft.replyText.length > 0);
 
@@ -67,19 +82,16 @@
     if (replyOpen) queueMicrotask(() => replyInputEl?.focus());
   }
 
-  function dismiss() {
-    void app.cmd("dismiss_finding", { findingId: finding.id });
+  function dismiss(disposition: Disposition, reason: string, remember: boolean) {
+    void app.cmd(dismissCommand(disposition, reason, remember), dismissArgs(finding.id, disposition, reason));
   }
-  // Resolve keeps the finding, dimmed, where Dismiss removes it (ADR 0047).
   function toggleResolved() {
     const command = finding.resolved ? "unresolve_finding" : "resolve_finding";
-    if (!app.canPaintOptimistic()) return app.explainPaintBlocked(command);
     void app.cmd(command, { findingId: finding.id });
   }
   function reply() {
     const body = draft.replyText.trim();
     if (!body) return;
-    if (!app.canPaintOptimistic()) return app.explainPaintBlocked("reply_to_finding");
     void app.cmd("reply_to_finding", { findingId: finding.id, body, aiAssist: false });
     draft.replyText = "";
     replyOpen = false;
@@ -107,7 +119,6 @@
 
   function submitEdit(body: string) {
     if (!editMessageId || !editOrigin) return;
-    if (!app.canPaintOptimistic()) return app.explainPaintBlocked();
     const id = editMessageId;
     const origin = editOrigin;
     if (origin === "finding_response") {
@@ -146,27 +157,32 @@
     void app.cmd("remove_finding_thread", { findingId: finding.id });
   }
 
-  function buildPromoteBody(): string {
-    const parts = [
-      finding.message_markdown
-        ? `${finding.title}\n\n${finding.message_markdown}`
-        : finding.title,
-    ];
-    for (const r of mergedReplies) {
-      if (r.body_markdown === "…thinking") continue;
-      const quoted = r.body_markdown
-        .split("\n")
-        .map((l) => `> ${l}`)
-        .join("\n");
-      parts.push(`> **${r.author}** replied:\n${quoted}`);
+  async function applyFix() {
+    applyingFix = true;
+    fixError = null;
+    try {
+      await app.cmd("apply_finding_fix", { findingId: finding.id }, { throwOnError: true });
+      confirmingFix = false;
+      app.showToast("success", FIX_APPLIED_NOTICE);
+    } catch (e) {
+      fixError = asErError(e).message;
+    } finally {
+      applyingFix = false;
     }
-    return parts.join("\n\n");
   }
 
-  function submitPromote(body: string) {
-    if (!app.canPaintOptimistic()) return app.explainPaintBlocked("promote_finding_to_comment");
-    void app.cmd("promote_finding_to_comment", { findingId: finding.id, body });
-    showPromote = false;
+  async function submitPromote(body: string) {
+    promoteError = null;
+    try {
+      await app.cmd(
+        "promote_finding_to_comment",
+        { findingId: finding.id, body: sentPromoteBody(body, finding.promote_body ?? "") },
+        { throwOnError: true },
+      );
+      showPromote = false;
+    } catch (e) {
+      promoteError = asErError(e).message;
+    }
   }
 
   const targetLineLabel = $derived(
@@ -192,7 +208,6 @@
   class:opacity-60={finding.resolved}
   style="border-left: 3px solid {severityColor};"
 >
-  <!-- Header -->
   <div class="px-3 py-2 border-b border-hairline flex items-center gap-2 text-xs flex-wrap">
     <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" class="shrink-0" style="color: {severityColor}"><circle cx="12" cy="12" r="10"/><path d="M8 12l3 3 5-6"/></svg>
     <span class="font-medium shrink-0" style="color: {severityColor}">{headerKind}</span>
@@ -202,6 +217,9 @@
       title="Review agent"
     >{agentLabel}</span>
     {#if !isProfessor}
+      {#if markLabel}
+        <span class="font-medium shrink-0" style="color: {markColor}">{markLabel}</span>
+      {/if}
       <span class="px-1.5 py-0.5 rounded-full text-[9px] uppercase tracking-wider font-medium shrink-0" style="background: color-mix(in srgb, {severityColor} 15%, transparent); color: {severityColor}">
         {finding.severity}
       </span>
@@ -224,13 +242,15 @@
         resolved
       </span>
     {/if}
+    {#each findingPlaceTags(finding) as tag (tag)}
+      <span class="px-1.5 py-0.5 rounded-full text-[9px] font-medium border border-hairline text-muted shrink-0">{tag}</span>
+    {/each}
     {#if finding.line !== null}
       <span class="text-muted">· line {finding.line}</span>
     {/if}
     <span class="ml-auto text-[10px] mono text-muted">AI</span>
   </div>
 
-  <!-- Body -->
   <div class="px-3 py-2 text-sm text-fg-2 min-w-0">
     <div class="annotation-body-scroll">
       <MarkdownText text={finding.title} className="text-sm text-fg-2 {finding.resolved ? 'line-through' : ''}" />
@@ -240,7 +260,32 @@
     </div>
   </div>
 
-  <!-- Actions on the finding (not on replies below) -->
+  {#if finding.fix}
+    {@const lines = fixLines(finding.fix)}
+    <div class="border-t border-hairline mono text-[12px] min-w-0 overflow-x-auto" data-testid="finding-fix">
+      {#each lines.removed as line, i (i)}
+        <div class="diff-del px-3 whitespace-pre"><span class="text-del-fg select-none">-</span> {line}</div>
+      {/each}
+      {#each lines.added as line, i (i)}
+        <div class="diff-add px-3 whitespace-pre"><span class="text-add-fg select-none">+</span> {line}</div>
+      {/each}
+    </div>
+    {#if finding.fix.applies}
+      <div class="px-3 py-1.5 border-t border-hairline flex items-center gap-2 text-[11px] flex-wrap">
+        {#if confirmingFix}
+          <span class="text-fg-2">Replace these lines in {targetLineLabel} and mark the finding fixed?</span>
+          <button type="button" onclick={applyFix} disabled={applyingFix} class="px-2 h-6 rounded-[7px] bg-accent text-on-accent disabled:opacity-60">Apply</button>
+          <button type="button" onclick={() => { confirmingFix = false; fixError = null; }} class="px-2 h-6 rounded-[7px] text-fg-3 hover:bg-hover hover:text-fg-1">Cancel</button>
+        {:else}
+          <button type="button" onclick={() => (confirmingFix = true)} title="Writes this fix into your working tree after you confirm" class="px-2 h-6 rounded-[7px] border border-border bg-surface text-fg-2 hover:border-fg-3">Apply fix</button>
+        {/if}
+        {#if fixError}
+          <span class="text-del-fg">{fixError}</span>
+        {/if}
+      </div>
+    {/if}
+  {/if}
+
   <div class="px-3 py-1.5 border-t border-hairline flex items-center gap-2 text-[11px] flex-wrap">
     {#if !isPromoted}
       <button type="button" onclick={() => (showPromote = true)} title="Turns this finding into a GitHub comment and removes the finding" class="px-2 h-6 rounded-[7px] border border-border bg-surface text-fg-2 hover:border-fg-3 flex items-center gap-1">
@@ -261,12 +306,18 @@
     <button
       type="button"
       onclick={() => void validateWithAi()}
-      title="Check this finding against the current code (local reply, not posted to GitHub)"
+      title="Check this finding against the code under review (local reply, not posted to GitHub)"
       class="px-2 h-6 rounded-[7px] text-ai hover:bg-hover flex items-center gap-1"
     >
       <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M9 12l2 2 4-4"/><circle cx="12" cy="12" r="10"/></svg>
       Validate with AI
     </button>
+    <button
+      type="button"
+      onclick={() => void copyAsPrompt([finding.id])}
+      title={COPY_AS_PROMPT_TITLE}
+      class="px-2 h-6 rounded-[7px] text-fg-3 hover:bg-hover hover:text-fg-1"
+    >{COPY_AS_PROMPT}</button>
     <button
       type="button"
       onclick={toggleResolved}
@@ -281,11 +332,10 @@
         class="px-2 h-6 rounded-[7px] text-fg-3 hover:bg-hover hover:text-del-fg"
       >Remove thread</button>
     {/if}
-    <button type="button" onclick={dismiss} class="px-2 h-6 rounded-[7px] text-fg-3 hover:bg-hover hover:text-del-fg" title="Remove finding from review">Dismiss finding</button>
+    <DispositionMenu resolved={finding.resolved} onanswer={dismiss} />
     <span class="ml-auto kbd">⇧R</span>
   </div>
 
-  <!-- Validation / AI replies (finding.responses + legacy thread replies) -->
   {#if mergedReplies.length > 0}
     <div class="border-t border-hairline bg-surface">
       {#each mergedReplies as entry, i (entry.key)}
@@ -315,7 +365,6 @@
                 rootThreadId={thread?.id ?? null}
                 findingId={finding.id}
                 isQuestion={thread?.kind === "question"}
-                parentSynced={thread?.synced ?? false}
                 threadResolved={thread?.resolved ?? false}
                 onEdit={entry.editable ? () => openEdit(entry) : undefined}
                 onDelete={() => deleteReply(entry.id, entry.origin)}
@@ -327,7 +376,6 @@
     </div>
   {/if}
 
-  <!-- Reply composer -->
   {#if replyVisible}
   <div class="px-3 py-2 border-t border-hairline flex items-center gap-2">
     <input
@@ -355,10 +403,11 @@
   open={showPromote}
   kind="finding"
   sourceId={finding.id}
-  initialBody={buildPromoteBody()}
+  initialBody={finding.promote_body ?? ""}
   {targetLineLabel}
+  error={promoteError}
   onSubmit={submitPromote}
-  onClose={() => (showPromote = false)}
+  onClose={() => { showPromote = false; promoteError = null; }}
 />
 
 <EditMessageModal

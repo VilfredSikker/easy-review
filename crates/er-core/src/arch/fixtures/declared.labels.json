@@ -1,0 +1,239 @@
+{
+ "layering": "partly",
+ "central": [
+  {
+   "part": "ledger",
+   "tooBig": false
+  }
+ ],
+ "references": [
+  {
+   "from": "billing",
+   "to": "core",
+   "weight": 2,
+   "direction": "skip",
+   "onPurpose": false,
+   "request": false
+  },
+  {
+   "from": "cli",
+   "to": "ledger",
+   "weight": 1,
+   "direction": "down",
+   "onPurpose": false,
+   "request": false
+  },
+  {
+   "from": "cli",
+   "to": "store",
+   "weight": 1,
+   "direction": "skip",
+   "onPurpose": false,
+   "request": false
+  },
+  {
+   "from": "cli",
+   "to": "x-disk",
+   "weight": 2,
+   "direction": "skip",
+   "onPurpose": false,
+   "request": false
+  },
+  {
+   "from": "core",
+   "to": "ledger",
+   "weight": 1,
+   "direction": "up",
+   "onPurpose": true,
+   "request": false
+  },
+  {
+   "from": "core",
+   "to": "web",
+   "weight": 1,
+   "direction": "up",
+   "onPurpose": false,
+   "request": false
+  },
+  {
+   "from": "gate",
+   "to": "ledger",
+   "weight": 1,
+   "direction": "down",
+   "onPurpose": false,
+   "request": false
+  },
+  {
+   "from": "gate",
+   "to": "x-disk",
+   "weight": 1,
+   "direction": "skip",
+   "onPurpose": false,
+   "request": false
+  },
+  {
+   "from": "git",
+   "to": "store",
+   "weight": 1,
+   "direction": "side",
+   "onPurpose": false,
+   "request": false
+  },
+  {
+   "from": "git",
+   "to": "x-proc-git",
+   "weight": 1,
+   "direction": "skip",
+   "onPurpose": false,
+   "request": false
+  },
+  {
+   "from": "ledger",
+   "to": "billing",
+   "weight": 3,
+   "direction": "side",
+   "onPurpose": false,
+   "request": false
+  },
+  {
+   "from": "ledger",
+   "to": "core",
+   "weight": 4,
+   "direction": "skip",
+   "onPurpose": false,
+   "request": false
+  },
+  {
+   "from": "ledger",
+   "to": "git",
+   "weight": 1,
+   "direction": "down",
+   "onPurpose": false,
+   "request": false
+  },
+  {
+   "from": "ledger",
+   "to": "pay",
+   "weight": 1,
+   "direction": "down",
+   "onPurpose": false,
+   "request": false
+  },
+  {
+   "from": "ledger",
+   "to": "store",
+   "weight": 2,
+   "direction": "down",
+   "onPurpose": false,
+   "request": false
+  },
+  {
+   "from": "ledger",
+   "to": "x-disk",
+   "weight": 1,
+   "direction": "skip",
+   "onPurpose": false,
+   "request": false
+  },
+  {
+   "from": "ledger",
+   "to": "x-proc-git",
+   "weight": 1,
+   "direction": "skip",
+   "onPurpose": false,
+   "request": false
+  },
+  {
+   "from": "pay",
+   "to": "core",
+   "weight": 1,
+   "direction": "down",
+   "onPurpose": false,
+   "request": false
+  },
+  {
+   "from": "pay",
+   "to": "x-svc-stripe",
+   "weight": 1,
+   "direction": "skip",
+   "onPurpose": false,
+   "request": false
+  },
+  {
+   "from": "store",
+   "to": "core",
+   "weight": 1,
+   "direction": "down",
+   "onPurpose": false,
+   "request": false
+  },
+  {
+   "from": "store",
+   "to": "x-disk",
+   "weight": 1,
+   "direction": "skip",
+   "onPurpose": false,
+   "request": false
+  },
+  {
+   "from": "web",
+   "to": "billing",
+   "weight": 1,
+   "direction": "down",
+   "onPurpose": false,
+   "request": false
+  },
+  {
+   "from": "web",
+   "to": "core",
+   "weight": 2,
+   "direction": "skip",
+   "onPurpose": false,
+   "request": false
+  },
+  {
+   "from": "web",
+   "to": "ledger",
+   "weight": 3,
+   "direction": "down",
+   "onPurpose": false,
+   "request": false
+  },
+  {
+   "from": "web",
+   "to": "x-svc-stripe",
+   "weight": 1,
+   "direction": "skip",
+   "onPurpose": false,
+   "request": false
+  }
+ ],
+ "bypasses": [
+  {
+   "from": "cli",
+   "to": "x-disk"
+  },
+  {
+   "from": "ledger",
+   "to": "x-disk"
+  },
+  {
+   "from": "ledger",
+   "to": "x-proc-git"
+  },
+  {
+   "from": "web",
+   "to": "x-svc-stripe"
+  }
+ ],
+ "dead": [
+  "src/ledger/orphan.ts"
+ ],
+ "checkFirst": [
+  "src/core/round_a.ts",
+  "src/core/round_b.ts",
+  "src/web/index.ts",
+  "src/web/legacy/old.ts",
+  "src/web/routes/orphan.ts"
+ ]
+}

@@ -1,0 +1,274 @@
+use anyhow::{Context, Result};
+use er_git::{Git, GitError};
+
+use crate::lookup::PrRef;
+use crate::repo::remote_matches_repo;
+use crate::{default_handle, CliGitHub, GhError};
+
+// ADR 0089
+pub fn fetch_pr_head(git: &dyn Git, number: u64, root: &str) -> Result<String> {
+    let ref_name = format!("refs/er/pr/{}/head", number);
+    let refspec = format!("+pull/{}/head:{}", number, ref_name);
+    match git.fetch(root, &["origin", &refspec]) {
+        Ok(()) => Ok(ref_name),
+        Err(GitError::Failed { stderr, .. }) => {
+            anyhow::bail!("git fetch PR head failed: {}", stderr.trim())
+        }
+        Err(e) => Err(anyhow::Error::from(e).context("failed to run git fetch for PR head")),
+    }
+}
+
+pub fn is_no_upstream_to_refresh(err: &anyhow::Error) -> bool {
+    err.chain()
+        .any(|cause| cause.to_string().contains("has no upstream to refresh"))
+}
+
+pub fn ref_exists_locally(git: &dyn Git, repo_root: &str, ref_name: &str) -> bool {
+    git.rev_parse_verify(repo_root, ref_name)
+        .is_ok_and(|oid| oid.is_some())
+}
+
+pub fn rev_parse_oid(git: &dyn Git, repo_root: &str, ref_name: &str) -> Option<String> {
+    git.rev_parse_verify(repo_root, ref_name).ok().flatten()
+}
+
+pub fn fetch_base_branch_ref(git: &dyn Git, repo_root: &str, base_branch: &str) -> Result<String> {
+    let remote_ref = format!("origin/{}", base_branch);
+    let refspec = format!(
+        "+refs/heads/{}:refs/remotes/origin/{}",
+        base_branch, base_branch
+    );
+
+    match git.fetch(repo_root, &["origin", &refspec]) {
+        Ok(()) => {}
+        Err(GitError::Failed { stderr, .. }) => {
+            anyhow::bail!(
+                "Failed to fetch base branch '{}' from origin: {}",
+                base_branch,
+                stderr.trim()
+            );
+        }
+        Err(e) => {
+            return Err(anyhow::Error::from(e).context("Failed to fetch base branch from origin"));
+        }
+    }
+
+    match git.rev_parse_verify(repo_root, &remote_ref) {
+        Ok(Some(_)) => Ok(remote_ref),
+        Ok(None) => {
+            anyhow::bail!(
+                "Base branch '{}' fetched but '{}' is not resolvable",
+                base_branch,
+                remote_ref
+            )
+        }
+        Err(e) => Err(anyhow::Error::from(e).context("Failed to verify fetched base branch")),
+    }
+}
+
+pub fn is_missing_remote_ref(err: &anyhow::Error) -> bool {
+    err.chain()
+        .any(|cause| cause.to_string().contains("couldn't find remote ref"))
+}
+
+pub fn is_pinned_pr_base(base: &str) -> bool {
+    base.starts_with("refs/er/")
+}
+
+impl CliGitHub {
+    pub(crate) fn fetch_pr_base_ref(
+        &self,
+        git: &dyn Git,
+        repo_root: &str,
+        pr_number: u64,
+        base_branch: &str,
+    ) -> Result<String, GhError> {
+        fetch_pr_base_ref_with(git, repo_root, pr_number, base_branch, || {
+            self.pr_base_oid(pr_number, repo_root)
+                .map_err(anyhow::Error::from)
+        })
+        .map_err(GhError::from)
+    }
+
+    fn pr_base_oid(&self, pr_number: u64, repo_root: &str) -> Result<String, GhError> {
+        let out = self.run_gh_args(
+            &[
+                "pr",
+                "view",
+                &pr_number.to_string(),
+                "--json",
+                "baseRefOid",
+                "--jq",
+                ".baseRefOid",
+            ],
+            Some(repo_root),
+        )?;
+        let sha = String::from_utf8_lossy(&out.body).trim().to_string();
+        if sha.is_empty() || !sha.chars().all(|c| c.is_ascii_hexdigit()) {
+            return Err(GhError::Local {
+                message: format!("PR #{pr_number} has no usable base commit: '{sha}'"),
+            });
+        }
+        Ok(sha)
+    }
+}
+
+pub(crate) fn fetch_pr_base_ref_with(
+    git: &dyn Git,
+    repo_root: &str,
+    pr_number: u64,
+    base_branch: &str,
+    base_oid: impl FnOnce() -> Result<String>,
+) -> Result<String> {
+    match fetch_base_branch_ref(git, repo_root, base_branch) {
+        Err(err) if is_missing_remote_ref(&err) => {
+            let sha = base_oid()?;
+            pin_pr_base_commit(git, repo_root, pr_number, &sha).with_context(|| {
+                format!("Base branch '{base_branch}' is gone from origin and its commit could not be fetched")
+            })
+        }
+        other => other,
+    }
+}
+
+pub fn fetch_pr_base_ref(
+    git: &dyn Git,
+    repo_root: &str,
+    pr_number: u64,
+    base_branch: &str,
+) -> Result<String> {
+    default_handle()
+        .fetch_pr_base_ref(git, repo_root, pr_number, base_branch)
+        .map_err(anyhow::Error::from)
+}
+
+pub(crate) fn pin_pr_base_commit(
+    git: &dyn Git,
+    repo_root: &str,
+    pr_number: u64,
+    sha: &str,
+) -> Result<String> {
+    let ref_name = format!("refs/er/pr/{pr_number}/base");
+    if !ref_exists_locally(git, repo_root, &format!("{sha}^{{commit}}")) {
+        let refspec = format!("+{sha}:{ref_name}");
+        match git.fetch(repo_root, &["origin", &refspec]) {
+            Ok(()) => return Ok(ref_name),
+            Err(GitError::Failed { stderr, .. }) => {
+                anyhow::bail!("git fetch PR base commit failed: {}", stderr.trim());
+            }
+            Err(e) => {
+                return Err(
+                    anyhow::Error::from(e).context("failed to run git fetch for PR base commit")
+                );
+            }
+        }
+    }
+    match git.update_ref(repo_root, &ref_name, sha) {
+        Ok(()) => Ok(ref_name),
+        Err(GitError::Failed { stderr, .. }) => {
+            anyhow::bail!("git update-ref PR base commit failed: {}", stderr.trim());
+        }
+        Err(e) => {
+            Err(anyhow::Error::from(e).context("failed to run git update-ref for PR base commit"))
+        }
+    }
+}
+
+impl CliGitHub {
+    pub(crate) fn pr_head_branch_name(&self, number: u64, root: &str) -> Result<String, GhError> {
+        let out = self.run_gh_args(
+            &[
+                "pr",
+                "view",
+                &number.to_string(),
+                "--json",
+                "headRefName",
+                "--jq",
+                ".headRefName",
+            ],
+            Some(root),
+        )?;
+        Ok(String::from_utf8_lossy(&out.body).trim().to_string())
+    }
+}
+
+pub fn verify_remote_matches(git: &dyn Git, repo_root: &str, pr_ref: &PrRef) -> Result<()> {
+    let remote = match git.remote_url(repo_root, "origin") {
+        Ok(remote) => remote,
+        Err(GitError::Failed { .. }) => return Ok(()),
+        Err(e) => return Err(anyhow::Error::from(e).context("Failed to get git remote URL")),
+    };
+    let expected = format!("{}/{}", pr_ref.owner, pr_ref.repo);
+    if !remote_matches_repo(&remote, &pr_ref.owner, &pr_ref.repo) {
+        anyhow::bail!(
+            "PR is for {} but current repo remote is '{}'. Navigate to the correct repo first.",
+            expected,
+            remote
+        );
+    }
+
+    Ok(())
+}
+
+pub fn ensure_base_ref_available(
+    git: &dyn Git,
+    repo_root: &str,
+    base_branch: &str,
+) -> Result<String> {
+    let base_branch = base_branch.trim();
+    let base_branch = if base_branch.is_empty() {
+        git.detect_base_branch(repo_root)
+            .context("PR has no base branch; could not detect a default base")?
+    } else {
+        base_branch.to_string()
+    };
+
+    let rev_parse_ok = |refname: &str| -> Result<bool> {
+        match git.rev_parse_verify(repo_root, refname) {
+            Ok(oid) => Ok(oid.is_some()),
+            Err(e) => Err(anyhow::Error::from(e).context("Failed to check ref")),
+        }
+    };
+
+    if rev_parse_ok(&base_branch)? {
+        return Ok(base_branch);
+    }
+
+    let remote_ref = format!("origin/{}", base_branch);
+    if rev_parse_ok(&remote_ref)? {
+        return Ok(remote_ref);
+    }
+
+    let qualified = format!("refs/heads/{base_branch}");
+    let fetch_ref = if base_branch.starts_with("refs/") {
+        base_branch.as_str()
+    } else {
+        qualified.as_str()
+    };
+    match git.fetch(repo_root, &["origin", fetch_ref]) {
+        Ok(()) => {}
+        Err(GitError::Failed { stderr, .. }) => {
+            anyhow::bail!(
+                "Base branch '{}' not found locally or on origin: {}",
+                base_branch,
+                stderr.trim()
+            );
+        }
+        Err(e) => {
+            return Err(anyhow::Error::from(e).context("Failed to fetch base branch from origin"));
+        }
+    }
+
+    if rev_parse_ok(&remote_ref)? {
+        return Ok(remote_ref);
+    }
+
+    if rev_parse_ok(&base_branch)? {
+        return Ok(base_branch);
+    }
+
+    anyhow::bail!(
+        "Base branch '{}' fetched but still not resolvable",
+        base_branch
+    )
+}

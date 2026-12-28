@@ -29,11 +29,8 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** Previews with their bot-reported status, a Linear issue, PRs, a CI run,
- *  Sentry and a generic link, each with its quick actions. */
 export const FromDescriptionAndBots: Story = {};
 
-/** No links: the section draws nothing. */
 export const None: Story = {
   args: { body: "Plain description.", comments: [] },
 };

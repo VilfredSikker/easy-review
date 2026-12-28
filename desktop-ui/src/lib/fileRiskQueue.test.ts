@@ -1,8 +1,8 @@
 import { describe, expect, it } from "bun:test";
 import { ratedRows, riskCounts, riskQueueRows, riskWhy } from "./fileRiskQueue";
-import type { FileRiskSnapshot, FileSnapshot } from "./types";
+import type { FileRiskView, FileView } from "./pageTypes";
 
-function risk(path: string, level: FileRiskSnapshot["risk"]): FileRiskSnapshot {
+function risk(path: string, level: FileRiskView["risk"]): FileRiskView {
   return { path, risk: level, risk_reason: `${level} because`, summary: "" };
 }
 
@@ -10,10 +10,9 @@ function file(
   path: string,
   additions: number,
   deletions: number,
-  extra: Partial<FileSnapshot> = {},
+  extra: Partial<FileView> = {},
 ) {
-  // Only the fields the queue reads; the rest of FileSnapshot is irrelevant here.
-  return { path, additions, deletions, reviewed: false, risk_tier: "ai", ...extra } as FileSnapshot;
+  return { path, additions, deletions, reviewed: false, risk_tier: "ai", ...extra } as FileView;
 }
 
 const risks = [risk("b.rs", "low"), risk("a.rs", "high"), risk("c.rs", "med")];
@@ -49,8 +48,6 @@ describe("riskQueueRows", () => {
   });
 
   it("orders structural changes first when asked", () => {
-    // added, then deleted, then modified — a file that appeared or went away is
-    // where a reader's assumptions are stalest.
     expect(riskQueueRows(risks, files, "status").map((r) => r.path)).toEqual([
       "a.rs",
       "c.rs",
@@ -64,7 +61,6 @@ describe("riskQueueRows", () => {
       "c.rs",
       "b.rs",
     ]);
-    // c.rs has two questions and no comments; b.rs has five comments.
     expect(riskQueueRows(risks, files, "comments").map((r) => r.path)).toEqual([
       "b.rs",
       "c.rs",

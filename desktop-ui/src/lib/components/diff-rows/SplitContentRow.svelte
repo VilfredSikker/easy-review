@@ -1,15 +1,17 @@
 <script lang="ts">
+  import { getDiffList } from "$lib/diffList/diffListState";
   import { lineHasAnchorRangeHighlight, type AnnotationIndex } from "$lib/diffAnnotations";
   import type { CommentVisibility } from "$lib/diffAnnotations";
   import { diffBgKind } from "$lib/diffContrast";
-  import { diffSel } from "$lib/stores/diffSelection.svelte";
-  import { refHighlight } from "$lib/stores/referenceHighlight.svelte";
   import { caretTextOffset, identifierAt } from "$lib/referenceHighlight";
   import { wordDiff } from "$lib/wordDiff";
   import { hangingIndentStyle } from "$lib/lineWrap";
   import type { CrossFileFlatRow } from "$lib/diffRenderModel";
+  import { splitLineKey } from "$lib/expandedLines";
   import DiffLineContent from "./DiffLineContent.svelte";
   import type { SplitRow } from "$lib/splitRows";
+
+  const { highlight: refHighlight, selection: diffSel } = getDiffList();
 
   interface Props {
     row: Extract<CrossFileFlatRow, { type: "content-split" }>;
@@ -18,9 +20,7 @@
     rowIdx: number;
     annotationIndex: AnnotationIndex;
     commentVisibility: CommentVisibility;
-    /** Cell column capacity when word wrap is on; null = no wrap (in-panel pan). */
     wrapCols?: number | null;
-    /** Mark lines colour of the commit behind each side's line; null leaves the add/del bar. */
     commitColorLeft?: string | null;
     commitColorRight?: string | null;
   }
@@ -76,14 +76,6 @@
     return lineHasAnchorRangeHighlight(annotationIndex, filePath, ln, "new", commentVisibility);
   }
 
-  /**
-   * Reference highlight: click an identifier to highlight all
-   * occurrences across the rendered diff; click it again (or a non-identifier
-   * spot, or press Escape) to clear. Skipped when the user is selecting text.
-   * Cmd+click (Ctrl+click on non-mac) also opens the usages popover at the
-   * click point. Each code cell renders a 1-char marker (+/-/nbsp) before the
-   * line text, so the caret offset is shifted by 1.
-   */
   function onCodeClick(e: MouseEvent, lineText: string) {
     const sel = window.getSelection();
     if (sel && !sel.isCollapsed) return;
@@ -110,7 +102,6 @@
   data-row-identity={row.identity}
   data-row-idx={rowIdx}
 >
-  <!-- Left gutter -->
   <div
     class="leading-6 text-right gutter {left ? lineClass(left.kind) : 'diff-empty'} {selLeft(leftLn) ? 'is-selected' : ''} {commitColorLeft ? 'commit-mark' : ''}"
     style={commitColorLeft ? `--cc:${commitColorLeft}` : undefined}
@@ -125,7 +116,6 @@
       <span class="pr-2">{left?.old_num ?? ""}</span>
     {/if}
   </div>
-  <!-- Left code -->
   <div
     class="leading-6 pr-3 {cellWs} {left ? lineClass(left.kind) : 'diff-empty'} {selLeft(leftLn) ? 'is-selected' : ''}"
     style={left ? undefined : "padding-left: 0.75rem"}
@@ -142,6 +132,8 @@
         {/if}
         <DiffLineContent
           text={left.text}
+          lineKey={splitLineKey(row.identity, "old")}
+          path={filePath}
           wordSpans={wd?.old ?? null}
           syntaxSpans={left.spans}
           changedBgClass="wd-change-del"
@@ -152,7 +144,6 @@
       <span>&nbsp;</span>
     {/if}
   </div>
-  <!-- Right gutter -->
   <div
     class="leading-6 text-right gutter {right ? lineClass(right.kind) : 'diff-empty'} {selRight(rightLn) ? 'is-selected' : ''} {commitColorRight ? 'commit-mark' : ''}"
     style={commitColorRight ? `--cc:${commitColorRight}` : undefined}
@@ -167,7 +158,6 @@
       <span class="pr-2">{right?.new_num ?? ""}</span>
     {/if}
   </div>
-  <!-- Right code -->
   <div
     class="leading-6 pr-3 {cellWs} {right ? lineClass(right.kind) : 'diff-empty'} {selRight(rightLn) ? 'is-selected' : ''}"
     style={right ? undefined : "padding-left: 0.75rem"}
@@ -184,6 +174,8 @@
         {/if}
         <DiffLineContent
           text={right.text}
+          lineKey={splitLineKey(row.identity, "new")}
+          path={filePath}
           wordSpans={wd?.new ?? null}
           syntaxSpans={right.spans}
           changedBgClass="wd-change-add"
@@ -197,8 +189,6 @@
 </div>
 
 <style>
-  /* Mark lines: the gutter's add/del bar takes the colour of the commit that
-     introduced (or removed) the line. A selection keeps its own bar. */
   .diff-row:not(.is-selected) > .gutter.commit-mark {
     box-shadow: inset 3px 0 0 0 var(--cc);
   }

@@ -1,74 +1,87 @@
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import { app } from "./app.svelte";
+import type { BrowserRuntimeMessage } from "$lib/protocol/generated/BrowserRuntimeMessage";
+import type { TabKey } from "$lib/protocol/generated/TabKey";
+import { BROWSER_RUNTIME_EVENT } from "$lib/browserRuntime";
 
-export const BROWSER_MESSAGE_EVENT = "browser://message";
-
-function activeTabIdx(tabIdx?: number): number {
-  return tabIdx ?? app.snapshot?.active_tab ?? 0;
+export interface BrowserMenuState {
+  canClearPage: boolean;
+  canClearAll: boolean;
+  canCopyPage: boolean;
+  canCopyAll: boolean;
+  canCopyLink: boolean;
+  confirmClearPage: boolean;
+  confirmClearAll: boolean;
 }
 
-/** Subscribe to messages from the review-browser content script. */
-export async function listenBrowserMessages(
-  handler: (payload: Record<string, unknown>) => void,
-): Promise<UnlistenFn> {
-  return listen<Record<string, unknown>>(BROWSER_MESSAGE_EVENT, (event) => {
-    if (event.payload && typeof event.payload === "object") {
-      handler(event.payload);
-    }
-  });
-}
-
-export async function browserEnsure(url: string, tabIdx?: number): Promise<void> {
-  await invoke("browser_ensure", { url, tabIdx: activeTabIdx(tabIdx) });
-}
-
-export async function browserHide(tabIdx?: number): Promise<void> {
-  await invoke("browser_hide", { tabIdx: tabIdx ?? null });
-}
-
-/** Destroy all review child webviews so modals receive clicks (macOS). */
-export async function browserSuspendForOverlay(): Promise<void> {
-  await invoke("browser_suspend_for_overlay");
-}
-
-export async function browserNavigate(url: string, tabIdx?: number): Promise<void> {
-  await invoke("browser_navigate", { url, tabIdx: activeTabIdx(tabIdx) });
-}
-
-export async function browserSetBounds(
+export async function browserMenu(
   x: number,
   y: number,
-  width: number,
-  height: number,
-  tabIdx?: number,
+  state: BrowserMenuState,
+  onPick: (action: string) => void,
 ): Promise<void> {
-  await invoke("browser_set_bounds", {
-    x,
-    y,
-    width,
-    height,
-    tabIdx: activeTabIdx(tabIdx),
-  });
+  const channel = new Channel<string>();
+  channel.onmessage = onPick;
+  await invoke("browser_menu", { x, y, state, onPick: channel });
+}
+
+export async function listenBrowserRuntime(
+  handler: (message: BrowserRuntimeMessage) => void,
+): Promise<UnlistenFn> {
+  return listen<BrowserRuntimeMessage>(BROWSER_RUNTIME_EVENT, (event) => handler(event.payload));
+}
+
+export async function browserAttach(url: string, tab: TabKey): Promise<void> {
+  await invoke("browser_attach", { url, tab });
+}
+
+export interface PaneRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface Presented {
+  pagesPreserved: boolean;
+}
+
+let presentSeq = 0;
+
+export async function browserPresent(tab: TabKey, bounds: PaneRect | null): Promise<Presented> {
+  presentSeq += 1;
+  return invoke<Presented>("browser_present", { tab, bounds, seq: presentSeq });
+}
+
+export interface LeaseGrant {
+  lease: number;
+  pagesPreserved: boolean;
+}
+
+export async function browserLeaseAcquire(): Promise<LeaseGrant> {
+  return invoke<LeaseGrant>("browser_lease_acquire");
+}
+
+export async function browserLeaseRelease(lease: number): Promise<void> {
+  await invoke("browser_lease_release", { lease });
+}
+
+export async function browserClose(tab: TabKey): Promise<void> {
+  await invoke("browser_close", { tab });
 }
 
 export async function browserSendToPage(
   payload: Record<string, unknown>,
-  tabIdx?: number,
-): Promise<void> {
-  await invoke("browser_send_to_page", {
-    payload,
-    tabIdx: activeTabIdx(tabIdx),
-  });
+  tab: TabKey,
+  page?: string,
+): Promise<boolean> {
+  return invoke<boolean>("browser_send_to_page", { payload, tab, page });
 }
 
-export async function browserSetAnnotateMode(active: boolean, tabIdx?: number): Promise<void> {
-  await invoke("browser_set_annotate_mode", {
-    active,
-    tabIdx: activeTabIdx(tabIdx),
-  });
+export async function browserSetAnnotateMode(active: boolean, tab: TabKey): Promise<void> {
+  await invoke("browser_set_annotate_mode", { active, tab });
 }
 
-export async function browserReload(tabIdx?: number): Promise<void> {
-  await invoke("browser_reload", { tabIdx: activeTabIdx(tabIdx) });
+export async function browserFocusShell(): Promise<void> {
+  await invoke("browser_focus_shell");
 }

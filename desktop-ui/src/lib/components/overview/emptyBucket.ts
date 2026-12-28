@@ -1,21 +1,19 @@
-import type { AppSnapshot, OtherBucketSnapshot } from "$lib/types";
+import type { PageView, OtherBucketView } from "$lib/pageTypes";
 import { activeDiffSource } from "$lib/sourceToggle";
 
 export interface EmptyBucketCopy {
   title: string;
   body: string;
-  /** The view the artifacts are in, for the switch button. */
-  otherView: OtherBucketSnapshot["view"];
+  otherView: OtherBucketView["view"];
   switchLabel: string;
 }
 
-const VIEW_NAME: Record<OtherBucketSnapshot["view"], string> = {
+const VIEW_NAME: Record<OtherBucketView["view"], string> = {
   pr: "PR diff view",
   branch: "Local branch view",
 };
 
-/** "a triage, 4 findings and a 4-pillar tour" — what the other view holds. */
-function holdings(other: OtherBucketSnapshot): string[] {
+function holdings(other: OtherBucketView): string[] {
   const parts: string[] = [];
   if (other.has_triage) parts.push("a triage");
   if (other.has_review) {
@@ -25,8 +23,6 @@ function holdings(other: OtherBucketSnapshot): string[] {
         : "a review with no findings",
     );
   }
-  // A shared tour is this view's tour too (ADR 0025); listing it as "over
-  // there" would say it is missing here.
   if (other.pillar_count > 0 && !other.tour_shared) parts.push(`a ${other.pillar_count}-pillar tour`);
   return parts;
 }
@@ -36,19 +32,10 @@ function joinList(parts: readonly string[], conjunction: "and" | "or"): string {
   return `${parts.slice(0, -1).join(", ")} ${conjunction} ${parts[parts.length - 1]}`;
 }
 
-type BucketSnapshot = Pick<AppSnapshot, "mode" | "ai" | "tour" | "other_bucket">;
+type ViewBucket = Pick<PageView, "mode" | "ai" | "tour" | "other_bucket">;
 
-/**
- * The card a view shows in place of its triage, findings and tour when its own
- * bucket is empty but the other view of the same PR tab is not (ADR 0004).
- * Null whenever this view has a triage or a review of its own: then the normal
- * sections draw, each with its own empty state.
- *
- * The tour is judged by `tour.available`, never by the bucket, because a tour
- * is reused across the two views on a matching diff (ADR 0025): the title may
- * only say "no tour" when there really is none on screen.
- */
-export function emptyBucketCopy(snap: BucketSnapshot | null): EmptyBucketCopy | null {
+// ADR 0004, 0025, 0177
+export function emptyBucketCopy(snap: ViewBucket | null): EmptyBucketCopy | null {
   const other = snap?.other_bucket;
   if (!snap || !other) return null;
   const ai = snap.ai;

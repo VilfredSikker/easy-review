@@ -1,11 +1,9 @@
 <script lang="ts">
-  import type { AiSnapshot } from "$lib/types";
+  import type { Ai } from "$lib/pageTypes";
   import { app } from "$lib/stores/app.svelte";
-  import { panelThreads } from "./rpanel/commentsPanel";
-  import { threadsByAuthor } from "./rpanel/commentsAuthor";
+  import { pageView } from "$lib/stores/pageView.svelte";
   import { commentsAuthorFilter } from "./rpanel/commentsAuthorFilter.svelte";
-  import { reviewPageTabKey } from "$lib/stores/reviewPageModel";
-  import { scopeToReviewer } from "./rpanel/findingsPanel";
+  import { viewTabIdentity } from "$lib/nav/tabIdentity";
   import { useReviewerFilterSync } from "./rpanel/reviewerFilter.svelte";
   import { aiReviewFilter } from "$lib/stores/aiReviewFilter.svelte";
   import FindingsTab from "./rpanel/FindingsTab.svelte";
@@ -13,11 +11,15 @@
   import CommentsTab from "./rpanel/CommentsTab.svelte";
   import DiagramsCard from "./DiagramsCard.svelte";
   import { useCommentAutoPull } from "./rpanel/commentAutoPull.svelte";
-  import { PRIMARY_TABS, isSecondaryTab, type PrimaryRightPanelTab } from "./rpanel/rightPanelTabs";
+  import { PRIMARY_TABS, isSecondaryTab, type PrimaryRightPanelTab } from "$lib/rightPanelTabs";
   import { rightPanelTab } from "$lib/stores/rightPanelTab.svelte";
+  import { DETACHED_HEADING, detachedTabLabel } from "./rpanel/detachedSection";
+  import { panelTabCounts } from "./rpanel/tabCounts";
+  import { onMount } from "svelte";
+  import { logMount } from "$lib/viewSwitchProfile";
 
   interface Props {
-    ai: AiSnapshot | null;
+    ai: Ai | null;
     width?: number;
     dragging?: boolean;
     onResizeStart?: (e: MouseEvent) => void;
@@ -32,39 +34,45 @@
     onCollapseToggle,
   }: Props = $props();
 
-  // Branch & PR and Triage live on the Overview now; a tab name left
-  // in storage from before shows Findings rather than an empty panel.
   const activeTab = $derived<PrimaryRightPanelTab>(
     isSecondaryTab(rightPanelTab.active) ? "findings" : rightPanelTab.active,
   );
 
+  const mountStartedAt = performance.now();
+  onMount(() => logMount("right_panel_mount", mountStartedAt));
+
   useCommentAutoPull();
   useReviewerFilterSync(() => ai);
 
-  const currentFile = $derived(app.snapshot?.files[app.snapshot.selected_file]?.path ?? null);
+  const currentFile = $derived(pageView.current?.files[pageView.current.selected_file]?.path ?? null);
 
-  // Tab counts are of what each tab lists: open findings (under the reviewer
-  // filter the diff applies), changed files, and
-  // the threads the Comments tab shows (GitHub ones under the diff's filters).
-  const files = $derived(app.snapshot?.files);
-  const findingCount = $derived(scopeToReviewer(ai, aiReviewFilter.filter).open.length);
-  const fileCount = $derived(files?.length ?? 0);
-  const threadCount = $derived(
-    threadsByAuthor(
-      panelThreads(ai?.threads, app.commentVisibility, files),
-      commentsAuthorFilter.authorFor(reviewPageTabKey(app.snapshot)),
-    ).length,
+  const files = $derived(pageView.current?.files);
+  const counts = $derived(
+    panelTabCounts(
+      ai,
+      aiReviewFilter.filter,
+      app.commentVisibility,
+      files,
+      commentsAuthorFilter.authorFor(viewTabIdentity(pageView.current)),
+    ),
   );
+  const fileCount = $derived(files?.length ?? 0);
   const TAB_LABEL: Record<PrimaryRightPanelTab, string> = {
     findings: "Findings",
     risks: "Risks",
     comments: "Comments",
     diagrams: "Diagrams",
   };
+  const tabDetached = $derived<Record<PrimaryRightPanelTab, number>>({
+    findings: counts.findingsDetached,
+    risks: 0,
+    comments: counts.commentsDetached,
+    diagrams: 0,
+  });
   const tabCount = $derived<Record<PrimaryRightPanelTab, number>>({
-    findings: findingCount,
+    findings: counts.findings,
     risks: fileCount,
-    comments: threadCount,
+    comments: counts.comments,
     diagrams: ai?.diagrams.length ?? 0,
   });
 </script>
@@ -86,8 +94,6 @@
     ></div>
   {/if}
 
-  <!-- Four tabs outgrow the panel's narrowest width; the row scrolls rather
-       than wrapping, so the panel body keeps its top edge. -->
   <div class="flex items-center gap-0.5 pt-2 pr-2 pl-2 border-b border-hairline shrink-0 overflow-x-auto overflow-y-hidden [scrollbar-width:none]" role="tablist">
     {#each PRIMARY_TABS as tab (tab)}
       {@const selected = activeTab === tab}
@@ -96,9 +102,12 @@
         role="tab"
         aria-selected={selected}
         onclick={() => rightPanelTab.set(tab)}
+        aria-label={[`${TAB_LABEL[tab]} ${tabCount[tab]}`, detachedTabLabel(tabDetached[tab])].filter(Boolean).join(", ")}
         class="shrink-0 whitespace-nowrap px-1.5 pt-1.5 pb-2 -mb-px text-[12.5px] font-medium border-b-2 transition-colors
           {selected ? 'text-fg border-accent' : 'text-fg-2 border-transparent hover:text-fg'}"
-      >{TAB_LABEL[tab]} <span class="text-fg-3 font-normal">{tabCount[tab]}</span></button>
+      >{TAB_LABEL[tab]} <span class="text-fg-3 font-normal">{tabCount[tab]}</span>{#if tabDetached[tab] > 0}
+          <span class="text-warning font-normal" title="{DETACHED_HEADING} ({tabDetached[tab]})"> +{tabDetached[tab]} detached</span>
+        {/if}</button>
     {/each}
     <span class="flex-1"></span>
     {#if onCollapseToggle}

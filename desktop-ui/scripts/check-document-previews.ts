@@ -1,4 +1,3 @@
-/** Run against Storybook with DOCUMENT_STORYBOOK_URL=http://127.0.0.1:6017 bun scripts/check-document-previews.ts. */
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
 const base = process.env.DOCUMENT_STORYBOOK_URL ?? "http://127.0.0.1:6006";
@@ -8,7 +7,7 @@ try {
     const page = await browser.newPage({ viewport: { width: 1100, height: 800 } });
     let releaseImage: (() => void) | undefined;
     const imageReady = new Promise<void>((resolve) => { releaseImage = resolve; });
-    await page.route("https://images.unsplash.com/**", async (route) => {
+    await page.route("https://raw.githubusercontent.com/**", async (route) => {
       await imageReady;
       await route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="400"><rect width="800" height="400" fill="#888"/></svg>' });
     });
@@ -41,7 +40,6 @@ try {
     await preview.locator("h1").waitFor();
     await page.getByRole("button", { name: "Jump to document hunk" }).click();
     await page.waitForFunction(() => !document.querySelector('[data-document-preview="docs/README.MD"]'));
-    // Existing thread replies, finding replies and AI context survive card unmounts.
     const thread = page.locator("#document-thread");
     await thread.getByRole("button", { name: "Reply", exact: true }).click();
     const reply = thread.getByPlaceholder("Reply… (⌘+Enter to send)");

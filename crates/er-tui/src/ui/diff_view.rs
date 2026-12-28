@@ -7,14 +7,16 @@ use ratatui::{
 
 use super::highlight::Highlighter;
 use super::styles;
+use super::syntax::{clip_chars, MAX_HIGHLIGHT_CHARS};
 use super::utils::word_wrap;
-use er_engine::ai::{CommentRef, CommentType, Finding, RiskLevel};
-use er_engine::app::{App, DiffMode, SplitSide, TabState};
-use er_engine::config::ErConfig;
-use er_engine::git::{DiffHunk, DiffLine, LineType};
+use crate::screen::view::SplitSide;
+use crate::screen::watched::{SnapshotDiff, WatchedContent, LARGE_FILE_BYTES};
+use crate::screen::{Screen, TabView};
+use er_service::front_end::ai::AiState;
+use er_service::front_end::ai::{CommentRef, CommentType, Finding, Place, RiskLevel};
+use er_service::front_end::git::{DiffFile, DiffHunk, DiffLine, LineType};
+use er_service::front_end::tab_identity::DiffMode;
 
-/// Expand tab characters to spaces based on configured tab width.
-/// Uses column-aware expansion (tabs align to tab stops, not fixed width).
 fn expand_tabs(line: &str, tab_width: u8) -> String {
     if !line.contains('\t') {
         return line.to_string();
@@ -37,20 +39,30 @@ fn expand_tabs(line: &str, tab_width: u8) -> String {
     result
 }
 
-/// Threshold (total diff lines) above which viewport-based rendering is used
-const VIRTUALIZE_THRESHOLD: usize = 200;
+fn unwrapped_content(line: &str, tab_width: u8, h_scroll: u16, width: u16) -> String {
+    let columns = usize::from(h_scroll) + usize::from(width);
+    expand_tabs(
+        clip_chars(line, columns.max(MAX_HIGHLIGHT_CHARS)),
+        tab_width,
+    )
+}
 
-/// Threshold above which a "large file" warning is shown in the title
+const VIRTUALIZE_THRESHOLD: usize = 200;
+const VIRTUALIZE_WRAPPED_BYTES: usize = 20_000;
+
+fn needs_viewport(file: &DiffFile, wrap_lines: bool) -> bool {
+    let lines = || file.hunks.iter().flat_map(|hunk| &hunk.lines);
+    lines().count() > VIRTUALIZE_THRESHOLD
+        || (wrap_lines
+            && lines().map(|line| line.content.len()).sum::<usize>() > VIRTUALIZE_WRAPPED_BYTES)
+}
+
 const LARGE_FILE_WARNING_LINES: usize = 2000;
 
-/// Blank unified gutter matching `format!("{} {} \u{2502}", "    ", "    ")`
 const BLANK_UNIFIED_GUTTER: &str = "          \u{2502}";
 
-/// Blank split gutter matching `format!("{} \u{2502}", "    ")`
 const BLANK_SPLIT_GUTTER: &str = "     \u{2502}";
 
-/// A paired row in split diff view. Both panes advance `logical_line` by the same
-/// `row_height` so they stay vertically aligned regardless of wrap asymmetry.
 struct TuiSplitRow<'a> {
     left: Option<SplitCell<'a>>,
     right: Option<SplitCell<'a>>,
@@ -58,12 +70,10 @@ struct TuiSplitRow<'a> {
 
 struct SplitCell<'a> {
     line_idx: usize,
-    line: &'a er_engine::git::DiffLine,
+    line: &'a er_service::front_end::git::DiffLine,
 }
 
-/// Build aligned split rows from a hunk, pairing consecutive del/add runs by index.
-/// Mirrors `splitRows()` in `desktop-ui/src/lib/splitRows.ts`.
-fn build_split_rows(hunk: &er_engine::git::DiffHunk) -> Vec<TuiSplitRow<'_>> {
+fn build_split_rows(hunk: &er_service::front_end::git::DiffHunk) -> Vec<TuiSplitRow<'_>> {
     let mut rows = Vec::new();
     let mut i = 0;
     let lines = &hunk.lines;
@@ -112,49 +122,62 @@ fn build_split_rows(hunk: &er_engine::git::DiffHunk) -> Vec<TuiSplitRow<'_>> {
     rows
 }
 
-/// Whether a comment should render given layer visibility toggles.
-const fn comment_layer_visible(tab: &TabState, comment: &CommentRef<'_>) -> bool {
+const fn comment_layer_visible(tab: &TabView, comment: &CommentRef<'_>) -> bool {
     let visible = match comment {
         CommentRef::Question(_) | CommentRef::Note(_) => tab.layers.show_questions,
-        CommentRef::GitHubComment(_) | CommentRef::Legacy(_) => tab.layers.show_github_comments,
+        CommentRef::GithubComment(_) => tab.layers.show_github_comments,
     };
     visible && !(tab.layers.hide_resolved && comment.is_resolved())
 }
 
-/// Resolve comments for a hunk using line-range fallback (matches desktop).
-///
-/// Uses the @@ header span (`hunk.new_count` / `hunk.old_count`), not the
-/// visible Context+Add count. j/k auto-expand refetches tiny files with
-/// full-file context; `fold_context_lines` then hides the long runs, so the
-/// visible count is much smaller than the header span. A GitHub comment on an
-/// add after the fold (still at its real `new_num`) would miss the hunk until
-/// the next refresh if we matched on visible lines.
+// ADR 0190
 fn comments_for_hunk_resolved<'a>(
-    tab: &'a TabState,
+    ai: &'a AiState,
     path: &str,
     hunk_idx: usize,
     hunk: &DiffHunk,
 ) -> Vec<CommentRef<'a>> {
-    tab.ai.comments_for_diff_hunk(path, hunk_idx, hunk)
+    ai.comments_for_diff_hunk(path, hunk_idx, hunk)
 }
 
-fn hunk_level_comments<'a>(anchors: &'a [CommentRef<'a>]) -> Vec<&'a CommentRef<'a>> {
+fn hunk_level_comments<'a>(ai: &AiState, anchors: &'a [CommentRef<'a>]) -> Vec<&'a CommentRef<'a>> {
     anchors
         .iter()
-        .filter(|c| c.in_reply_to().is_none() && c.line_start().is_none())
+        .filter(|c| {
+            c.in_reply_to().is_none()
+                && ai
+                    .comment_placed(c)
+                    .is_some_and(|at| at.line_start.is_none())
+        })
         .collect()
 }
 
-fn line_comments_at<'a>(anchors: &'a [CommentRef<'a>], line_num: usize) -> Vec<&'a CommentRef<'a>> {
+fn line_comments_at<'a>(
+    ai: &AiState,
+    anchors: &'a [CommentRef<'a>],
+    line_num: usize,
+) -> Vec<&'a CommentRef<'a>> {
     anchors
         .iter()
-        .filter(|c| c.in_reply_to().is_none() && c.line_start() == Some(line_num))
+        .filter(|c| {
+            c.in_reply_to().is_none()
+                && ai
+                    .comment_placed(c)
+                    .is_some_and(|at| at.line_start == Some(line_num))
+        })
         .collect()
 }
 
-/// Matches desktop `findingRendersInline` / `skipDelDuplicate`: when a line was
-/// modified (delete + add at the same new-side number), render the comment once
-/// on the add/context row, not again on the delete row.
+#[cfg(test)]
+thread_local! {
+    static HUNK_LINES_READ: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+fn count_hunk_line() {
+    HUNK_LINES_READ.with(|read| read.set(read.get() + 1));
+}
+
 fn should_render_inline_line_comment(
     diff_line: &DiffLine,
     hunk: &DiffHunk,
@@ -165,29 +188,24 @@ fn should_render_inline_line_comment(
     }
     if diff_line.old_num == Some(line_num)
         && matches!(diff_line.line_type, LineType::Delete)
-        && hunk.lines.iter().any(|l| l.new_num == Some(line_num))
+        && hunk.lines.iter().any(|l| {
+            #[cfg(test)]
+            count_hunk_line();
+            l.new_num == Some(line_num)
+        })
     {
         return false;
     }
     diff_line.old_num == Some(line_num)
 }
 
-/// Line-anchored findings to render inline for a given diff mode.
-///
-/// `Branch` matches by `hunk_index` (the review was generated against this exact
-/// branch diff, so hunk indices align). Every other diff that a review can be
-/// viewed against — a working-tree diff (`Unstaged`/`Staged`) or a PR head-vs-base
-/// diff (`PrDiff`, incl. remote `gh pr diff`) — may not share the review's hunk
-/// indexing, so those match by line only. This mirrors the desktop's
-/// `findingMatchesHunk` rule (`mode !== "branch"` → line-only). Routing all four
-/// render sites through this one dispatch keeps them from drifting apart.
 fn line_findings_for_mode<'a>(
-    ai: &'a er_engine::ai::AiState,
+    ai: &'a er_service::front_end::ai::AiState,
     mode: DiffMode,
     path: &str,
     hunk_idx: usize,
     new_line_num: usize,
-    layers: &er_engine::ai::InlineLayers,
+    layers: &er_service::front_end::ai::InlineLayers,
 ) -> Vec<&'a Finding> {
     match mode {
         DiffMode::Branch => ai.findings_for_line(path, hunk_idx, new_line_num, layers),
@@ -198,17 +216,15 @@ fn line_findings_for_mode<'a>(
     }
 }
 
-/// Hunk-level findings (no line anchor) to render after a hunk, for a given diff
-/// mode. Same `Branch`-exact vs everything-else-by-range dispatch as
-/// [`line_findings_for_mode`].
+// ADR 0190
 fn hunk_findings_for_mode<'a>(
-    ai: &'a er_engine::ai::AiState,
+    ai: &'a er_service::front_end::ai::AiState,
     mode: DiffMode,
     path: &str,
     hunk: &DiffHunk,
     hunk_idx: usize,
     total_hunks: usize,
-    layers: &er_engine::ai::InlineLayers,
+    layers: &er_service::front_end::ai::InlineLayers,
 ) -> Vec<&'a Finding> {
     match mode {
         DiffMode::Branch => ai.findings_for_hunk(path, hunk_idx, total_hunks, layers),
@@ -225,8 +241,6 @@ fn hunk_findings_for_mode<'a>(
     }
 }
 
-/// Number of terminal rows this cell will occupy given wrapping settings.
-/// Uses the same pipeline as rendering: `expand_tabs` then `word_wrap`.
 fn cell_wrap_height(
     cell: Option<&SplitCell<'_>>,
     wrap: bool,
@@ -249,9 +263,7 @@ fn cell_wrap_height(
     }
 }
 
-/// Pad `lines` with empty BG-styled rows so the Paragraph fills the entire visible area.
-/// Without this, Ratatui's double-buffer reuses the previous frame's cell content for rows
-/// below the Paragraph's last text line, causing stale content to bleed through.
+// ADR 0190
 fn pad_lines_to_fill(lines: &mut Vec<Line<'_>>, scroll_y: u16, visible_height: u16) {
     let needed = scroll_y as usize + visible_height as usize;
     while lines.len() < needed {
@@ -259,8 +271,6 @@ fn pad_lines_to_fill(lines: &mut Vec<Line<'_>>, scroll_y: u16, visible_height: u
     }
 }
 
-/// Logical rows a pane builds: the whole file when it is small, otherwise a
-/// buffer around the viewport (`VIRTUALIZE_THRESHOLD`).
 #[derive(Clone, Copy)]
 struct RenderWindow {
     start: usize,
@@ -273,20 +283,15 @@ impl RenderWindow {
     }
 }
 
-/// Emits the multi-row comment and finding blocks one pane interleaves with
-/// diff lines. `side` is `None` for the unified view.
 struct BlockEmitter<'t> {
-    tab: &'t TabState,
+    tab: &'t TabView<'t>,
+    ai: &'t AiState,
     window: RenderWindow,
     width: u16,
     side: Option<SplitSide>,
 }
 
 impl BlockEmitter<'_> {
-    /// Render one block and advance `logical_line` by its height. The rows are kept
-    /// only when the block's first row is inside the window. The split Old pane
-    /// emits blank rows of the same height instead, so both panes stay aligned.
-    /// `render` is told whether focus highlighting applies (never on Old).
     fn push<'a>(
         &self,
         lines: &mut Vec<Line<'a>>,
@@ -317,10 +322,9 @@ impl BlockEmitter<'_> {
     }
 
     fn comment_focused(&self, id: &str) -> bool {
-        self.tab.focused_comment_id.as_deref() == Some(id)
+        self.tab.focused_comment_id == Some(id)
     }
 
-    /// A comment followed by its replies.
     fn comment_thread(
         &self,
         lines: &mut Vec<Line<'_>>,
@@ -330,9 +334,11 @@ impl BlockEmitter<'_> {
     ) {
         self.push(lines, logical_line, |l, focus| {
             let focused = focus && self.comment_focused(comment.id());
-            render_comment_lines(l, comment, self.width, inline, focused);
+            let place = self.ai.comment_place(comment);
+            let line = self.ai.comment_placed(comment).and_then(|at| at.line_start);
+            render_comment_lines(l, comment, (line, place), self.width, (inline, focused));
         });
-        for reply in &self.tab.ai.replies_to(comment.id()) {
+        for reply in &self.ai.replies_to(comment.id()) {
             self.push(lines, logical_line, |l, focus| {
                 let focused = focus && self.comment_focused(reply.id());
                 render_reply_lines(l, reply, self.width, inline, focused);
@@ -348,12 +354,11 @@ impl BlockEmitter<'_> {
         file_stale: bool,
     ) {
         self.push(lines, logical_line, |l, focus| {
-            let focused = focus && self.tab.focused_finding_id.as_deref() == Some(&finding.id);
+            let focused = focus && self.tab.focused_finding_id == Some(finding.id.as_str());
             render_finding_banner(l, finding, self.width, file_stale, focused);
         });
     }
 
-    /// The comments posted in response to a finding, under its banner.
     fn finding_responses(
         &self,
         lines: &mut Vec<Line<'_>>,
@@ -361,7 +366,7 @@ impl BlockEmitter<'_> {
         finding: &Finding,
     ) {
         let layers = &self.tab.layers;
-        for fc in &self.tab.ai.comments_for_finding(&finding.id) {
+        for fc in &self.ai.comments_for_finding(&finding.id) {
             if !layers.show_github_comments || (layers.hide_resolved && fc.is_resolved()) {
                 continue;
             }
@@ -373,29 +378,26 @@ impl BlockEmitter<'_> {
     }
 }
 
-/// Render the diff view panel (right side)
-pub fn render(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighter) {
-    let tab = app.tab();
+pub fn render(f: &mut Frame, area: Rect, screen: &Screen, hl: &mut Highlighter) {
+    let tab = &screen.tab;
+    let ai = screen.data.ai;
 
-    // History mode: render multi-file commit diff
     if tab.mode == DiffMode::History {
-        render_history_diff(f, area, app, hl);
+        render_history_diff(f, area, screen, hl);
         return;
     }
 
-    // Tour mode: render the pillar-grouped walkthrough diff
     if tab.mode == DiffMode::Tour {
-        render_tour_diff(f, area, app, hl);
+        render_tour_diff(f, area, screen, hl);
         return;
     }
 
-    // Check if a watched file is selected
-    if let Some(watched) = tab.selected_watched_file() {
-        render_watched(f, area, app, &watched.path, watched.size);
+    if let Some(watched) = tab.selected_watched {
+        render_watched(f, area, screen, &watched.path, watched.size);
         return;
     }
 
-    let file = match tab.selected_diff_file() {
+    let file = match tab.selected_diff_file {
         Some(f) => f,
         None => {
             render_empty(f, area);
@@ -403,20 +405,19 @@ pub fn render(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighter) {
         }
     };
 
-    // Handle compacted files — show summary instead of full diff
     if file.compacted {
         render_compacted(f, area, file);
         return;
     }
 
     let in_overlay = tab.layers.show_ai_findings;
-    let file_stale = tab.ai.is_file_stale(&file.path);
+    let file_stale = ai.is_file_stale(&file.path);
 
     let total_hunks = file.hunks.len();
 
-    // Count total lines to decide rendering strategy
     let total_diff_lines: usize = file.hunks.iter().map(|h| h.lines.len()).sum();
-    let use_viewport = total_diff_lines > VIRTUALIZE_THRESHOLD;
+    let wrap_lines = screen.chrome.config.display.wrap_lines;
+    let use_viewport = needs_viewport(file, wrap_lines);
 
     let context_suffix = match tab.context_overrides.get(&file.path).copied() {
         Some(99999) => " [full context]".to_string(),
@@ -432,10 +433,9 @@ pub fn render(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighter) {
         format!(" {}{} ", file.path, context_suffix)
     };
 
-    // Viewport window parameters
     let viewport_height = area.height as usize;
     let buffer_lines = if use_viewport { 20 } else { 0 };
-    let scroll = tab.active_diff_scroll() as usize;
+    let scroll = tab.diff_scroll as usize;
     let render_start = if use_viewport {
         scroll.saturating_sub(buffer_lines)
     } else {
@@ -447,7 +447,6 @@ pub fn render(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighter) {
         usize::MAX
     };
 
-    // Build diff lines (only within viewport window when virtualized)
     let mut lines: Vec<Line> = Vec::with_capacity(if use_viewport {
         viewport_height + buffer_lines * 2
     } else {
@@ -456,6 +455,7 @@ pub fn render(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighter) {
     let mut logical_line: usize = 0;
     let blocks = BlockEmitter {
         tab,
+        ai,
         window: RenderWindow {
             start: render_start,
             end: render_end,
@@ -464,7 +464,6 @@ pub fn render(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighter) {
         side: None,
     };
 
-    // File header (always rendered since it's at the top)
     let mut header_spans = vec![
         Span::styled(
             format!("  {} ", file.status.symbol()),
@@ -480,10 +479,9 @@ pub fn render(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighter) {
         ),
     ];
 
-    // Add AI risk + summary to file header in AI modes
     let show_ai_header = tab.layers.show_ai_findings || tab.panel.is_some();
     if show_ai_header {
-        if let Some(fr) = tab.ai.file_review(&file.path) {
+        if let Some(fr) = ai.file_review(&file.path) {
             let risk_style = if file_stale {
                 styles::stale_style()
             } else {
@@ -516,9 +514,8 @@ pub fn render(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighter) {
     }
     logical_line += 1;
 
-    // Add file summary line in overlay mode
     if in_overlay {
-        if let Some(fr) = tab.ai.file_review(&file.path) {
+        if let Some(fr) = ai.file_review(&file.path) {
             if !fr.summary.is_empty() {
                 if logical_line >= render_start && logical_line < render_end {
                     lines.push(Line::from(vec![Span::styled(
@@ -536,15 +533,12 @@ pub fn render(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighter) {
     }
     logical_line += 1;
 
-    // ── File-level (unanchored) comments ──
     {
-        let unanchored = tab.ai.comments_for_file_unanchored(&file.path);
+        let unanchored = ai.comments_for_file_unanchored(&file.path);
         for comment in &unanchored {
             let visible = match comment {
                 CommentRef::Question(_) | CommentRef::Note(_) => tab.layers.show_questions,
-                CommentRef::GitHubComment(_) | CommentRef::Legacy(_) => {
-                    tab.layers.show_github_comments
-                }
+                CommentRef::GithubComment(_) => tab.layers.show_github_comments,
             };
             if !visible {
                 continue;
@@ -556,26 +550,20 @@ pub fn render(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighter) {
         }
     }
 
-    // Unified gutter: "{old_num} {new_num} │" = 4+1+4+1+1=11 chars, plus prefix char = 12 total
     let unified_gutter_width: u16 = 12;
-    let wrap_lines = app.config.display.wrap_lines;
-    // Content width for wrapping: area width minus right padding (1) minus gutter
     let unified_wrap_width = (area
         .width
         .saturating_sub(1)
         .saturating_sub(unified_gutter_width)) as usize;
 
-    // Render hunks
-    for (hunk_idx, hunk) in file.hunks.iter().enumerate() {
-        let is_current = hunk_idx == tab.active_current_hunk();
-        let hunk_anchors = comments_for_hunk_resolved(tab, &file.path, hunk_idx, hunk);
+    'hunks: for (hunk_idx, hunk) in file.hunks.iter().enumerate() {
+        let is_current = hunk_idx == tab.current_hunk;
+        let hunk_anchors = comments_for_hunk_resolved(ai, &file.path, hunk_idx, hunk);
 
-        // Early exit — past viewport, no need to process remaining hunks
         if use_viewport && logical_line > render_end + buffer_lines {
             break;
         }
 
-        // Hunk header
         if logical_line >= render_start && logical_line < render_end {
             let marker = if is_current { "\u{25b6}" } else { " " };
             lines.push(
@@ -599,9 +587,8 @@ pub fn render(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighter) {
         }
         logical_line += 1;
 
-        // ── Hunk-level comments right after the @@ header ──
         {
-            for comment in hunk_level_comments(&hunk_anchors) {
+            for comment in hunk_level_comments(ai, &hunk_anchors) {
                 if !comment_layer_visible(tab, comment) {
                     continue;
                 }
@@ -609,9 +596,12 @@ pub fn render(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighter) {
             }
         }
 
-        // Hunk lines
         for (line_idx, diff_line) in hunk.lines.iter().enumerate() {
-            // Fold lines are rendered as a single "··· N lines ···" indicator.
+            if logical_line >= render_end {
+                break 'hunks;
+            }
+            #[cfg(test)]
+            count_hunk_line();
             if let LineType::Fold(hidden) = diff_line.line_type {
                 if logical_line >= render_start && logical_line < render_end {
                     let fold_text = format!(" ··· {} lines ···", hidden);
@@ -622,7 +612,7 @@ pub fn render(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighter) {
                 continue;
             }
 
-            let is_selected_line = is_current && tab.active_current_line() == Some(line_idx);
+            let is_selected_line = is_current && tab.current_line == Some(line_idx);
 
             let old_num = diff_line
                 .old_num
@@ -667,10 +657,8 @@ pub fn render(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighter) {
             };
 
             if wrap_lines && !diff_line.content.is_empty() {
-                // Wrap the content and emit multiple logical lines.
-                // Segments are owned Strings; highlight them and convert to Span<'static>
-                // so they can safely outlive the local `segments` Vec.
-                let content = expand_tabs(&diff_line.content, app.config.display.tab_width);
+                let content =
+                    expand_tabs(&diff_line.content, screen.chrome.config.display.tab_width);
                 let segments = word_wrap(&content, unified_wrap_width.max(1));
                 for (seg_idx, segment) in segments.iter().enumerate() {
                     let visible = blocks.window.contains(logical_line);
@@ -689,9 +677,8 @@ pub fn render(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighter) {
                             Span::styled(" ", base_style),
                         ]
                     };
-                    // highlight_line borrows `segment`, so we eagerly clone span text to 'static
                     let highlighted: Vec<Span<'static>> = hl
-                        .highlight_line(segment, &file.path, base_style)
+                        .highlight_line(segment, &file.path, held_first_line(file), base_style)
                         .into_iter()
                         .map(|s| Span::styled(s.content.into_owned(), s.style))
                         .collect();
@@ -701,19 +688,22 @@ pub fn render(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighter) {
                 }
             } else {
                 if logical_line >= render_start && logical_line < render_end {
-                    // Build the line: gutter + prefix + syntax-highlighted content
                     let mut spans = vec![
                         Span::styled(format!("{} {} \u{2502}", old_num, new_num), gutter_style),
                         Span::styled(prefix, base_style),
                     ];
 
-                    // Syntax highlight the code content
                     if diff_line.content.is_empty() {
                         spans.push(Span::styled("", base_style));
                     } else {
-                        let content = expand_tabs(&diff_line.content, app.config.display.tab_width);
+                        let content = unwrapped_content(
+                            &diff_line.content,
+                            screen.chrome.config.display.tab_width,
+                            tab.h_scroll,
+                            area.width,
+                        );
                         let highlighted: Vec<Span<'static>> = hl
-                            .highlight_line(&content, &file.path, base_style)
+                            .highlight_line(&content, &file.path, held_first_line(file), base_style)
                             .into_iter()
                             .map(|s| Span::styled(s.content.into_owned(), s.style))
                             .collect();
@@ -726,28 +716,25 @@ pub fn render(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighter) {
                 logical_line += 1;
             }
 
-            // ── Inline line comments (rendered directly after the target line) ──
             if let Some(line_num) = diff_line.new_num.or(diff_line.old_num) {
-                if !should_render_inline_line_comment(diff_line, hunk, line_num) {
-                    continue;
-                }
-                for comment in line_comments_at(&hunk_anchors, line_num) {
-                    if !comment_layer_visible(tab, comment) {
+                for comment in line_comments_at(ai, &hunk_anchors, line_num) {
+                    if !comment_layer_visible(tab, comment)
+                        || !should_render_inline_line_comment(diff_line, hunk, line_num)
+                    {
                         continue;
                     }
                     blocks.comment_thread(&mut lines, &mut logical_line, comment, true);
                 }
             }
 
-            // ── Inline line-level findings (rendered after comments for the target line) ──
             if let Some(new_line_num) = diff_line.new_num.filter(|_| in_overlay) {
                 let line_findings = line_findings_for_mode(
-                    &tab.ai,
+                    ai,
                     tab.mode,
                     &file.path,
                     hunk_idx,
                     new_line_num,
-                    &tab.layers,
+                    tab.layers,
                 );
                 for finding in &line_findings {
                     blocks.finding(&mut lines, &mut logical_line, finding, file_stale);
@@ -756,17 +743,16 @@ pub fn render(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighter) {
             }
         }
 
-        // ── AI finding banners after each hunk (hunk-level only, overlay mode) ──
         if in_overlay {
             let total_hunks = file.hunks.len();
             let findings = hunk_findings_for_mode(
-                &tab.ai,
+                ai,
                 tab.mode,
                 &file.path,
                 hunk,
                 hunk_idx,
                 total_hunks,
-                &tab.layers,
+                tab.layers,
             );
             for finding in &findings {
                 blocks.finding(&mut lines, &mut logical_line, finding, file_stale);
@@ -774,7 +760,6 @@ pub fn render(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighter) {
             }
         }
 
-        // Gap indicator or blank line between hunks
         if logical_line >= render_start && logical_line < render_end {
             let gap = if hunk_idx + 1 < file.hunks.len() {
                 let next = &file.hunks[hunk_idx + 1];
@@ -795,73 +780,6 @@ pub fn render(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighter) {
         logical_line += 1;
     }
 
-    // ── Orphaned lost comments (hunk_index exceeded file hunk count) ──
-    // Render after the last hunk so they don't disappear entirely
-    {
-        let num_hunks = file.hunks.len();
-        let orphaned: Vec<CommentRef> = {
-            let mut v = Vec::new();
-            if let Some(qs) = &tab.ai.questions {
-                for q in &qs.questions {
-                    if q.file == file.path
-                        && q.anchor_status == "lost"
-                        && q.hunk_index.is_some_and(|hi| hi >= num_hunks)
-                        && tab.layers.show_questions
-                        && !(tab.layers.hide_resolved && q.resolved)
-                    {
-                        v.push(CommentRef::Question(q));
-                    }
-                }
-            }
-            if let Some(ns) = &tab.ai.notes {
-                for n in &ns.notes {
-                    if n.file == file.path
-                        && n.anchor_status == "lost"
-                        && n.hunk_index.is_some_and(|hi| hi >= num_hunks)
-                        && tab.layers.show_questions
-                        && !(tab.layers.hide_resolved && n.resolved)
-                    {
-                        v.push(CommentRef::Note(n));
-                    }
-                }
-            }
-            if let Some(gc) = &tab.ai.github_comments {
-                for c in &gc.comments {
-                    if c.file == file.path
-                        && c.anchor_status == "lost"
-                        && c.in_reply_to.is_none()
-                        && c.hunk_index.is_some_and(|hi| hi >= num_hunks)
-                        && tab.layers.show_github_comments
-                        && !(tab.layers.hide_resolved && c.resolved)
-                    {
-                        v.push(CommentRef::GitHubComment(c));
-                    }
-                }
-            }
-            v
-        };
-        if !orphaned.is_empty() {
-            if logical_line >= render_start && logical_line < render_end {
-                lines.push(Line::from(Span::styled(
-                    "  -- comments from deleted hunks --",
-                    ratatui::style::Style::default().fg(styles::MUTED()),
-                )));
-            }
-            logical_line += 1;
-
-            for comment in &orphaned {
-                let is_focused = tab.focused_comment_id.as_deref() == Some(comment.id());
-                let pre_len = lines.len();
-                render_comment_lines(&mut lines, comment, area.width, false, is_focused);
-                let comment_line_count = lines.len() - pre_len;
-                if logical_line < render_start || logical_line >= render_end {
-                    lines.truncate(pre_len);
-                }
-                logical_line += comment_line_count;
-            }
-        }
-    }
-
     let block = Block::default()
         .title(Span::styled(
             title,
@@ -872,23 +790,14 @@ pub fn render(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighter) {
         .style(ratatui::style::Style::default().bg(styles::BG()))
         .padding(Padding::new(0, 1, 0, 0));
 
-    // Apply scroll: for virtualized rendering, adjust scroll to offset into the rendered window.
-    // When wrap_lines is enabled, disable horizontal scroll (lines fit within the viewport).
-    let effective_h_scroll = if app.config.display.wrap_lines {
-        0
-    } else {
-        tab.h_scroll
-    };
+    let effective_h_scroll = if wrap_lines { 0 } else { tab.h_scroll };
     let visible_scroll = if use_viewport {
         let scroll_into_rendered = scroll.saturating_sub(render_start) as u16;
         (scroll_into_rendered, effective_h_scroll)
     } else {
-        (tab.active_diff_scroll(), effective_h_scroll)
+        (tab.diff_scroll, effective_h_scroll)
     };
 
-    // Pre-slice to visible rows instead of relying on Paragraph::scroll() for vertical
-    // dimension. This guarantees every row has explicit Line content — no empty rows left
-    // for Block/Clear to fill, preventing stale content bleed-through.
     let inner_height = block.inner(area).height as usize;
     let scroll_y = visible_scroll.0 as usize;
     let visible_end = (scroll_y + inner_height).min(lines.len());
@@ -908,9 +817,6 @@ pub fn render(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighter) {
     f.render_widget(Clear, area);
     f.render_widget(paragraph, area);
 
-    // Sticky file path header: when the user scrolls down far enough that the file header
-    // (logical_line=0) leaves the viewport, pin it at the top row of the diff area so
-    // context is never lost. Only shown when scroll > 0 (header is off-screen).
     if scroll > 0 {
         let sticky_bg = styles::PANEL();
         let mut sticky_spans: Vec<Span> = vec![
@@ -931,7 +837,6 @@ pub fn render(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighter) {
                     .bg(sticky_bg),
             ),
         ];
-        // Pad to fill the full width so the background covers the row
         let sticky_len: usize = sticky_spans.iter().map(|s| s.content.chars().count()).sum();
         let sticky_remaining = (area.width as usize).saturating_sub(sticky_len);
         sticky_spans.push(Span::styled(
@@ -947,9 +852,8 @@ pub fn render(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighter) {
         f.render_widget(Paragraph::new(Line::from(sticky_spans)), sticky_area);
     }
 
-    // Render hunk indicator overlay in top-right corner
     if total_hunks > 0 {
-        let indicator_text = format!("Hunk {}/{}", tab.active_current_hunk() + 1, total_hunks);
+        let indicator_text = format!("Hunk {}/{}", tab.current_hunk + 1, total_hunks);
         let indicator_width = indicator_text.len() + 3;
         let indicator_area = Rect {
             x: area.x + area.width.saturating_sub(indicator_width as u16 + 1),
@@ -965,50 +869,46 @@ pub fn render(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighter) {
     }
 }
 
-/// Render the diff view in split (side-by-side) mode.
-/// Falls back to `render()` when the area is too narrow or when conditions
-/// (compacted file, watched file, empty, etc.) make split inapplicable.
-pub fn render_split(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighter, config: &ErConfig) {
-    let tab = app.tab();
+pub fn render_split(f: &mut Frame, area: Rect, screen: &Screen, hl: &mut Highlighter) {
+    let tab = &screen.tab;
 
-    // Width guard — fall back to unified view when too narrow for split
     if area.width < 60 {
-        render(f, area, app, hl);
+        render(f, area, screen, hl);
         return;
     }
 
-    // Delegate to unified for special states
-    if tab.selected_watched_file().is_some() {
-        render(f, area, app, hl);
+    if tab.selected_watched.is_some() {
+        render(f, area, screen, hl);
         return;
     }
-    let file = match tab.selected_diff_file() {
+    let file = match tab.selected_diff_file {
         Some(f) => f,
         None => {
-            render(f, area, app, hl);
+            render(f, area, screen, hl);
             return;
         }
     };
     if file.compacted {
-        render(f, area, app, hl);
+        render(f, area, screen, hl);
         return;
     }
-    let _ = config; // used by caller for guard; flag already checked before calling
-
-    // Split area 50/50
     let halves =
         Layout::horizontal([Constraint::Percentage(50), Constraint::Percentage(50)]).split(area);
 
-    // Render Old side first (borrows hl mutably), then New side
-    render_split_side(f, halves[0], app, hl, SplitSide::Old);
-    render_split_side(f, halves[1], app, hl, SplitSide::New);
+    render_split_side(f, halves[0], screen, hl, SplitSide::Old);
+    render_split_side(f, halves[1], screen, hl, SplitSide::New);
 }
 
-/// Render one pane of the split diff view.
-fn render_split_side(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighter, side: SplitSide) {
-    let tab = app.tab();
+fn render_split_side(
+    f: &mut Frame,
+    area: Rect,
+    screen: &Screen,
+    hl: &mut Highlighter,
+    side: SplitSide,
+) {
+    let tab = &screen.tab;
+    let ai = screen.data.ai;
 
-    // Border with focus indicator
     let border_style = if tab.split_focus == side {
         styles::split_border_focused()
     } else {
@@ -1028,17 +928,17 @@ fn render_split_side(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighter,
     f.render_widget(Clear, area);
     f.render_widget(block, area);
 
-    let file = match tab.selected_diff_file() {
+    let file = match tab.selected_diff_file {
         Some(f) => f,
         None => return,
     };
 
-    // Viewport parameters — shared vertical scroll between both sides
     let total_diff_lines: usize = file.hunks.iter().map(|h| h.lines.len()).sum();
-    let use_viewport = total_diff_lines > VIRTUALIZE_THRESHOLD;
+    let wrap_lines = screen.chrome.config.display.wrap_lines;
+    let use_viewport = needs_viewport(file, wrap_lines);
     let viewport_height = inner.height as usize;
     let buffer_lines = if use_viewport { 20 } else { 0 };
-    let scroll = tab.active_diff_scroll() as usize;
+    let scroll = tab.diff_scroll as usize;
     let render_start = if use_viewport {
         scroll.saturating_sub(buffer_lines)
     } else {
@@ -1050,9 +950,8 @@ fn render_split_side(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighter,
         usize::MAX
     };
 
-    // In History mode there is a single h_scroll shared across both sides
-    let h_scroll = if tab.mode == er_engine::app::DiffMode::History {
-        tab.history.as_ref().map_or(0, |h| h.h_scroll)
+    let h_scroll = if tab.mode == DiffMode::History {
+        screen.data.history.as_ref().map_or(0, |h| h.h_scroll)
     } else {
         match side {
             SplitSide::Old => tab.h_scroll_old,
@@ -1072,12 +971,12 @@ fn render_split_side(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighter,
     };
     let blocks = BlockEmitter {
         tab,
+        ai,
         window,
         width: inner.width,
         side: Some(side),
     };
 
-    // File header (only on New side to avoid duplication; Old side gets a blank line instead)
     if side == SplitSide::New {
         if logical_line >= render_start && logical_line < render_end {
             let header_spans = vec![
@@ -1101,21 +1000,17 @@ fn render_split_side(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighter,
     }
     logical_line += 1;
 
-    // Blank separator after header
     if logical_line >= render_start && logical_line < render_end {
         lines.push(Line::from(""));
     }
     logical_line += 1;
 
-    // File-level (unanchored) comments — New side renders, Old side pads with blanks.
     {
-        let unanchored = tab.ai.comments_for_file_unanchored(&file.path);
+        let unanchored = ai.comments_for_file_unanchored(&file.path);
         for comment in &unanchored {
             let visible = match comment {
                 CommentRef::Question(_) | CommentRef::Note(_) => tab.layers.show_questions,
-                CommentRef::GitHubComment(_) | CommentRef::Legacy(_) => {
-                    tab.layers.show_github_comments
-                }
+                CommentRef::GithubComment(_) => tab.layers.show_github_comments,
             };
             if !visible {
                 continue;
@@ -1127,31 +1022,28 @@ fn render_split_side(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighter,
         }
     }
 
-    // Split gutter: "{num} │" = 4+1+1=6 chars, plus prefix char = 7 total
     let split_gutter_width: u16 = 7;
-    let wrap_lines = app.config.display.wrap_lines;
-    // Content width for wrapping: inner width minus gutter
     let split_wrap_width = (inner.width.saturating_sub(split_gutter_width)) as usize;
     let pane = SplitPane {
         path: &file.path,
+        first_line: held_first_line(file),
         side,
         window,
         wrap_lines,
         wrap_width: split_wrap_width,
-        tab_width: app.config.display.tab_width,
+        tab_width: screen.chrome.config.display.tab_width,
+        h_scroll,
+        width: inner.width,
     };
 
-    // Render hunks
-    for (hunk_idx, hunk) in file.hunks.iter().enumerate() {
-        let is_current = hunk_idx == tab.active_current_hunk();
-        let hunk_anchors = comments_for_hunk_resolved(tab, &file.path, hunk_idx, hunk);
+    'hunks: for (hunk_idx, hunk) in file.hunks.iter().enumerate() {
+        let is_current = hunk_idx == tab.current_hunk;
+        let hunk_anchors = comments_for_hunk_resolved(ai, &file.path, hunk_idx, hunk);
 
-        // Early exit past viewport
         if use_viewport && logical_line > render_end + buffer_lines {
             break;
         }
 
-        // Hunk header — shown on both sides
         if logical_line >= render_start && logical_line < render_end {
             let marker = if is_current { "\u{25b6}" } else { " " };
             lines.push(
@@ -1175,9 +1067,8 @@ fn render_split_side(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighter,
         }
         logical_line += 1;
 
-        // Hunk-level comments — New side renders, Old side pads with blanks.
         {
-            for comment in hunk_level_comments(&hunk_anchors) {
+            for comment in hunk_level_comments(ai, &hunk_anchors) {
                 if !comment_layer_visible(tab, comment) {
                     continue;
                 }
@@ -1185,9 +1076,13 @@ fn render_split_side(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighter,
             }
         }
 
-        // Hunk lines — build aligned split rows so both panes advance logical_line identically.
         let split_rows = build_split_rows(hunk);
         for row in &split_rows {
+            if logical_line >= render_end {
+                break 'hunks;
+            }
+            #[cfg(test)]
+            count_hunk_line();
             let cell = match side {
                 SplitSide::Old => row.left.as_ref(),
                 SplitSide::New => row.right.as_ref(),
@@ -1197,7 +1092,6 @@ fn render_split_side(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighter,
                 SplitSide::New => row.left.as_ref(),
             };
 
-            // ── Fold rows ─────────────────────────────────────────────────────────
             let is_fold = cell
                 .or(other_cell)
                 .is_some_and(|c| matches!(c.line.line_type, LineType::Fold(_)));
@@ -1221,18 +1115,17 @@ fn render_split_side(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighter,
                 continue;
             }
 
-            // ── Compute aligned row height ─────────────────────────────────────────
             let left_h = cell_wrap_height(
                 row.left.as_ref(),
                 wrap_lines,
                 split_wrap_width,
-                app.config.display.tab_width,
+                screen.chrome.config.display.tab_width,
             );
             let right_h = cell_wrap_height(
                 row.right.as_ref(),
                 wrap_lines,
                 split_wrap_width,
-                app.config.display.tab_width,
+                screen.chrome.config.display.tab_width,
             );
             let row_height = left_h.max(right_h);
             let this_h = match side {
@@ -1240,7 +1133,6 @@ fn render_split_side(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighter,
                 SplitSide::New => right_h,
             };
 
-            // Background for blank cells / continuation rows on this side.
             let blank_bg = match cell {
                 Some(c) => match c.line.line_type {
                     LineType::Add => styles::ADD_BG(),
@@ -1257,9 +1149,8 @@ fn render_split_side(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighter,
                 },
             };
 
-            // ── Render this side's cell ────────────────────────────────────────────
             if let Some(c) = cell {
-                let is_selected_line = is_current && tab.active_current_line() == Some(c.line_idx);
+                let is_selected_line = is_current && tab.current_line == Some(c.line_idx);
                 push_split_cell(
                     &mut lines,
                     hl,
@@ -1268,20 +1159,16 @@ fn render_split_side(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighter,
                     is_selected_line,
                     logical_line,
                 );
-            } else {
-                // Blank placeholder — other side has content here.
-                if logical_line >= render_start && logical_line < render_end {
-                    lines.push(
-                        Line::from(Span::styled(
-                            "",
-                            ratatui::style::Style::default().bg(blank_bg),
-                        ))
-                        .style(ratatui::style::Style::default().bg(blank_bg)),
-                    );
-                }
+            } else if logical_line >= render_start && logical_line < render_end {
+                lines.push(
+                    Line::from(Span::styled(
+                        "",
+                        ratatui::style::Style::default().bg(blank_bg),
+                    ))
+                    .style(ratatui::style::Style::default().bg(blank_bg)),
+                );
             }
 
-            // ── Blank continuation rows to match the taller side ──────────────────
             for extra in this_h..row_height {
                 let ll = logical_line + extra;
                 if ll >= render_start && ll < render_end {
@@ -1290,8 +1177,6 @@ fn render_split_side(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighter,
             }
             logical_line += row_height;
 
-            // ── Inline line comments — anchored to the focused side's line number ──
-            // New side renders; Old side emits matching blank padding.
             let comment_line_num = match side {
                 SplitSide::New => row
                     .right
@@ -1305,7 +1190,7 @@ fn render_split_side(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighter,
                     .or_else(|| row.left.as_ref().and_then(|c| c.line.old_num)),
             };
             if let Some(line_num) = comment_line_num {
-                for comment in line_comments_at(&hunk_anchors, line_num) {
+                for comment in line_comments_at(ai, &hunk_anchors, line_num) {
                     if !comment_layer_visible(tab, comment) {
                         continue;
                     }
@@ -1313,43 +1198,40 @@ fn render_split_side(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighter,
                 }
             }
 
-            // ── Inline line findings — anchored to new_num (right/New cell) ───────
             let finding_new_num = row.right.as_ref().and_then(|c| c.line.new_num);
             if let Some(new_line_num) = finding_new_num.filter(|_| tab.layers.show_ai_findings) {
                 let line_findings = line_findings_for_mode(
-                    &tab.ai,
+                    ai,
                     tab.mode,
                     &file.path,
                     hunk_idx,
                     new_line_num,
-                    &tab.layers,
+                    tab.layers,
                 );
-                let file_stale = tab.ai.is_file_stale(&file.path);
+                let file_stale = ai.is_file_stale(&file.path);
                 for finding in &line_findings {
                     blocks.finding(&mut lines, &mut logical_line, finding, file_stale);
                 }
             }
         }
 
-        // AI finding banners — hunk-level; New side renders, Old side pads.
         if tab.layers.show_ai_findings {
-            let file_stale = tab.ai.is_file_stale(&file.path);
+            let file_stale = ai.is_file_stale(&file.path);
             let total_hunks = file.hunks.len();
             let findings = hunk_findings_for_mode(
-                &tab.ai,
+                ai,
                 tab.mode,
                 &file.path,
                 hunk,
                 hunk_idx,
                 total_hunks,
-                &tab.layers,
+                tab.layers,
             );
             for finding in &findings {
                 blocks.finding(&mut lines, &mut logical_line, finding, file_stale);
             }
         }
 
-        // Gap indicator or blank line between hunks
         if logical_line >= render_start && logical_line < render_end {
             let gap = if hunk_idx + 1 < file.hunks.len() {
                 let next = &file.hunks[hunk_idx + 1];
@@ -1370,21 +1252,14 @@ fn render_split_side(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighter,
         logical_line += 1;
     }
 
-    // Apply scroll: adjust into the rendered viewport window.
-    // When wrap_lines is enabled, disable horizontal scroll (lines fit within the viewport).
-    let effective_h_scroll = if app.config.display.wrap_lines {
-        0
-    } else {
-        h_scroll
-    };
+    let effective_h_scroll = if wrap_lines { 0 } else { h_scroll };
     let visible_scroll = if use_viewport {
         let scroll_into_rendered = scroll.saturating_sub(render_start) as u16;
         (scroll_into_rendered, effective_h_scroll)
     } else {
-        (tab.active_diff_scroll(), effective_h_scroll)
+        (tab.diff_scroll, effective_h_scroll)
     };
 
-    // Pre-slice to visible rows — same fix as unified render path.
     let inner_height = inner.height as usize;
     let scroll_y = visible_scroll.0 as usize;
     let visible_end = (scroll_y + inner_height).min(lines.len());
@@ -1401,10 +1276,6 @@ fn render_split_side(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighter,
 
     f.render_widget(paragraph, inner);
 
-    // Sticky file path header for the New side: when the file header at logical_line=0 has
-    // scrolled off the top of the inner viewport, overlay a 1-row sticky header so the user
-    // always knows which file they're reviewing. Old side shows a blank line at logical_line=0
-    // so no sticky header is needed there.
     if side == SplitSide::New && scroll > 0 {
         let sticky_bg = styles::PANEL();
         let mut sticky_spans: Vec<Span> = vec![
@@ -1425,7 +1296,6 @@ fn render_split_side(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighter,
                     .bg(sticky_bg),
             ),
         ];
-        // Pad to fill the full inner width
         let sticky_len: usize = sticky_spans.iter().map(|s| s.content.chars().count()).sum();
         let sticky_remaining = (inner.width as usize).saturating_sub(sticky_len);
         sticky_spans.push(Span::styled(
@@ -1442,17 +1312,27 @@ fn render_split_side(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighter,
     }
 }
 
-/// What every cell of one split pane renders with.
+fn held_first_line(file: &DiffFile) -> Option<&str> {
+    let line = file.hunks.first()?.lines.first()?;
+    if matches!(line.line_type, LineType::Fold(_)) {
+        return None;
+    }
+    (line.new_num == Some(1) || line.old_num == Some(1))
+        .then(|| clip_chars(&line.content, MAX_HIGHLIGHT_CHARS))
+}
+
 struct SplitPane<'p> {
     path: &'p str,
+    first_line: Option<&'p str>,
     side: SplitSide,
     window: RenderWindow,
     wrap_lines: bool,
     wrap_width: usize,
     tab_width: u8,
+    h_scroll: u16,
+    width: u16,
 }
 
-/// Render this pane's cell of a split row, one line per wrapped segment.
 fn push_split_cell(
     lines: &mut Vec<Line<'_>>,
     hl: &mut Highlighter,
@@ -1521,7 +1401,7 @@ fn push_split_cell(
                 ]
             };
             let highlighted: Vec<Span<'static>> = hl
-                .highlight_line(segment, pane.path, base_style)
+                .highlight_line(segment, pane.path, pane.first_line, base_style)
                 .into_iter()
                 .map(|s| Span::styled(s.content.into_owned(), s.style))
                 .collect();
@@ -1536,9 +1416,14 @@ fn push_split_cell(
         if diff_line.content.is_empty() {
             spans.push(Span::styled("", base_style));
         } else {
-            let content = expand_tabs(&diff_line.content, pane.tab_width);
+            let content = unwrapped_content(
+                &diff_line.content,
+                pane.tab_width,
+                pane.h_scroll,
+                pane.width,
+            );
             let highlighted: Vec<Span<'static>> = hl
-                .highlight_line(&content, pane.path, base_style)
+                .highlight_line(&content, pane.path, pane.first_line, base_style)
                 .into_iter()
                 .map(|s| Span::styled(s.content.into_owned(), s.style))
                 .collect();
@@ -1548,10 +1433,8 @@ fn push_split_cell(
     }
 }
 
-/// Render multi-file commit diff (History mode)
-fn render_history_diff(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighter) {
-    let tab = app.tab();
-    let history = match tab.history.as_ref() {
+fn render_history_diff(f: &mut Frame, area: Rect, screen: &Screen, hl: &mut Highlighter) {
+    let history = match screen.data.history.as_ref() {
         Some(h) => h,
         None => {
             render_history_empty(f, area, "No history available");
@@ -1596,20 +1479,12 @@ fn render_history_diff(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighte
         .style(ratatui::style::Style::default().bg(styles::BG()))
         .padding(Padding::new(0, 1, 0, 0));
 
-    // Viewport-based rendering, same idea as the unified render path: line
-    // positions are computed arithmetically and only the visible window is
-    // materialized, so a commit touching hundreds of files doesn't allocate
-    // (or syntax-highlight) thousands of Lines per frame.
     let inner_height = block.inner(area).height as usize;
     let scroll_y = history.diff_scroll as usize;
     let render_end = scroll_y + inner_height;
 
     let mut visible_lines: Vec<Line> = Vec::with_capacity(inner_height);
-    // Absolute index of the next logical line; only lines whose index falls
-    // inside [scroll_y, render_end) are built.
     let mut cursor: usize = 0;
-    // Track the absolute line index where each file header starts (for the
-    // sticky header below).
     let mut file_header_line_indices: Vec<usize> = Vec::new();
 
     macro_rules! emit {
@@ -1621,11 +1496,9 @@ fn render_history_diff(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighte
         }};
     }
 
-    // Render each file as a section
     for (file_idx, file) in history.commit_files.iter().enumerate() {
         let is_current_file = file_idx == history.selected_file;
 
-        // Each file occupies: header + blank, then per hunk: header + lines + gap/blank.
         let file_line_count: usize =
             2 + file.hunks.iter().map(|h| 2 + h.lines.len()).sum::<usize>();
         if cursor + file_line_count <= scroll_y || cursor >= render_end {
@@ -1634,7 +1507,6 @@ fn render_history_diff(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighte
             continue;
         }
 
-        // File header
         let file_header_bg = if is_current_file {
             styles::HUNK_BG()
         } else {
@@ -1655,12 +1527,16 @@ fn render_history_diff(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighte
             Span::styled(
                 format!("{} ", file.status.symbol()),
                 match &file.status {
-                    er_engine::git::FileStatus::Added => ratatui::style::Style::default()
-                        .fg(styles::GREEN())
-                        .bg(file_header_bg),
-                    er_engine::git::FileStatus::Deleted => ratatui::style::Style::default()
-                        .fg(styles::RED())
-                        .bg(file_header_bg),
+                    er_service::front_end::git::FileStatus::Added => {
+                        ratatui::style::Style::default()
+                            .fg(styles::GREEN())
+                            .bg(file_header_bg)
+                    }
+                    er_service::front_end::git::FileStatus::Deleted => {
+                        ratatui::style::Style::default()
+                            .fg(styles::RED())
+                            .bg(file_header_bg)
+                    }
                     _ => ratatui::style::Style::default()
                         .fg(styles::YELLOW())
                         .bg(file_header_bg),
@@ -1684,7 +1560,6 @@ fn render_history_diff(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighte
             ),
         ];
 
-        // Pad the rest of the file header line
         let header_len: usize = header_spans.iter().map(|s| s.content.chars().count()).sum();
         let remaining = (area.width as usize).saturating_sub(header_len);
         header_spans.push(Span::styled(
@@ -1696,7 +1571,6 @@ fn render_history_diff(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighte
         emit!(Line::from(header_spans));
         emit!(Line::from(""));
 
-        // Render hunks for this file
         for (hunk_idx, hunk) in file.hunks.iter().enumerate() {
             let hunk_line_count = 2 + hunk.lines.len();
             if cursor + hunk_line_count <= scroll_y || cursor >= render_end {
@@ -1705,7 +1579,6 @@ fn render_history_diff(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighte
             }
             let is_current_hunk = is_current_file && hunk_idx == history.current_hunk;
 
-            // Hunk header
             let marker = if is_current_hunk { "▶" } else { " " };
             emit!(Line::from(vec![
                 Span::styled(
@@ -1724,9 +1597,7 @@ fn render_history_diff(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighte
             ])
             .style(styles::hunk_header_style()),);
 
-            // Hunk lines
             for (line_idx, diff_line) in hunk.lines.iter().enumerate() {
-                // Skip per-line formatting and highlighting outside the window.
                 if cursor < scroll_y || cursor >= render_end {
                     cursor += 1;
                     continue;
@@ -1790,9 +1661,14 @@ fn render_history_diff(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighte
                 if diff_line.content.is_empty() {
                     spans.push(Span::styled("", base_style));
                 } else {
-                    let content = expand_tabs(&diff_line.content, app.config.display.tab_width);
+                    let content = unwrapped_content(
+                        &diff_line.content,
+                        screen.chrome.config.display.tab_width,
+                        history.h_scroll,
+                        area.width,
+                    );
                     let highlighted: Vec<Span<'static>> = hl
-                        .highlight_line(&content, &file.path, base_style)
+                        .highlight_line(&content, &file.path, held_first_line(file), base_style)
                         .into_iter()
                         .map(|s| Span::styled(s.content.into_owned(), s.style))
                         .collect();
@@ -1802,7 +1678,6 @@ fn render_history_diff(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighte
                 emit!(Line::from(spans).style(base_style));
             }
 
-            // Gap indicator or blank line between hunks
             let gap = if hunk_idx + 1 < file.hunks.len() {
                 let next = &file.hunks[hunk_idx + 1];
                 next.old_start
@@ -1832,22 +1707,13 @@ fn render_history_diff(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighte
     f.render_widget(Clear, area);
     f.render_widget(paragraph, area);
 
-    // Sticky filename header: when a file's header scrolls above the viewport,
-    // pin it at the top so the user always knows which file they're looking at.
-    // The block title occupies the first row of `area`, so content starts at area.y + 1.
     let scroll = history.diff_scroll as usize;
     if scroll > 0 && !file_header_line_indices.is_empty() {
-        // Find which file's section is at the top of the viewport:
-        // the last file whose header line index <= scroll position.
         let topmost_file_idx = file_header_line_indices
             .iter()
             .rposition(|&line_idx| line_idx <= scroll)
             .unwrap_or(0);
 
-        // Only show the sticky header if the file's header has scrolled off-screen
-        // (i.e., the scroll position is past the header line itself). The bounds
-        // check guards against commit_files changing length between the header
-        // index build and this read.
         let header_line = file_header_line_indices[topmost_file_idx];
         if let Some(file) = history
             .commit_files
@@ -1860,12 +1726,16 @@ fn render_history_diff(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighte
                 Span::styled(
                     format!("{} ", file.status.symbol()),
                     match &file.status {
-                        er_engine::git::FileStatus::Added => ratatui::style::Style::default()
-                            .fg(styles::GREEN())
-                            .bg(sticky_bg),
-                        er_engine::git::FileStatus::Deleted => ratatui::style::Style::default()
-                            .fg(styles::RED())
-                            .bg(sticky_bg),
+                        er_service::front_end::git::FileStatus::Added => {
+                            ratatui::style::Style::default()
+                                .fg(styles::GREEN())
+                                .bg(sticky_bg)
+                        }
+                        er_service::front_end::git::FileStatus::Deleted => {
+                            ratatui::style::Style::default()
+                                .fg(styles::RED())
+                                .bg(sticky_bg)
+                        }
                         _ => ratatui::style::Style::default()
                             .fg(styles::YELLOW())
                             .bg(sticky_bg),
@@ -1885,7 +1755,6 @@ fn render_history_diff(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighte
                 ),
             ];
 
-            // Pad the sticky header to fill the full width
             let sticky_len: usize = sticky_spans.iter().map(|s| s.content.chars().count()).sum();
             let sticky_remaining = (area.width as usize).saturating_sub(sticky_len);
             sticky_spans.push(Span::styled(
@@ -1903,7 +1772,6 @@ fn render_history_diff(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighte
         }
     }
 
-    // File indicator overlay in top-right corner
     if total_files > 0 {
         let indicator_text = format!("File {}/{}", history.selected_file + 1, total_files);
         let indicator_width = indicator_text.len() + 3;
@@ -1921,12 +1789,8 @@ fn render_history_diff(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighte
     }
 }
 
-/// Render the Tour walkthrough diff: the branch diff reordered/grouped by
-/// pillar. Files are concatenated like History mode; the current pillar's title
-/// and description are pinned at the top of the viewport as a sticky header.
-fn render_tour_diff(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighter) {
-    let tab = app.tab();
-    let tour = match tab.tour.as_ref() {
+fn render_tour_diff(f: &mut Frame, area: Rect, screen: &Screen, hl: &mut Highlighter) {
+    let tour = match screen.data.tour.as_ref() {
         Some(t) => t,
         None => {
             render_history_empty(
@@ -1948,12 +1812,10 @@ fn render_tour_diff(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighter) 
         .map(|p| p.description.clone())
         .unwrap_or_default();
 
-    // Sticky pillar header: title row + wrapped description (capped height).
     let desc_width = (area.width as usize).saturating_sub(2).max(10);
     let desc_lines = word_wrap(&pillar_desc, desc_width);
     let max_desc_rows = 4usize;
     let shown_desc = desc_lines.len().min(max_desc_rows);
-    // header rows = title (1) + desc rows + separator (1)
     let header_rows = 1 + shown_desc + 1;
 
     let title = format!(
@@ -1973,7 +1835,6 @@ fn render_tour_diff(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighter) 
         .padding(Padding::new(0, 1, 0, 0));
 
     let inner_height = block.inner(area).height as usize;
-    // Reserve the top rows for the sticky pillar header.
     let diff_height = inner_height.saturating_sub(header_rows);
     let scroll_y = tour.diff_scroll as usize;
     let render_end = scroll_y + diff_height;
@@ -2004,7 +1865,7 @@ fn render_tour_diff(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighter) 
         } else {
             styles::BG()
         };
-        let reviewed = tab.reviewed.contains_key(&file.path);
+        let reviewed = screen.data.reviewed.contains_key(&file.path);
         let mut header_spans = vec![
             Span::styled(
                 if is_current_file { " ▶ " } else { "   " },
@@ -2019,12 +1880,16 @@ fn render_tour_diff(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighter) 
             Span::styled(
                 format!("{} ", file.status.symbol()),
                 match &file.status {
-                    er_engine::git::FileStatus::Added => ratatui::style::Style::default()
-                        .fg(styles::GREEN())
-                        .bg(file_header_bg),
-                    er_engine::git::FileStatus::Deleted => ratatui::style::Style::default()
-                        .fg(styles::RED())
-                        .bg(file_header_bg),
+                    er_service::front_end::git::FileStatus::Added => {
+                        ratatui::style::Style::default()
+                            .fg(styles::GREEN())
+                            .bg(file_header_bg)
+                    }
+                    er_service::front_end::git::FileStatus::Deleted => {
+                        ratatui::style::Style::default()
+                            .fg(styles::RED())
+                            .bg(file_header_bg)
+                    }
                     _ => ratatui::style::Style::default()
                         .fg(styles::YELLOW())
                         .bg(file_header_bg),
@@ -2047,8 +1912,6 @@ fn render_tour_diff(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighter) 
                     .bg(file_header_bg),
             ),
         ];
-        // Mark co-located related files (tests/styles/…) with a "↳" so the
-        // nesting shown in the pillar list is also visible in the diff body.
         if tour.file_is_related.get(file_idx).copied().unwrap_or(false) {
             header_spans.insert(
                 1,
@@ -2160,9 +2023,14 @@ fn render_tour_diff(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighter) 
                 if diff_line.content.is_empty() {
                     spans.push(Span::styled("", base_style));
                 } else {
-                    let content = expand_tabs(&diff_line.content, app.config.display.tab_width);
+                    let content = unwrapped_content(
+                        &diff_line.content,
+                        screen.chrome.config.display.tab_width,
+                        tour.h_scroll,
+                        area.width,
+                    );
                     let highlighted: Vec<Span<'static>> = hl
-                        .highlight_line(&content, &file.path, base_style)
+                        .highlight_line(&content, &file.path, held_first_line(file), base_style)
                         .into_iter()
                         .map(|s| Span::styled(s.content.into_owned(), s.style))
                         .collect();
@@ -2194,7 +2062,6 @@ fn render_tour_diff(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighter) 
         visible_lines.push(bg_line.clone());
     }
 
-    // Diff area sits below the sticky pillar header.
     let diff_area = Rect {
         x: area.x,
         y: area.y + header_rows as u16,
@@ -2212,7 +2079,6 @@ fn render_tour_diff(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighter) 
     f.render_widget(Clear, area);
     f.render_widget(paragraph, diff_area);
 
-    // Sticky pillar header overlay (title + description) pinned at the very top.
     let header_bg = styles::PANEL();
     let mut header_lines: Vec<Line> = Vec::with_capacity(header_rows);
     header_lines.push(Line::from(Span::styled(
@@ -2244,7 +2110,6 @@ fn render_tour_diff(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighter) 
         header_area,
     );
 
-    // File indicator overlay in the top-right corner.
     let indicator_text = format!("File {}/{}", tour.selected_file + 1, tour.files.len());
     let indicator_width = indicator_text.len() + 3;
     let indicator_area = Rect {
@@ -2264,7 +2129,6 @@ fn render_tour_diff(f: &mut Frame, area: Rect, app: &App, hl: &mut Highlighter) 
     );
 }
 
-/// Render empty state for history mode
 fn render_history_empty(f: &mut Frame, area: Rect, message: &str) {
     let block = Block::default()
         .borders(Borders::NONE)
@@ -2290,8 +2154,7 @@ fn render_history_empty(f: &mut Frame, area: Rect, message: &str) {
     f.render_widget(text, area);
 }
 
-/// Render a compacted file summary
-fn render_compacted(f: &mut Frame, area: Rect, file: &er_engine::git::DiffFile) {
+fn render_compacted(f: &mut Frame, area: Rect, file: &er_service::front_end::git::DiffFile) {
     let block = Block::default()
         .title(Span::styled(
             format!(" {} ", file.path),
@@ -2345,20 +2208,20 @@ fn render_compacted(f: &mut Frame, area: Rect, file: &er_engine::git::DiffFile) 
     f.render_widget(text, area);
 }
 
-/// Render a single comment (line-level or hunk-level) into the lines buffer
 fn render_comment_lines(
     lines: &mut Vec<Line<'_>>,
     comment: &CommentRef,
+    (line, place): (Option<usize>, Place),
     width: u16,
-    inline: bool,
-    focused: bool,
+    (inline, focused): (bool, bool),
 ) {
+    let unverified = place == Place::Unverified;
     let ctype = comment.comment_type();
     let is_question = ctype == CommentType::Question;
     let is_note = ctype == CommentType::Note;
     let is_stale = comment.is_stale();
     let anchor = comment.anchor_status();
-    let is_lost = anchor == "lost";
+    let is_lost = anchor == "lost" || place.is_detached();
 
     let bg = if focused {
         styles::COMMENT_FOCUS_BG()
@@ -2368,7 +2231,6 @@ fn render_comment_lines(
         styles::COMMENT_BG()
     };
 
-    // Questions and notes use yellow, GitHub comments use cyan
     let accent = if is_stale {
         styles::STALE()
     } else if is_question || is_note {
@@ -2387,10 +2249,7 @@ fn render_comment_lines(
     let author = comment.author();
 
     if inline {
-        // ── GitHub-style inline block ──
-
-        // Top label: "  ╭─ 💬 R33 ────────────────────────────────"
-        let line_label = if let Some(ln) = comment.line_start() {
+        let line_label = if let Some(ln) = line {
             format!("  \u{256d}\u{2500} {} R{}  ", icon, ln)
         } else {
             format!("  \u{256d}\u{2500} {}  ", icon)
@@ -2411,7 +2270,6 @@ fn render_comment_lines(
             .style(ratatui::style::Style::default().bg(bg)),
         );
 
-        // Author line: "  │  VilfredSikker  14:30:00  [badges]"
         let bar = if focused {
             "  \u{25b8}\u{2502}  "
         } else {
@@ -2440,7 +2298,7 @@ fn render_comment_lines(
                 ratatui::style::Style::default().fg(styles::DIM()).bg(bg),
             ));
         }
-        if anchor == "relocated" {
+        if anchor == "relocated" && !is_lost {
             author_spans.push(Span::styled(
                 "  \u{21aa} moved",
                 ratatui::style::Style::default()
@@ -2449,7 +2307,7 @@ fn render_comment_lines(
             ));
         } else if is_lost {
             author_spans.push(Span::styled(
-                "  ? lost",
+                "  ? could not reattach",
                 ratatui::style::Style::default()
                     .fg(styles::LOST_INDICATOR())
                     .bg(bg),
@@ -2461,24 +2319,23 @@ fn render_comment_lines(
                 ratatui::style::Style::default().fg(styles::STALE()).bg(bg),
             ));
         }
+        if unverified {
+            author_spans.push(Span::styled(
+                "  may have moved",
+                ratatui::style::Style::default().fg(styles::STALE()).bg(bg),
+            ));
+        }
         if comment.is_resolved() {
             author_spans.push(Span::styled(
                 "  \u{2713} resolved",
                 ratatui::style::Style::default().fg(styles::GREEN()).bg(bg),
             ));
         }
-        if comment.comment_type() == CommentType::GitHubComment {
-            if comment.is_synced() {
-                author_spans.push(Span::styled(
-                    "  \u{2191} synced",
-                    ratatui::style::Style::default().fg(styles::GREEN()).bg(bg),
-                ));
-            } else {
-                author_spans.push(Span::styled(
-                    "  \u{2191} local",
-                    ratatui::style::Style::default().fg(styles::DIM()).bg(bg),
-                ));
-            }
+        if comment.is_on_github() {
+            author_spans.push(Span::styled(
+                "  \u{2191} synced",
+                ratatui::style::Style::default().fg(styles::GREEN()).bg(bg),
+            ));
         }
         if focused {
             author_spans.push(Span::styled(
@@ -2491,7 +2348,6 @@ fn render_comment_lines(
         }
         lines.push(Line::from(author_spans).style(ratatui::style::Style::default().bg(bg)));
 
-        // Text lines: "  │   text..."
         let bar_style = ratatui::style::Style::default().fg(accent).bg(bg);
         let indent_str = "  \u{2502}  ";
         let max_len = (width as usize).saturating_sub(indent_str.len() + 2);
@@ -2514,7 +2370,6 @@ fn render_comment_lines(
             );
         }
 
-        // Bottom border: "  ╰──────────────────────────────────────────"
         let bottom_fill = (width as usize).saturating_sub(3);
         lines.push(
             Line::from(vec![
@@ -2532,7 +2387,6 @@ fn render_comment_lines(
         return;
     }
 
-    // ── Non-inline (panel / hunk-level) style ──
     let mut header_spans = vec![
         Span::styled(
             if focused {
@@ -2553,7 +2407,6 @@ fn render_comment_lines(
         ),
     ];
 
-    // Timestamp
     let ts = comment.timestamp();
     if !ts.is_empty() {
         let time_part = ts.split('T').nth(1).unwrap_or("").trim_end_matches('Z');
@@ -2563,8 +2416,7 @@ fn render_comment_lines(
         ));
     }
 
-    // Relocated/lost anchor indicators
-    if anchor == "relocated" {
+    if anchor == "relocated" && !is_lost {
         header_spans.push(Span::styled(
             "  \u{21aa} moved",
             ratatui::style::Style::default()
@@ -2573,14 +2425,13 @@ fn render_comment_lines(
         ));
     } else if is_lost {
         header_spans.push(Span::styled(
-            "  ? lost",
+            "  ? could not reattach",
             ratatui::style::Style::default()
                 .fg(styles::LOST_INDICATOR())
                 .bg(bg),
         ));
     }
 
-    // Stale indicator
     if is_stale {
         header_spans.push(Span::styled(
             "  \u{26a0} stale",
@@ -2588,7 +2439,20 @@ fn render_comment_lines(
         ));
     }
 
-    // Resolved indicator
+    if let Some(line) = line {
+        header_spans.push(Span::styled(
+            format!("  L{line}"),
+            ratatui::style::Style::default().fg(styles::DIM()).bg(bg),
+        ));
+    }
+
+    if unverified {
+        header_spans.push(Span::styled(
+            "  may have moved",
+            ratatui::style::Style::default().fg(styles::STALE()).bg(bg),
+        ));
+    }
+
     if comment.is_resolved() {
         header_spans.push(Span::styled(
             "  \u{2713} resolved",
@@ -2596,20 +2460,13 @@ fn render_comment_lines(
         ));
     }
 
-    // Synced indicator (GitHub comments only)
-    if comment.is_synced() {
+    if comment.is_on_github() {
         header_spans.push(Span::styled(
             "  \u{2191} synced",
             ratatui::style::Style::default().fg(styles::GREEN()).bg(bg),
         ));
-    } else if comment.comment_type() == CommentType::GitHubComment {
-        header_spans.push(Span::styled(
-            "  \u{2191} local",
-            ratatui::style::Style::default().fg(styles::DIM()).bg(bg),
-        ));
     }
 
-    // Focus indicator
     if focused {
         header_spans.push(Span::styled(
             "  \u{25c6} focused",
@@ -2622,7 +2479,6 @@ fn render_comment_lines(
 
     lines.push(Line::from(header_spans).style(ratatui::style::Style::default().bg(bg)));
 
-    // Comment text
     let max_len = width.saturating_sub(8) as usize;
     let text = comment.text();
     let text_fg = if is_stale || is_lost {
@@ -2641,7 +2497,6 @@ fn render_comment_lines(
     }
 }
 
-/// Render a reply comment (indented with ↳ prefix)
 fn render_reply_lines(
     lines: &mut Vec<Line<'_>>,
     reply: &CommentRef,
@@ -2694,15 +2549,10 @@ fn render_reply_lines(
         ));
     }
 
-    if reply.is_synced() {
+    if reply.is_on_github() {
         header_spans.push(Span::styled(
             "  ↑ synced",
             ratatui::style::Style::default().fg(styles::GREEN()).bg(bg),
-        ));
-    } else if reply.comment_type() == CommentType::GitHubComment {
-        header_spans.push(Span::styled(
-            "  ↑ local",
-            ratatui::style::Style::default().fg(styles::DIM()).bg(bg),
         ));
     }
 
@@ -2715,7 +2565,6 @@ fn render_reply_lines(
 
     lines.push(Line::from(header_spans).style(ratatui::style::Style::default().bg(bg)));
 
-    // Reply text — split by lines first so paragraph breaks and bullet points are preserved
     let indent: usize = if inline { 12 } else { 10 };
     let max_len = width.saturating_sub(indent as u16) as usize;
     let text = reply.text();
@@ -2731,7 +2580,6 @@ fn render_reply_lines(
     }
 }
 
-/// Render an AI finding banner (title + description + suggestion)
 fn render_finding_banner(
     lines: &mut Vec<Line<'_>>,
     finding: &Finding,
@@ -2757,22 +2605,41 @@ fn render_finding_banner(
     };
 
     let stale_tag = if file_stale { " [stale]" } else { "" };
+    let place_tags: String = [
+        (finding.place == Place::Unverified, " [may have moved]"),
+        (
+            finding.outside_diff || matches!(finding.place, Place::OutsideHunks { .. }),
+            " [outside diff]",
+        ),
+        (finding.earlier_review, " [from an earlier review]"),
+    ]
+    .into_iter()
+    .filter_map(|(shown, tag)| shown.then_some(tag))
+    .collect();
 
     let mut title_spans = vec![Span::styled(
         format!("  {} ", finding.severity.symbol()),
         severity_style,
     )];
-    // A finding can carry neither a lens worth naming nor a defect kind, and an
-    // empty `[]` reads as a rendering fault.
+    let mark = finding.mark();
+    if let Some(mark) = mark {
+        let style = if file_stale {
+            severity_style
+        } else {
+            super::panel::finding_mark_style(mark, severity_style)
+        };
+        title_spans.push(Span::styled(format!("[{}]", mark.label()), style.bg(bg)));
+    }
     let tag = finding.lens_category_tag();
     if !tag.is_empty() {
+        let gap = if mark.is_some() { " " } else { "" };
         title_spans.push(Span::styled(
-            format!("[{tag}]"),
+            format!("{gap}[{tag}]"),
             ratatui::style::Style::default().fg(styles::DIM()).bg(bg),
         ));
     }
     title_spans.push(Span::styled(
-        format!(" {}{}", finding.title, stale_tag),
+        format!(" {}{}{}", finding.title, stale_tag, place_tags),
         ratatui::style::Style::default().fg(styles::ORANGE()).bg(bg),
     ));
     if focused {
@@ -2830,9 +2697,66 @@ fn render_finding_banner(
             .style(ratatui::style::Style::default().bg(bg)),
         );
     }
+
+    render_fix_lines(lines, finding, width, bg);
 }
 
-/// Render an empty state when no file is selected
+const FIX_PREVIEW_LINES: usize = 10;
+
+fn render_fix_lines(
+    lines: &mut Vec<Line<'_>>,
+    finding: &Finding,
+    width: u16,
+    bg: ratatui::style::Color,
+) {
+    let Some((existing, improved)) = er_service::finding_fix::matching_fix(finding) else {
+        return;
+    };
+    let code = |text: &str| -> Vec<String> {
+        let text = text.strip_suffix('\n').unwrap_or(text);
+        text.split('\n')
+            .map(|line| line.strip_suffix('\r').unwrap_or(line).to_string())
+            .collect()
+    };
+    let max_len = usize::from(width.saturating_sub(8));
+    let clip = |line: &str| {
+        if line.chars().count() > max_len {
+            let kept: String = line.chars().take(max_len.saturating_sub(1)).collect();
+            format!("{kept}\u{2026}")
+        } else {
+            line.to_string()
+        }
+    };
+    let row = |sign: &str, line: &str, style: ratatui::style::Style| {
+        Line::from(vec![
+            Span::styled("    ", ratatui::style::Style::default().bg(bg)),
+            Span::styled(format!("{sign} {}", clip(line)), style),
+        ])
+        .style(ratatui::style::Style::default().bg(bg))
+    };
+    for line in code(existing) {
+        lines.push(row("-", &line, styles::del_style()));
+    }
+    let added = if improved.is_empty() {
+        Vec::new()
+    } else {
+        code(improved)
+    };
+    for line in added.iter().take(FIX_PREVIEW_LINES) {
+        lines.push(row("+", line, styles::add_style()));
+    }
+    let more = added.len().saturating_sub(FIX_PREVIEW_LINES);
+    if more > 0 {
+        lines.push(
+            Line::from(vec![Span::styled(
+                format!("    \u{2026} {more} more lines"),
+                ratatui::style::Style::default().fg(styles::DIM()).bg(bg),
+            )])
+            .style(ratatui::style::Style::default().bg(bg)),
+        );
+    }
+}
+
 fn render_empty(f: &mut Frame, area: Rect) {
     let block = Block::default()
         .borders(Borders::NONE)
@@ -2858,15 +2782,13 @@ fn render_empty(f: &mut Frame, area: Rect) {
     f.render_widget(text, area);
 }
 
-/// Render a watched file's content in the diff view area
-fn render_watched(f: &mut Frame, area: Rect, app: &App, path: &str, size: u64) {
-    let tab = app.tab();
-    let repo_root = &tab.repo_root;
-    let not_ignored = tab.watched_not_ignored.contains(&path.to_string());
+fn render_watched(f: &mut Frame, area: Rect, screen: &Screen, path: &str, size: u64) {
+    let tab = &screen.tab;
+    let content = tab.watched_content;
+    let not_ignored = tab.watched_not_ignored.iter().any(|p| p == path);
 
     let mut lines: Vec<Line> = Vec::new();
 
-    // Header
     let status_label = if not_ignored {
         "watched · ⚠ not in .gitignore"
     } else {
@@ -2884,7 +2806,6 @@ fn render_watched(f: &mut Frame, area: Rect, app: &App, path: &str, size: u64) {
         ),
     ]));
 
-    // Size info
     let size_str = format_size(size);
     lines.push(Line::from(Span::styled(
         format!("  Size: {}", size_str),
@@ -2893,17 +2814,9 @@ fn render_watched(f: &mut Frame, area: Rect, app: &App, path: &str, size: u64) {
 
     lines.push(Line::from(""));
 
-    // Check for snapshot diff mode
-    let use_snapshot = tab.watched_config.diff_mode == "snapshot";
-
-    if use_snapshot {
-        // Try to get snapshot diff
-        match er_engine::git::diff_watched_file_snapshot(
-            repo_root,
-            path,
-            &tab.er_root.snapshots_dir(),
-        ) {
-            Ok(Some(raw)) if raw.is_empty() => {
+    if let Some(snapshot) = tab.watched_snapshot {
+        match snapshot {
+            SnapshotDiff::Unchanged => {
                 lines.push(Line::from(Span::styled(
                     "  No changes since snapshot",
                     ratatui::style::Style::default().fg(styles::MUTED()),
@@ -2914,34 +2827,32 @@ fn render_watched(f: &mut Frame, area: Rect, app: &App, path: &str, size: u64) {
                     ratatui::style::Style::default().fg(styles::DIM()),
                 )));
             }
-            Ok(Some(raw)) => {
-                // Parse and render the diff
-                let parsed = er_engine::git::parse_diff(&raw);
-                if let Some(diff_file) = parsed.into_iter().next() {
-                    push_snapshot_diff(&mut lines, &diff_file, app.config.display.tab_width);
+            SnapshotDiff::Changed(diff_file) => {
+                if let Some(diff_file) = diff_file {
+                    push_snapshot_diff(
+                        &mut lines,
+                        diff_file,
+                        screen.chrome.config.display.tab_width,
+                    );
                 }
                 lines.push(Line::from(Span::styled(
                     "  Press s to update snapshot",
                     ratatui::style::Style::default().fg(styles::DIM()),
                 )));
             }
-            Ok(None) => {
-                // New file — snapshot just created
+            SnapshotDiff::Created => {
                 lines.push(Line::from(Span::styled(
                     "  Snapshot saved (first view)",
                     ratatui::style::Style::default().fg(styles::GREEN()),
                 )));
-                // Fall through to show content
-                render_watched_content_lines(&mut lines, repo_root, path, size);
+                render_watched_content_lines(&mut lines, content, size);
             }
-            Err(_) => {
-                // Error — fall back to content mode
-                render_watched_content_lines(&mut lines, repo_root, path, size);
+            SnapshotDiff::Unreadable => {
+                render_watched_content_lines(&mut lines, content, size);
             }
         }
     } else {
-        // Content mode — show full file content
-        render_watched_content_lines(&mut lines, repo_root, path, size);
+        render_watched_content_lines(&mut lines, content, size);
     }
 
     let title = format!(" {} ", path);
@@ -2955,7 +2866,6 @@ fn render_watched(f: &mut Frame, area: Rect, app: &App, path: &str, size: u64) {
         .style(ratatui::style::Style::default().bg(styles::BG()))
         .padding(Padding::new(0, 1, 0, 0));
 
-    // Pre-slice to visible rows — same fix as unified render path.
     let inner_height = block.inner(area).height as usize;
     let scroll_y = tab.diff_scroll as usize;
     let visible_end = (scroll_y + inner_height).min(lines.len());
@@ -2976,10 +2886,9 @@ fn render_watched(f: &mut Frame, area: Rect, app: &App, path: &str, size: u64) {
     f.render_widget(paragraph, area);
 }
 
-/// The snapshot diff of a watched file: each hunk header and its lines, unvirtualized.
 fn push_snapshot_diff(
     lines: &mut Vec<Line<'_>>,
-    diff_file: &er_engine::git::DiffFile,
+    diff_file: &er_service::front_end::git::DiffFile,
     tab_width: u8,
 ) {
     lines.push(Line::from(Span::styled(
@@ -2988,7 +2897,6 @@ fn push_snapshot_diff(
     )));
     lines.push(Line::from(""));
 
-    // Render hunk data — use owned strings to avoid lifetime issues
     for hunk in &diff_file.hunks {
         lines.push(
             Line::from(Span::styled(
@@ -3042,10 +2950,12 @@ fn push_snapshot_diff(
     }
 }
 
-/// Render watched file content lines (content mode)
-fn render_watched_content_lines(lines: &mut Vec<Line>, repo_root: &str, path: &str, size: u64) {
-    // Binary check
-    if size > 10 * 1024 * 1024 {
+fn render_watched_content_lines(
+    lines: &mut Vec<Line>,
+    content: Option<&WatchedContent>,
+    size: u64,
+) {
+    if size > LARGE_FILE_BYTES {
         lines.push(Line::from(Span::styled(
             format!(
                 "  Binary or large file ({:.1} MB)",
@@ -3056,8 +2966,9 @@ fn render_watched_content_lines(lines: &mut Vec<Line>, repo_root: &str, path: &s
         return;
     }
 
-    match er_engine::git::read_watched_file_content(repo_root, path) {
-        Ok(Some(content)) => {
+    match content {
+        None => {}
+        Some(WatchedContent::Text(content)) => {
             let total_lines = content.lines().count();
             if total_lines > 10_000 {
                 lines.push(Line::from(Span::styled(
@@ -3068,7 +2979,6 @@ fn render_watched_content_lines(lines: &mut Vec<Line>, repo_root: &str, path: &s
             }
 
             let max_lines = total_lines.min(10_000);
-            // Use owned strings to avoid lifetime issues with Span
             for (i, line_content) in content.lines().take(max_lines).enumerate() {
                 let line_num = i + 1;
                 let base_style = styles::watched_line_style();
@@ -3089,14 +2999,13 @@ fn render_watched_content_lines(lines: &mut Vec<Line>, repo_root: &str, path: &s
                 )));
             }
         }
-        Ok(None) => {
-            // Binary file
+        Some(WatchedContent::Binary) => {
             lines.push(Line::from(Span::styled(
                 format!("  Binary file ({:.1} KB)", size as f64 / 1024.0),
                 ratatui::style::Style::default().fg(styles::MUTED()),
             )));
         }
-        Err(e) => {
+        Some(WatchedContent::Unreadable(e)) => {
             lines.push(Line::from(Span::styled(
                 format!("  Error reading file: {}", e),
                 ratatui::style::Style::default().fg(styles::RED()),
@@ -3105,7 +3014,6 @@ fn render_watched_content_lines(lines: &mut Vec<Line>, repo_root: &str, path: &s
     }
 }
 
-/// Format a file size in human-readable form (B, KB, MB)
 fn format_size(size: u64) -> String {
     if size < 1024 {
         format!("{} B", size)
@@ -3119,13 +3027,11 @@ fn format_size(size: u64) -> String {
 #[cfg(test)]
 mod finding_dispatch_tests {
     use super::*;
-    use er_engine::ai::AiState;
+    use er_core::ai_state::AiState;
+    use er_service::test_support::er_core;
 
-    // One file review with a line-anchored finding (line 30, hunk 1) and a
-    // hunk-level finding (no line anchor, hunk 2).
-    /// The open gate: these tests are about mode dispatch, not grading.
-    fn layers() -> er_engine::ai::InlineLayers {
-        er_engine::ai::InlineLayers::default()
+    fn layers() -> er_core::review::InlineLayers {
+        er_core::review::InlineLayers::default()
     }
 
     fn hunk_at(new_start: usize, new_count: usize) -> DiffHunk {
@@ -3162,22 +3068,13 @@ mod finding_dispatch_tests {
         findings.iter().map(|f| f.id.clone()).collect()
     }
 
-    // Regression: before the fix, PrDiff returned `vec![]` for every finding, so
-    // PR-review findings never rendered inline in the TUI (local `--pr` or remote
-    // `--remote`) even though the file-tree count showed them. PrDiff must surface
-    // line-anchored findings by line — ignoring hunk_index, since a PR / remote
-    // `gh pr diff` may not share the review's hunk indexing.
     #[test]
     fn prdiff_surfaces_line_finding_ignoring_hunk_index() {
         let ai = ai_with_findings();
-        // Query the WRONG hunk (0) for the finding anchored to hunk 1.
         let found = line_findings_for_mode(&ai, DiffMode::PrDiff, "src/a.rs", 0, 30, &layers());
         assert_eq!(ids(&found), vec!["f-line".to_string()]);
     }
 
-    // Branch mode keeps exact hunk matching — the review was generated against
-    // this same branch diff, so hunk indices align. A mismatched hunk must NOT
-    // surface the finding; this is what makes the PrDiff branch a real difference.
     #[test]
     fn branch_requires_matching_hunk_for_line_finding() {
         let ai = ai_with_findings();
@@ -3189,7 +3086,6 @@ mod finding_dispatch_tests {
         assert_eq!(ids(&right_hunk), vec!["f-line".to_string()]);
     }
 
-    // Hunk-level (non-line-anchored) findings surface in PrDiff too.
     #[test]
     fn prdiff_surfaces_hunk_level_finding() {
         let ai = ai_with_findings();
@@ -3205,8 +3101,6 @@ mod finding_dispatch_tests {
         assert_eq!(ids(&found), vec!["f-hunk".to_string()]);
     }
 
-    // Modes that view a different diff than any review (History/Conflicts/Hidden/
-    // Tour) still show no inline findings.
     #[test]
     fn non_review_modes_hide_findings() {
         let ai = ai_with_findings();
@@ -3231,15 +3125,13 @@ mod finding_dispatch_tests {
     }
 }
 
-/// j/k auto-expands tiny files to full-file context, then `fold_context_lines`
-/// hides the long context runs. Line-range matching must use the @@ header
-/// span (`hunk.new_count`), not the visible Context+Add count, or a GitHub
-/// comment on an add after the fold disappears until the next refresh.
 #[cfg(test)]
 mod github_comment_fold_tests {
     use super::*;
-    use er_engine::ai::{ErGitHubComments, GitHubReviewComment};
-    use er_engine::git::{DiffFile, DiffHunk, DiffLine, FileStatus};
+    use er_core::annotations::{ErGithubComments, GithubComment};
+    use er_core::diff::{DiffFile, DiffHunk, DiffLine};
+    use er_core::status::FileStatus;
+    use er_service::test_support::er_core;
 
     fn line(lt: LineType, content: &str, old: Option<usize>, new: Option<usize>) -> DiffLine {
         DiffLine {
@@ -3278,8 +3170,12 @@ mod github_comment_fold_tests {
         }
     }
 
-    fn gh_comment_on_banner() -> GitHubReviewComment {
-        GitHubReviewComment {
+    fn gh_comment_on_banner() -> GithubComment {
+        GithubComment {
+            votes_up: None,
+            votes_down: None,
+            viewer_vote: None,
+            author_association: None,
             id: "gh-1".to_string(),
             timestamp: String::new(),
             file: "page.svelte".to_string(),
@@ -3287,13 +3183,14 @@ mod github_comment_fold_tests {
             line_start: Some(288),
             line_end: None,
             line_content: "deprecated now".to_string(),
+            commit: None,
+            line_text: Vec::new(),
             comment: "technically it's being removed in 30 days".to_string(),
             in_reply_to: None,
             resolved: false,
             source: "github".to_string(),
             github_id: Some(1),
             author: "martin-kr".to_string(),
-            synced: true,
             outdated: false,
             stale: false,
             context_before: vec![],
@@ -3311,7 +3208,6 @@ mod github_comment_fold_tests {
     fn visible_new_count_excludes_folded_span_containing_the_comment_line() {
         let hunk = folded_full_file_hunk();
         let visible = visible_new_count(&hunk);
-        // Exact values: 3 Context + 3 Context + 2 Add visible lines; comment at 288.
         assert_eq!(visible, 8);
         assert_eq!(hunk.new_start + visible, 9);
     }
@@ -3329,18 +3225,15 @@ mod github_comment_fold_tests {
             raw_hunk_count: 1,
             similarity: None,
         };
-        let mut app = App::new_for_test(vec![file]);
-        app.tab_mut().ai.github_comments = Some(ErGitHubComments {
+        let mut ai = er_core::ai_state::AiState::default();
+        ai.github_comments = Some(ErGithubComments {
             version: 1,
             diff_hash: "h".to_string(),
             github: None,
             comments: vec![gh_comment_on_banner()],
         });
 
-        let tab = app.tab();
-        let path = tab.files[0].path.clone();
-        let hunk = tab.files[0].hunks[0].clone();
-        let found = comments_for_hunk_resolved(tab, &path, 0, &hunk);
+        let found = comments_for_hunk_resolved(&ai, &file.path, 0, &file.hunks[0]);
         assert_eq!(
             found.len(),
             1,
@@ -3354,7 +3247,8 @@ mod github_comment_fold_tests {
 #[cfg(test)]
 mod build_split_rows_tests {
     use super::*;
-    use er_engine::git::{DiffHunk, DiffLine};
+    use er_core::diff::{DiffHunk, DiffLine};
+    use er_service::test_support::er_core;
 
     fn make_line(lt: LineType, content: &str, old: Option<usize>, new: Option<usize>) -> DiffLine {
         DiffLine {
@@ -3397,10 +3291,42 @@ mod build_split_rows_tests {
         ]);
         let rows = build_split_rows(&hunk);
         assert_eq!(rows.len(), 2);
-        assert_eq!(rows[0].left.as_ref().unwrap().line_idx, 0); // del0
-        assert_eq!(rows[0].right.as_ref().unwrap().line_idx, 2); // add0
-        assert_eq!(rows[1].left.as_ref().unwrap().line_idx, 1); // del1
-        assert_eq!(rows[1].right.as_ref().unwrap().line_idx, 3); // add1
+        assert_eq!(rows[0].left.as_ref().unwrap().line_idx, 0);
+        assert_eq!(rows[0].right.as_ref().unwrap().line_idx, 2);
+        assert_eq!(rows[1].left.as_ref().unwrap().line_idx, 1);
+        assert_eq!(rows[1].right.as_ref().unwrap().line_idx, 3);
+    }
+
+    fn file_with(hunk: DiffHunk) -> er_core::diff::DiffFile {
+        er_core::diff::DiffFile {
+            path: "script".to_string(),
+            status: er_core::status::FileStatus::Modified,
+            hunks: vec![hunk],
+            adds: 0,
+            dels: 0,
+            compacted: false,
+            raw_hunk_count: 1,
+            similarity: None,
+        }
+    }
+
+    #[test]
+    fn held_first_line_only_when_hunk_starts_at_line_one() {
+        let first = file_with(make_hunk(vec![make_line(
+            LineType::Context,
+            "#!/usr/bin/env python",
+            Some(1),
+            Some(1),
+        )]));
+        assert_eq!(held_first_line(&first), Some("#!/usr/bin/env python"));
+
+        let later = file_with(make_hunk(vec![make_line(
+            LineType::Context,
+            "print(1)",
+            Some(40),
+            Some(40),
+        )]));
+        assert_eq!(held_first_line(&later), None);
     }
 
     #[test]
@@ -3493,6 +3419,59 @@ mod build_split_rows_tests {
 mod tests {
     use super::*;
 
+    fn fixed(improved: &str, anchor: er_service::front_end::ai::FixAnchor) -> Finding {
+        let mut finding: Finding = serde_json::from_value(serde_json::json!({
+            "id": "f", "severity": "medium", "title": "Index can panic",
+            "suggestion": "Use get", "line_start": 4,
+            "existing_code": "let a = b[i];\nlet c = a;", "improved_code": improved
+        }))
+        .unwrap_or_else(|e| panic!("{e}"));
+        finding.fix_anchor = anchor;
+        finding
+    }
+
+    fn banner(finding: &Finding) -> Vec<Line<'static>> {
+        let mut lines = Vec::new();
+        render_finding_banner(&mut lines, finding, 80, false, false);
+        lines
+    }
+
+    fn text(lines: &[Line<'_>]) -> Vec<String> {
+        lines.iter().map(ToString::to_string).collect()
+    }
+
+    #[test]
+    fn banner_draws_the_fix_lines() {
+        use er_service::front_end::ai::FixAnchor;
+        let lines = banner(&fixed("let a = b.get(i);\n", FixAnchor::Matches));
+        assert_eq!(
+            text(&lines)[2..],
+            [
+                "    - let a = b[i];",
+                "    - let c = a;",
+                "    + let a = b.get(i);",
+            ]
+        );
+        assert_eq!(lines[2].spans[1].style, styles::del_style());
+        assert_eq!(lines[4].spans[1].style, styles::add_style());
+
+        let long = (0..12)
+            .map(|n| format!("line {n}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let drawn = text(&banner(&fixed(&long, FixAnchor::Matches)));
+        assert_eq!(drawn.len(), 2 + 2 + 10 + 1);
+        assert_eq!(drawn[13], "    + line 9");
+        assert_eq!(drawn[14], "    \u{2026} 2 more lines");
+
+        let deleted = text(&banner(&fixed("", FixAnchor::Matches)));
+        assert_eq!(deleted.len(), 4);
+
+        for anchor in [FixAnchor::Mismatch, FixAnchor::Unchecked, FixAnchor::NoFix] {
+            assert_eq!(banner(&fixed("x", anchor)).len(), 2, "{anchor:?}");
+        }
+    }
+
     #[test]
     fn format_size_bytes_range() {
         assert_eq!(format_size(0), "0 B");
@@ -3517,11 +3496,12 @@ mod tests {
 #[cfg(test)]
 mod snapshot_diff_tests {
     use super::*;
+    use er_service::test_support::er_core;
 
     #[test]
     fn push_snapshot_diff_renders_each_hunk_with_gutter_and_expanded_tabs() {
         let raw = "diff --git a/w.txt b/w.txt\n--- a/w.txt\n+++ b/w.txt\n@@ -1,2 +1,2 @@\n keep\n-old\tx\n+new\tx\n";
-        let file = er_engine::git::parse_diff(raw).remove(0);
+        let file = er_core::diff::parse_diff(raw).remove(0);
         let mut lines = Vec::new();
         push_snapshot_diff(&mut lines, &file, 2);
         let text: Vec<String> = lines.iter().map(ToString::to_string).collect();
@@ -3537,5 +3517,191 @@ mod snapshot_diff_tests {
                 "",
             ]
         );
+    }
+}
+
+#[cfg(test)]
+mod bounded_draw_tests {
+    use super::*;
+    use crate::service::golden_tests::{screen_of, section_scene, Scene};
+    use er_core::diff::{DiffHunk, DiffLine};
+    use er_service::test_support::er_core;
+    use ratatui::backend::TestBackend;
+    use ratatui::buffer::Buffer;
+    use ratatui::Terminal;
+
+    fn line(lt: LineType, content: &str, old: Option<usize>, new: Option<usize>) -> DiffLine {
+        DiffLine {
+            line_type: lt,
+            content: content.to_string(),
+            old_num: old,
+            new_num: new,
+        }
+    }
+
+    fn file(path: &str, lines: Vec<DiffLine>) -> er_core::diff::DiffFile {
+        let count = |lt| lines.iter().filter(|l| l.line_type == lt).count();
+        let (adds, dels) = (count(LineType::Add), count(LineType::Delete));
+        er_core::diff::DiffFile {
+            path: path.to_string(),
+            status: er_core::status::FileStatus::Modified,
+            adds,
+            dels,
+            compacted: false,
+            raw_hunk_count: 1,
+            similarity: None,
+            hunks: vec![DiffHunk {
+                header: format!("@@ -1,{dels} +1,{adds} @@"),
+                old_start: 1,
+                old_count: dels,
+                new_start: 1,
+                new_count: adds,
+                lines,
+            }],
+        }
+    }
+
+    fn draw(scene: &Scene, split: bool, hl: &mut Highlighter) -> Buffer {
+        let screen = screen_of(scene);
+        let mut terminal = Terminal::new(TestBackend::new(120, 40)).unwrap();
+        terminal
+            .draw(|f| {
+                if split {
+                    render_split(f, f.area(), &screen, hl);
+                } else {
+                    render(f, f.area(), &screen, hl);
+                }
+            })
+            .unwrap();
+        terminal.backend().buffer().clone()
+    }
+
+    fn text(buffer: &Buffer) -> String {
+        buffer
+            .content
+            .chunks(usize::from(buffer.area.width))
+            .map(|row| row.iter().map(|cell| cell.symbol()).collect::<String>() + "\n")
+            .collect()
+    }
+
+    fn minified() -> Scene {
+        let content = "a.b(c,\"d\");".repeat(100_000);
+        let mut scene = section_scene();
+        scene.files(vec![file(
+            "x.js",
+            vec![
+                line(LineType::Delete, &content, Some(1), None),
+                line(LineType::Add, &content, None, Some(1)),
+            ],
+        )]);
+        scene
+    }
+
+    #[test]
+    fn a_minified_line_is_not_highlighted_whole() {
+        for split in [false, true] {
+            let scene = minified();
+            let mut hl = Highlighter::new();
+
+            let drawn = text(&draw(&scene, split, &mut hl));
+
+            assert!(drawn.contains("a.b(c,\"d\");a.b("), "{drawn}");
+            assert!(
+                hl.longest_parsed() < 10_000,
+                "split {split}: syntect read a line of {} bytes",
+                hl.longest_parsed()
+            );
+        }
+    }
+
+    fn wrapped_bundle() -> (Scene, String) {
+        let content = (0..10_000).fold(String::new(), |mut text, n| {
+            let _ = std::fmt::Write::write_fmt(&mut text, format_args!("v{n}=f({n}); "));
+            text
+        });
+        let mut scene = section_scene();
+        scene.config.display.wrap_lines = true;
+        scene.files(vec![file(
+            "x.js",
+            vec![
+                line(LineType::Delete, &content, Some(1), None),
+                line(LineType::Add, &content, None, Some(1)),
+            ],
+        )]);
+        (scene, content)
+    }
+
+    fn check_wrapped_bundle(split: bool, wrap_width: usize) {
+        let (mut scene, content) = wrapped_bundle();
+        let rows = word_wrap(&content, wrap_width);
+        for scroll in [0_u16, 700] {
+            scene.state.diff_scroll = scroll;
+            let mut hl = Highlighter::new();
+
+            let drawn = text(&draw(&scene, split, &mut hl));
+
+            let shown = &rows[usize::from(scroll) + 10];
+            assert!(drawn.contains(shown.as_str()), "{scroll}: {shown}\n{drawn}");
+            assert!(
+                hl.bytes_parsed() < 20_000,
+                "split {split} at {scroll}: syntect read {} bytes",
+                hl.bytes_parsed()
+            );
+        }
+    }
+
+    #[test]
+    fn a_wrapped_minified_line_is_highlighted_only_where_it_shows() {
+        check_wrapped_bundle(false, 107);
+    }
+
+    #[test]
+    fn a_split_wrapped_minified_line_is_highlighted_only_where_it_shows() {
+        check_wrapped_bundle(true, 51);
+    }
+
+    #[test]
+    fn a_minified_line_still_scrolls_sideways() {
+        let mut scene = minified();
+        for (h_scroll, shown) in [(1100, "a.b(c,"), (22_001, ".b(c,\"d\");a.b(")] {
+            scene.state.h_scroll = h_scroll;
+            let drawn = text(&draw(&scene, false, &mut Highlighter::new()));
+            let row = drawn.lines().find(|row| row.contains(shown));
+            let row = row.unwrap_or_else(|| panic!("no code at {h_scroll}\n{drawn}"));
+            assert!(
+                row.trim_end().len() > 100,
+                "{h_scroll}: a short row {row:?}"
+            );
+        }
+    }
+
+    fn rewritten() -> Scene {
+        const LINES: usize = 3_000;
+        let deleted =
+            (1..=LINES).map(|n| line(LineType::Delete, &format!("old {n}"), Some(n), None));
+        let added = (1..=LINES).map(|n| line(LineType::Add, &format!("new {n}"), None, Some(n)));
+        let mut scene = section_scene();
+        scene.files(vec![file("list.lock", deleted.chain(added).collect())]);
+        scene
+    }
+
+    #[test]
+    fn a_rewritten_file_reads_no_hunk_line_past_the_viewport() {
+        let mut hl = Highlighter::new();
+        for (split, scroll, first, most) in [
+            (false, 0, "old 1 ", 200),
+            (false, 2_000, "old 2010 ", 3_000),
+            (true, 0, "old 1 ", 400),
+        ] {
+            let mut scene = rewritten();
+            scene.state.diff_scroll = scroll;
+            HUNK_LINES_READ.with(|read| read.set(0));
+
+            let drawn = text(&draw(&scene, split, &mut hl));
+
+            let read = HUNK_LINES_READ.with(std::cell::Cell::get);
+            assert!(drawn.contains(first), "{drawn}");
+            assert!(read < most, "split {split} at {scroll}: {read} lines read");
+        }
     }
 }

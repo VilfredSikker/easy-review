@@ -1,6 +1,8 @@
 <script lang="ts">
-  import type { AppSnapshot } from "$lib/types";
+  import type { PageView } from "$lib/pageTypes";
   import { app } from "$lib/stores/app.svelte";
+  import { pageView } from "$lib/stores/pageView.svelte";
+  import { tabsResource } from "$lib/stores/tabsResource.svelte";
   import { reviewScopeFromMode } from "$lib/reviewScope";
   import { resolveActivePrNumber } from "$lib/prUrl";
   import { sourceToggleState } from "$lib/sourceToggle";
@@ -9,22 +11,23 @@
   import { reviewFlowControls } from "$lib/reviewFlow";
 
   interface Props {
-    /** Defaults to the live snapshot; stories pass one. */
-    snapshot?: AppSnapshot | null;
+    snapshot?: PageView | null;
   }
 
   const { snapshot: snapshotOverride }: Props = $props();
-  const snap = $derived(snapshotOverride !== undefined ? snapshotOverride : app.snapshot);
+  const snap = $derived(snapshotOverride !== undefined ? snapshotOverride : pageView.current);
+  const activeRow = $derived(
+    snapshotOverride !== undefined ? snapshotOverride?.tabs.find((t) => t.is_active) : (tabsResource.activeTab ?? undefined),
+  );
   const copy = $derived(emptyBucketCopy(snap));
   const scope = $derived(reviewScopeFromMode(snap?.mode));
   const prNumber = $derived(resolveActivePrNumber(snap ?? null));
-  // The same review flow as the Overview's AI review button and ⌘K → a → r.
   const reviewCmd = $derived(reviewFlowCommand(snap ?? null, scope));
   const flowBusy = $derived(reviewFlowControls(snap?.review_flow).busy);
   const toggle = $derived(
     sourceToggleState({
       prNumber,
-      tabKind: snap?.tabs.find((t) => t.is_active)?.kind,
+      tabKind: activeRow?.kind,
       localBranchCheckedOut: snap?.local_branch_checked_out,
     }),
   );

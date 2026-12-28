@@ -1,7 +1,11 @@
 <script lang="ts">
-  import type { ChecklistSnapshot } from "$lib/types";
+  import { getNavigator } from "$lib/nav/navigator";
+  import { showPage } from "$lib/nav/entryPoints";
+  import { getDiffLists } from "$lib/diffList/diffLists.svelte";
+  import type { ChecklistView } from "$lib/pageTypes";
   import { app } from "$lib/stores/app.svelte";
-  import { reviewPage } from "$lib/stores/reviewPage.svelte";
+  import { pageView } from "$lib/stores/pageView.svelte";
+  import { tabsResource } from "$lib/stores/tabsResource.svelte";
   import { checklistProgress, groupChecklistItems } from "$lib/checklist";
   import { navigateToFinding } from "$lib/dom";
   import { reviewScopeFromMode } from "$lib/reviewScope";
@@ -10,8 +14,12 @@
   import Button from "$lib/components/ui/Button.svelte";
   import { tick } from "svelte";
 
+  const nav = getNavigator();
+
+  const diffLists = getDiffLists();
+
   interface Props {
-    checklist: ChecklistSnapshot | null;
+    checklist: ChecklistView | null;
   }
 
   const { checklist }: Props = $props();
@@ -19,11 +27,11 @@
   const items = $derived(checklist?.items ?? []);
   const groups = $derived(groupChecklistItems(items));
   const progress = $derived(checklistProgress(items));
-  const reviewScope = $derived(reviewScopeFromMode(app.snapshot?.mode));
-  const activeTab = $derived(app.snapshot?.tabs.find((tab) => tab.is_active));
-  const reviewBranch = $derived(app.snapshot?.local_branch ?? app.snapshot?.branch);
+  const reviewScope = $derived(reviewScopeFromMode(pageView.current?.mode));
+  const activeTab = $derived(tabsResource.activeTab ?? undefined);
+  const reviewBranch = $derived(pageView.current?.local_branch ?? pageView.current?.branch);
   const reviewRunning = $derived(
-    (app.snapshot?.background_tasks ?? []).some(
+    (pageView.current?.background_tasks ?? []).some(
       (task) =>
         task.kind === "review" &&
         (task.status === "queued" || task.status === "running") &&
@@ -33,38 +41,32 @@
     ),
   );
 
-  // The address is the item's position in the flat list — grouping moves rows
-  // around on screen without changing what a click targets.
   function toggle(index: number) {
     void app.cmd("toggle_checklist_item", { index });
   }
 
   async function jumpToFile(path: string) {
-    const snap = app.snapshot;
+    const snap = pageView.current;
     if (!snap) return;
     const f = snap.files.find((file) => file.path === path);
     if (f) {
-      // Mounted on the Overview: show the diff first, or the jump lands in a
-      // view that is not on screen.
-      reviewPage.show("diff");
+      await showPage(nav, "diff");
       await tick();
       await app.cmd("select_file", { idx: f.source_index });
       await tick();
     }
   }
 
-  // A related finding can be gone (dismissed, dropped by the arbiter) while the
-  // item that referred to it stays; the id is then all there is to show.
   function findingFor(id: string) {
-    return app.snapshot?.ai.findings.find((f) => f.id === id) ?? null;
+    return pageView.current?.ai.findings.find((f) => f.id === id) ?? null;
   }
 
   async function jumpToFinding(id: string) {
     const finding = findingFor(id);
     if (!finding) return;
-    reviewPage.show("diff");
+    await showPage(nav, "diff");
     await tick();
-    await navigateToFinding(finding);
+    await navigateToFinding(finding, diffLists);
   }
 
   function basename(path: string): string {

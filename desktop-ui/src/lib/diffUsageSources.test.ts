@@ -3,14 +3,14 @@ import { collectDiffUsageSources } from "./diffUsageSources";
 import type { CrossFileModel } from "./diffRenderModel";
 import { splitRows } from "./splitRows";
 import { fileMediaCombobox } from "./stories/fixtures";
-import type { FileSnapshot, LineSnapshot } from "./types";
+import type { FileView, Line } from "./pageTypes";
 
 test("split search retains rows after highlighting replaces source line objects", () => {
-  const before: LineSnapshot[] = [
+  const before: Line[] = [
     { kind: "del", old_num: 1, new_num: null, text: "old document" },
     { kind: "add", old_num: null, new_num: 1, text: "new document" },
   ];
-  const file: FileSnapshot = { ...fileMediaCombobox, path: "README.md", hunks: [{ header: "@@ -1 +1 @@", old_start: 1, new_start: 1, old_count: 1, new_count: 1, threads: [], lines: before.map((line) => ({ ...line, spans: [{ text: line.text, color: "blue" }] })) }] };
+  const file: FileView = { ...fileMediaCombobox, path: "README.md", hunks: [{ header: "@@ -1 +1 @@", old_start: 1, new_start: 1, old_count: 1, new_count: 1, threads: [], lines: before.map((line) => ({ ...line, spans: [{ text: line.text, color: "blue" }] })) }] };
   const cached = splitRows(before);
   const model: Pick<CrossFileModel, "rows" | "splitRowsByFile"> = {
     rows: cached.map((_, i) => ({ type: "content-split", filePath: file.path, hunkIdx: 0, splitRowIdx: i, identity: `split-${i}`, height: 20 })),

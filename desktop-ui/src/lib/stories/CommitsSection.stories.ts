@@ -19,12 +19,12 @@ const base = {
   selectable: true,
   onSelectCommit: noop,
   onAllChanges: noop,
+  open: true,
+  onToggle: noop,
   reviewedCount: 3,
   totalCount: 10,
 };
 
-/** Local branch view: "Branch" row active with its totals, the unpushed chip on
- *  the newest commit, and the merge's 0/0. */
 export const LocalBranch: Story = {
   args: {
     ...base,
@@ -35,8 +35,6 @@ export const LocalBranch: Story = {
   },
 };
 
-/** A commit picked from the PR diff view: the footer counts the History
- *  bucket's own marks and names the commit. */
 export const CommitSelected: Story = {
   args: {
     ...base,
@@ -50,8 +48,6 @@ export const CommitSelected: Story = {
   },
 };
 
-/** Remote PR tab: commits are display only, and a PR commit outside the local
- *  object DB shows no +/- rather than +0 −0. */
 export const RemotePrDisplayOnly: Story = {
   args: {
     ...base,
@@ -64,8 +60,6 @@ export const RemotePrDisplayOnly: Story = {
   },
 };
 
-/** Mark lines on: the switch in the Commits heading drives the inset bars in
- *  the diff and the legend in the toolbar, coloured from the same series. */
 export const MarkLinesOn: Story = {
   args: {
     ...base,
@@ -75,5 +69,12 @@ export const MarkLinesOn: Story = {
     scopeLabel: "PR Diff",
     markLines: true,
     onMarkLines: noop,
+  },
+};
+
+export const Collapsed: Story = {
+  args: {
+    ...CommitSelected.args,
+    open: false,
   },
 };

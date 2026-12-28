@@ -1,8 +1,11 @@
 <script lang="ts">
+  import { getDiffList } from "$lib/diffList/diffListState";
+  import type { CommitList } from "$lib/stores/commitList.svelte";
   import { app } from "$lib/stores/app.svelte";
+  import { pageView } from "$lib/stores/pageView.svelte";
   import { railView } from "$lib/stores/railView.svelte";
   import { footerScopeLabel } from "$lib/scopeRail";
-  import type { CommitSummary } from "$lib/types";
+  import type { CommitSummary } from "$lib/pageTypes";
   import ScopeSegment from "./ScopeSegment.svelte";
   import CommitsSection from "./CommitsSection.svelte";
 
@@ -11,22 +14,25 @@
     total_count: number;
     reviewed_count: number;
     commits?: CommitSummary[];
-    /** False once the rail mounts ScopeSegment at its top, as the design
-     *  places it; until then it sits above the commits. */
     showScopeSegment?: boolean;
+    commitList?: CommitList;
   }
 
-  const { mode, total_count, reviewed_count, commits = [], showScopeSegment = true }: Props =
-    $props();
+  const {
+    mode,
+    total_count,
+    reviewed_count,
+    commits = [],
+    showScopeSegment = true,
+    commitList = getDiffList().commits,
+  }: Props = $props();
 
   const view = railView();
-  const snapshot = $derived(app.snapshot);
+  const snapshot = $derived(pageView.current);
   const commitsToShow = $derived(commits.length > 0 ? commits : (snapshot?.commits ?? []));
   const selectedSha = $derived(snapshot?.selected_commit_sha ?? null);
 
   const allActive = $derived((mode === "branch" || mode === "pr") && selectedSha == null);
-  // Only while "All changes" is on screen are snapshot.files that view's files;
-  // in a commit or a working-tree scope the sum would describe something else.
   const allStat = $derived.by(() => {
     if (!allActive) return null;
     let additions = 0;
@@ -46,8 +52,6 @@
   );
 
   function returnToAllChanges() {
-    // exit_history knows the view History was entered from, so it is right
-    // even when the remembered source here is not.
     if (mode === "history") void app.cmd("exit_history");
     else if (view.isPr) void app.cmd("set_mode", { mode: "pr_diff" });
     else void app.cmd("set_mode", { mode: "branch" });
@@ -73,5 +77,7 @@
     totalCount={total_count}
     onSelectCommit={(sha) => void app.cmd("select_commit", { sha })}
     onAllChanges={returnToAllChanges}
+    open={commitList.open}
+    onToggle={() => commitList.toggle()}
   />
 </div>

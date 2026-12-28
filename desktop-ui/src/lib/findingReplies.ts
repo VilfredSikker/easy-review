@@ -1,7 +1,6 @@
-import type { FlatFinding, ThreadSnapshot } from "$lib/types";
+import type { FlatFinding, ThreadView } from "$lib/pageTypes";
 
 export type MergedReply = {
-  /** Dedupe key, unique within one merge; also the `{#each}` key. */
   key: string;
   id: string;
   author: string;
@@ -10,17 +9,13 @@ export type MergedReply = {
   body_markdown: string;
   origin: "finding_response" | "thread_reply";
   source?: string;
-  synced?: boolean;
   editable?: boolean;
   deletable?: boolean;
 };
 
-/// A finding's replies live in two places: responses stored on the finding
-/// and replies on a legacy thread. The same reply can appear in both, so the
-/// first copy wins, and the result is ordered by timestamp.
 export function mergeFindingReplies(
   finding: FlatFinding,
-  thread: ThreadSnapshot | null,
+  thread: ThreadView | null,
 ): MergedReply[] {
   const byKey = new Map<string, MergedReply>();
   const add = (r: Omit<MergedReply, "key">) => {
@@ -48,7 +43,6 @@ export function mergeFindingReplies(
       body_markdown: r.body_markdown,
       origin: r.origin ?? "thread_reply",
       source: r.source,
-      synced: r.synced,
       editable: r.editable ?? r.kind === "you",
       deletable: r.deletable ?? true,
     });

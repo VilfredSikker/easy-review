@@ -13,17 +13,13 @@
 
   interface Props {
     finding: ArenaFinding;
-    /** Short labels ("F3") keyed by finding id, shared with every other view of the run. */
     labels: Map<string, string>;
     reviewers: Reviewer[];
     excerpt: ExcerptLine[];
     accepted: boolean;
-    /** Left out of the pending accept; only meaningful while results await it. */
     excluded?: boolean;
     onOpenInDiff: (path: string) => void;
-    /** Absent where the run's origin cannot record an override. */
     onKeepAnyway?: (id: string) => void;
-    /** Absent unless the results still wait for an accept. */
     onToggleExcluded?: (id: string) => void;
   }
 
@@ -67,6 +63,7 @@
     <ArenaVerdictPill verdict={finding.verdict} />
     {#if mergedInto}<span class="faint">into <span class="mono">{mergedInto}</span></span>{/if}
     <span class="rlevel lv-{severityKey(sev)}"><i></i>{sev}</span>
+    {#if finding.pre_existing}<span class="arena-pill arena-pill--pre-existing" title="A real bug this change did not introduce">Pre-existing</span>{/if}
     {#if regraded}<span class="chip warn">regraded {regraded}</span>{/if}
     {#if accepted}<span class="chip ok">In review</span>{/if}
     {#if !accepted && excluded}<span class="chip">Left out</span>{/if}

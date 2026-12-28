@@ -1,12 +1,7 @@
-import type { ConfigFieldValue, ConfigHubField } from "$lib/types";
+import type { ConfigFieldValue, ConfigHubField } from "$lib/pageTypes";
 
 type BoolField = Extract<ConfigHubField, { kind: "bool" }>;
 
-/**
- * Which card each inbox kind sits in. The engine's catalog is flat; the
- * grouping is a reading aid for this page only, so it lives here rather than in
- * the shared catalog the TUI also reads.
- */
 const KIND_GROUPS: { title: string; kinds: string[] }[] = [
   {
     title: "Reviews",
@@ -19,8 +14,6 @@ const KIND_GROUPS: { title: string; kinds: string[] }[] = [
 
 const OTHER_GROUP = "Other";
 
-/** One inbox kind: whether it is listed in the inbox, and whether it raises a
- * system notification. The engine keeps the two apart, so the page does too. */
 export interface InboxKindRow {
   kind: string;
   label: string;
@@ -34,11 +27,6 @@ export interface InboxGroup {
   rows: InboxKindRow[];
 }
 
-/**
- * Group the engine's `inbox.show.*` / `inbox.notify.*` fields by kind. A kind
- * this table does not name goes to a trailing "Other" group, so a kind the
- * engine adds later still gets a switch.
- */
 export function groupInboxFields(fields: ConfigHubField[]): InboxGroup[] {
   const rows = new Map<string, InboxKindRow>();
   for (const field of fields) {
@@ -49,8 +37,6 @@ export function groupInboxFields(fields: ConfigHubField[]): InboxGroup[] {
     const row = rows.get(kind) ?? { kind, label: field.label, description: "", show: null, notify: null };
     if (which === "show") row.show = field;
     else row.notify = field;
-    // The engine words each description for its own switch ("Show when…",
-    // "Notify when…"); the row names the event once, so strip the verb.
     if (!row.description) {
       const event = field.description.replace(/^(Show|Notify) when /, "");
       row.description = event.charAt(0).toUpperCase() + event.slice(1);
@@ -81,16 +67,10 @@ export function inboxOnCount(groups: InboxGroup[]): { on: number; total: number 
   return { on: all.filter((f) => f.value).length, total: all.length };
 }
 
-/** Whether the group's All/None button turns everything on (some switch is off)
- * or everything off (every switch is on). */
 export function groupAllOn(group: InboxGroup): boolean {
   return switchesOf(group.rows).every((f) => f.value);
 }
 
-/**
- * The patches that bring every switch in the group to `value`. Only switches
- * that differ are sent: each patch is a config write and a snapshot rebuild.
- */
 export function groupPatches(group: InboxGroup, value: boolean): [string, ConfigFieldValue][] {
   return switchesOf(group.rows)
     .filter((f) => f.value !== value)

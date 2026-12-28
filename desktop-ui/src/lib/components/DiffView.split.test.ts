@@ -1,22 +1,22 @@
 import { describe, expect, it } from "bun:test";
 import { splitRows } from "$lib/splitRows";
-import type { LineSnapshot } from "$lib/types";
+import type { Line } from "$lib/pageTypes";
 
-const ctx = (oldN: number, newN: number, text = "ctx"): LineSnapshot => ({
+const ctx = (oldN: number, newN: number, text = "ctx"): Line => ({
   old_num: oldN,
   new_num: newN,
   kind: "context",
   text,
   spans: [{ text, color: "" }],
 });
-const add = (newN: number, text = "add"): LineSnapshot => ({
+const add = (newN: number, text = "add"): Line => ({
   old_num: null,
   new_num: newN,
   kind: "add",
   text,
   spans: [{ text, color: "" }],
 });
-const del = (oldN: number, text = "del"): LineSnapshot => ({
+const del = (oldN: number, text = "del"): Line => ({
   old_num: oldN,
   new_num: null,
   kind: "del",
@@ -26,7 +26,6 @@ const del = (oldN: number, text = "del"): LineSnapshot => ({
 
 describe("splitRows", () => {
   it("pairs equal-length del/add runs (modify pair)", () => {
-    // 2 context + 2 del + 2 add → 4 rows (2 ctx + 2 paired)
     const rows = splitRows([
       ctx(1, 1),
       ctx(2, 2),
@@ -46,7 +45,6 @@ describe("splitRows", () => {
   });
 
   it("handles a mixed run with extra adds", () => {
-    // 1 del + 2 add → 2 rows: row0 = (del, add); row1 = (null, add)
     const rows = splitRows([del(1), add(1), add(2)]);
     expect(rows.length).toBe(2);
     expect(rows[0].left?.kind).toBe("del");

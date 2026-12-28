@@ -1,16 +1,23 @@
 <script lang="ts">
+  import { getNavigator } from "$lib/nav/navigator";
+  import { openSettings as openSettingsPage } from "$lib/nav/entryPoints";
   import { app } from "$lib/stores/app.svelte";
+  import { pageView } from "$lib/stores/pageView.svelte";
+  import { tabsResource } from "$lib/stores/tabsResource.svelte";
+  import { projectsResource } from "$lib/stores/projectsResource.svelte";
   import { openPrUrlModal } from "$lib/stores/prUrlModal.svelte";
   import { startWindowDrag } from "$lib/windowDrag";
   import { openExternalUrl } from "$lib/openExternalUrl";
   import AppMark from "$lib/components/AppMark.svelte";
 
+  const nav = getNavigator();
+
   interface Props {
-    /** When true, render as a dismissible layer over an active review. */
     overlay?: boolean;
+    inShell?: boolean;
   }
 
-  const { overlay = false }: Props = $props();
+  const { overlay = false, inShell = false }: Props = $props();
 
   let prUrl = $state("");
   let prUrlInput: HTMLInputElement | null = $state(null);
@@ -21,7 +28,7 @@
     if (prUrlInput) prUrl = prUrlInput.value;
   }
 
-  const projects = $derived(app.snapshot?.projects ?? []);
+  const projects = $derived(projectsResource.projects);
   let selectedProjectId = $state<string>("");
   let branchName = $state<string>("");
 
@@ -52,8 +59,8 @@
 
   const hasActiveReview = $derived(
     overlay ||
-      (app.snapshot?.tabs?.length ?? 0) > 0 ||
-      (app.snapshot?.files.length ?? 0) > 0,
+      tabsResource.tabs.length > 0 ||
+      (pageView.current?.files.length ?? 0) > 0,
   );
 
   function backToReview() {
@@ -65,12 +72,12 @@
   }
 
   function openSettings() {
-    app.setMainView("settings");
+    void openSettingsPage(nav);
     app.showEmptyState = false;
   }
 
   function openUninstall() {
-    app.openSettings("uninstall");
+    void openSettingsPage(nav, "uninstall");
     app.showEmptyState = false;
   }
 
@@ -80,17 +87,19 @@
     }
   }
 
-  const rootClass = $derived(
-    overlay
-      ? "h-full flex flex-col bg-bg text-fg"
-      : "h-screen flex flex-col bg-bg text-fg",
-  );
+  function rootClassFor(): string {
+    if (overlay) return "h-full flex flex-col bg-bg text-fg";
+    if (inShell) return "h-full flex flex-1 flex-col min-w-0 bg-bg text-fg";
+    return "h-screen flex flex-col bg-bg text-fg";
+  }
+
+  const rootClass = $derived(rootClassFor());
 </script>
 
 <svelte:window onkeydown={dismiss} />
 
-<div class={rootClass}>
-  <!-- Minimal top bar -->
+<div class={rootClass} data-testid="welcome">
+  {#if !inShell}
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <header
     class="titlebar-drag h-11 px-4 border-b border-hairline bg-ink-870 flex items-center gap-2 shrink-0"
@@ -110,9 +119,9 @@
       </button>
     {/if}
   </header>
+  {/if}
 
   <div class="flex flex-1 min-h-0">
-    <!-- Left sidebar with hints -->
     <aside class="w-60 shrink-0 bg-surface border-r border-hairline p-3">
       <div class="text-[11px] uppercase tracking-wider text-muted px-2 mb-2">Recents</div>
       <div class="text-xs text-muted px-2 py-1.5">No reviews yet</div>
@@ -156,7 +165,6 @@
       </button>
     </aside>
 
-    <!-- Main welcome -->
     <main class="flex-1 flex items-center justify-center p-8 overflow-y-auto">
       <div class="max-w-2xl w-full">
         <div class="mb-10">
@@ -193,7 +201,6 @@
           </button>
         </div>
 
-        <!-- Paste field -->
         <div class="rounded-xl border border-border bg-surface p-3 flex items-center gap-3 mb-8 min-w-0">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="shrink-0 text-muted"><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/></svg>
           <input
@@ -216,7 +223,6 @@
           </button>
         </div>
 
-        <!-- Open a specific branch in a known project -->
         {#if projects.length > 0}
           <div class="rounded-xl border border-border bg-surface p-4 mb-8">
             <div class="flex items-center gap-3 mb-3">

@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { mergeFindingReplies } from "./findingReplies";
-import type { FindingResponseSnapshot, FlatFinding, ThreadMessage, ThreadSnapshot } from "./types";
+import type { FindingResponseView, FlatFinding, ThreadMessage, ThreadView } from "./pageTypes";
 
-function response(over: Partial<FindingResponseSnapshot>): FindingResponseSnapshot {
+function response(over: Partial<FindingResponseView>): FindingResponseView {
   return {
     id: "r1",
     author: "AI",
@@ -16,12 +16,12 @@ function response(over: Partial<FindingResponseSnapshot>): FindingResponseSnapsh
   };
 }
 
-function finding(responses: FindingResponseSnapshot[]): FlatFinding {
+function finding(responses: FindingResponseView[]): FlatFinding {
   return { id: "f1", responses } as FlatFinding;
 }
 
-function thread(replies: Partial<ThreadMessage>[]): ThreadSnapshot {
-  return { id: "t1", replies: replies as ThreadMessage[] } as ThreadSnapshot;
+function thread(replies: Partial<ThreadMessage>[]): ThreadView {
+  return { id: "t1", replies: replies as ThreadMessage[] } as ThreadView;
 }
 
 describe("mergeFindingReplies", () => {

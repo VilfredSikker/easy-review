@@ -15,6 +15,7 @@
       { file: 'installation.html', title: 'Installation' },
       { file: 'quick-start.html', title: 'Quick Start' },
       { file: 'mcp.html', title: 'MCP Server Setup' },
+      { file: 'pr-bot.html', title: 'PR Bot (GitHub Action)' },
       { file: 'herdr.html', title: 'Herdr Integration' }
     ]},
     { section: 'Core Concepts', pages: [

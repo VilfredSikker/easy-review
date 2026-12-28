@@ -6,7 +6,7 @@ import {
   jobsForTab,
 } from "./runningJobs";
 import type { ArenaRunSummary } from "./types/arena";
-import type { BackgroundTaskSnapshot, TabSummary } from "./types";
+import type { BackgroundTask, TabSummary } from "./pageTypes";
 
 const NOW = 1_000_000;
 
@@ -23,7 +23,7 @@ const tab = (p: Partial<TabSummary>): TabSummary => ({
   ...p,
 });
 
-const task = (p: Partial<BackgroundTaskSnapshot>): BackgroundTaskSnapshot => ({
+const task = (p: Partial<BackgroundTask>): BackgroundTask => ({
   id: "1",
   kind: "review",
   label: "Review",

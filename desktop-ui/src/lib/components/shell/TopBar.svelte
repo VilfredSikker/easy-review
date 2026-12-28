@@ -1,5 +1,8 @@
 <script lang="ts">
   import { app } from "$lib/stores/app.svelte";
+  import { pageView } from "$lib/stores/pageView.svelte";
+  import { sourceOfView } from "$lib/diffSource";
+  import { tabsResource } from "$lib/stores/tabsResource.svelte";
   import { layoutPanels } from "$lib/stores/layoutPanels.svelte";
   import { resolveContextIdentity, resolveContextTitle } from "$lib/contextIdentity";
   import { deriveLiveIndicator } from "$lib/liveIndicator";
@@ -7,19 +10,13 @@
   import { reviewRing } from "$lib/runningPill";
   import RunningPill from "./RunningPill.svelte";
 
-  /** Review window top bar: breadcrumb with base and line counters, Live, the
-   *  running-AI pill and the reviewed ring. */
-  const snapshot = $derived(app.snapshot);
-  const activeTab = $derived(
-    snapshot?.tabs.find((t) => t.is_active) ?? snapshot?.tabs[snapshot?.active_tab ?? 0],
-  );
+  const snapshot = $derived(pageView.current);
+  const activeTab = $derived(tabsResource.activeTab ?? undefined);
   const crumb = $derived(resolveContextTitle(snapshot));
   const identity = $derived(resolveContextIdentity(snapshot));
 
-  // Whole-diff counts from the engine, so a file filter never shrinks them.
   const totalStat = $derived(snapshot?.diff_stats?.total ?? { additions: 0, deletions: 0 });
   const codeStat = $derived(snapshot?.diff_stats?.code ?? totalStat);
-  /** Only worth a second pair when tests/generated/docs actually moved the number. */
   const showCode = $derived(
     codeStat.additions !== totalStat.additions || codeStat.deletions !== totalStat.deletions,
   );
@@ -31,9 +28,8 @@
     else void app.cmd("clear_filter");
   }
 
-  const mode = $derived(snapshot?.mode ?? "branch");
   const isPrView = $derived(
-    activeTab?.kind === "remote_pr" || mode === "pr" || (mode === "tour" && snapshot?.tour?.scope === "pr"),
+    activeTab?.kind === "remote_pr" || sourceOfView(snapshot) === "pr",
   );
   const live = $derived(
     deriveLiveIndicator({ isPrView, diffStale: snapshot?.diff_stale, branch: identity.branch ?? "" }),
@@ -46,7 +42,6 @@
 
   const ring = $derived(reviewRing(snapshot?.reviewed_count ?? 0, snapshot?.total_count ?? 0));
 
-  /** Remote PR diffs come from GitHub, so only local views can re-base. */
   const canChangeBase = $derived(activeTab?.kind !== "remote_pr");
   let editingBase = $state(false);
   let baseDraft = $state("");
@@ -61,11 +56,11 @@
     editingBase = false;
     if (!draft || draft === identity.base) return;
     try {
-      await app.cmd("change_base", { branch: draft });
-      app.showToast("success", `Now diffing against ${draft}`);
-    } catch (e) {
-      app.showToast("error", `Change base failed: ${e}`);
+      await app.cmd("change_base", { branch: draft }, { throwOnError: true });
+    } catch {
+      return;
     }
+    app.showToast("success", `Now diffing against ${draft}`);
   }
 
   function handleBaseKey(e: KeyboardEvent) {
@@ -75,7 +70,7 @@
 </script>
 
 <header
-  class="flex h-[42px] min-w-0 shrink-0 items-center gap-2.5 border-b border-line px-3.5"
+  class="@container flex h-[42px] min-w-0 shrink-0 items-center gap-2.5 border-b border-line px-3.5"
   data-testid="top-bar"
 >
   <button
@@ -91,17 +86,17 @@
     </svg>
   </button>
 
-  <nav class="flex min-w-0 flex-1 items-center gap-2 whitespace-nowrap" aria-label="Breadcrumb">
+  <nav class="flex min-w-0 flex-1 items-center gap-2 overflow-hidden whitespace-nowrap" aria-label="Breadcrumb">
     {#if crumb.repo}
-      <span class="text-fg-3 max-[520px]:hidden" data-testid="crumb-repo">{crumb.repo}</span>
-      <span class="text-muted max-[520px]:hidden" aria-hidden="true">/</span>
+      <span class="text-fg-3 @max-[520px]:hidden" data-testid="crumb-repo">{crumb.repo}</span>
+      <span class="text-muted @max-[520px]:hidden" aria-hidden="true">/</span>
     {/if}
     {#if crumb.prNumber != null}
-      <span class="font-mono text-[12px] text-fg-3 max-[520px]:hidden">#{crumb.prNumber}</span>
+      <span class="font-mono text-[12px] text-fg-3 @max-[520px]:hidden">#{crumb.prNumber}</span>
     {/if}
     <span class="min-w-0 truncate font-medium text-fg" data-testid="crumb-title">{crumb.title}</span>
 
-    <span class="inline-flex shrink-0 items-center gap-1.5 text-[11.5px] max-[880px]:hidden" data-testid="crumb-stat">
+    <span class="inline-flex shrink-0 items-center gap-1.5 text-[11.5px] @max-[760px]:hidden" data-testid="crumb-stat">
       {#if identity.base}
         <span class="text-muted">base</span>
         {#if editingBase}
@@ -133,10 +128,10 @@
       {#if totalStat.additions > 0 || totalStat.deletions > 0}
         <span class="font-mono"><span class="text-add-fg">+{totalStat.additions}</span> <span class="text-del-fg">−{totalStat.deletions}</span></span>
         {#if showCode}
-          <span class="text-muted" aria-hidden="true">·</span>
+          <span class="text-muted @max-[960px]:hidden" aria-hidden="true">·</span>
           <button
             type="button"
-            class="inline-flex items-center gap-1.5 rounded px-1 font-mono hover:bg-hover {codeFilterActive ? 'bg-hover ring-1 ring-hairline' : ''}"
+            class="inline-flex items-center gap-1.5 rounded px-1 font-mono hover:bg-hover @max-[960px]:hidden {codeFilterActive ? 'bg-hover ring-1 ring-hairline' : ''}"
             aria-pressed={codeFilterActive}
             title={codeFilterActive
               ? "Showing code files only — click to clear the filter"
@@ -159,7 +154,7 @@
     data-state={live.state}
   >
     <i class="h-1.5 w-1.5 rounded-full {liveDot[live.state]}" aria-hidden="true"></i>
-    <span class="max-w-[260px] truncate max-[880px]:hidden">{live.label}</span>
+    <span class="max-w-[260px] truncate @max-[860px]:hidden">{live.label}</span>
   </span>
 
   <RunningPill />
@@ -182,6 +177,6 @@
         stroke-dasharray="{ring.arc} {ring.circumference}"
       />
     </svg>
-    <span class="max-[520px]:hidden">{ring.label}</span>
+    <span class="@max-[520px]:hidden">{ring.label}</span>
   </span>
 </header>

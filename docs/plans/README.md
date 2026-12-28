@@ -14,6 +14,7 @@ itself. When a plan and the code disagree, the code wins.
 | [plan-comments.md](plan-comments.md) | Comment system (questions + GitHub sync) |
 | [plan-commit-history.md](plan-commit-history.md) | History diff mode |
 | [plan-expert-review-agents.md](plan-expert-review-agents.md) | Domain expert review agents |
+| [plan-engine-drain-waves-3-5.md](plan-engine-drain-waves-3-5.md) | Engine drain waves 3 to 5: sinks, lifts, deleting er-engine (ADR 0102) |
 | [plan-features.md](plan-features.md) | Early feature roadmap |
 | [plan-flat-diff-view-review.md](plan-flat-diff-view-review.md) | Desktop flat diff view |
 | [plan-performance.md](plan-performance.md) | Large-diff performance work |

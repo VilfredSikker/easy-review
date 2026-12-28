@@ -4,16 +4,8 @@ import globals from "globals";
 import tseslint from "typescript-eslint";
 import classCohesion from "./scripts/eslint-rules/class-cohesion.js";
 import moduleCohesion from "./scripts/eslint-rules/module-cohesion.js";
-
-// Lint is a gate, in two tiers (docs/adr/0038-lint-is-a-ratcheted-gate.md):
-//
-// - error: correctness, best practice and this repo's conventions. Violations
-//   that predate the gate are recorded in eslint-suppressions.json (ESLint bulk
-//   suppressions); new code must be clean. Fixing a baselined site means
-//   running `bun run lint:prune` so the baseline shrinks with it.
-// - warn: maintainability signals (complexity, nesting, cohesion). Counted per
-//   file and rule against eslint-warning-budget.json by `bun run lint`; a change
-//   may not raise a count, and lowering one means `bun run lint:prune`.
+import noEffect from "./scripts/eslint-rules/no-effect.js";
+import noModuleState from "./scripts/eslint-rules/no-module-state.js";
 
 const hexClass = String.raw`/(^|[\s:])[a-z-]+-\[#[0-9a-fA-F]{3,8}\]/`;
 const hexMessage =
@@ -21,7 +13,6 @@ const hexMessage =
 const snakeArgMessage =
   "Tauri command args are camelCase in JS; a snake_case key silently binds to None on the Rust side.";
 
-/** Conventions from desktop-ui/agent.md, expressed as AST selectors. */
 const projectRestrictions = [
   {
     selector: `SvelteAttribute[key.name='class'] SvelteLiteral[value=${hexClass}]`,
@@ -39,17 +30,46 @@ const projectRestrictions = [
   },
 ];
 
-/** Local rules with no off-the-shelf equivalent. */
+const navigatorOnlyCalls = [
+  {
+    selector: "CallExpression[callee.name=/^(goto|preloadCode)$/]",
+    message: "Navigate through the Navigator. goto and preloadCode are called only inside createNavigator (ADR 0161).",
+  },
+  {
+    selector: "Property > Identifier.key[name='invalidateAll']",
+    message: "Nothing reruns a load (ADR 0161).",
+  },
+];
+
+const stateImport = {
+  name: "$app/state",
+  message: "Only route files read the page (ADR 0161). Take a getter or the Navigator from context.",
+};
+const navigationImport = {
+  name: "$app/navigation",
+  message: "Only the root layout imports $app/navigation, to build the Navigator (ADR 0161).",
+};
+const loadImports = {
+  name: "$app/navigation",
+  importNames: ["invalidate", "invalidateAll", "refreshAll", "preloadData"],
+  message: "Loads and preloads never run code nobody asked for (ADR 0161).",
+};
+
 const er = {
   rules: {
     "module-cohesion": moduleCohesion,
     "class-cohesion": classCohesion,
+    "no-effect": noEffect,
+    "no-module-state": noModuleState,
   },
 };
 
 export default tseslint.config(
   {
-    ignores: ["node_modules", "dist", "storybook-static", ".tmp"],
+    ignores: ["node_modules", "dist", "storybook-static", ".tmp", ".svelte-kit"],
+  },
+  {
+    ignores: ["src/lib/protocol/generated/**", "src/lib/types.ts"],
   },
   {
     linterOptions: {
@@ -78,14 +98,11 @@ export default tseslint.config(
     },
   },
 
-  // ── error tier: correctness, best practice, project conventions ──────────
   {
     rules: {
-      // TypeScript already reports undefined names; no-undef misfires on
-      // type-only names, ambient globals and Svelte 5 runes.
+      // ADR 0038
       "no-undef": "off",
 
-      // Correctness
       eqeqeq: ["error", "smart"],
       "array-callback-return": "error",
       "default-case-last": "error",
@@ -103,13 +120,7 @@ export default tseslint.config(
       radix: "error",
       "no-console": ["error", { allow: ["warn", "error", "info", "debug"] }],
       "no-unmodified-loop-condition": "error",
-      // Probed and left off, because every hit was an idiom they misread:
-      // no-return-assign (`onclick={() => (open = false)}`),
-      // no-promise-executor-return (`new Promise((r) => requestAnimationFrame(r))`),
-      // svelte/no-top-level-browser-globals (a Tauri webview has no SSR, so
-      // top-level `window` is always defined).
 
-      // Readability / idiom
       curly: ["error", "multi-line"],
       "no-else-return": "error",
       "no-lonely-if": "error",
@@ -122,7 +133,6 @@ export default tseslint.config(
       "prefer-object-has-own": "error",
       yoda: "error",
 
-      // TypeScript
       "@typescript-eslint/no-explicit-any": "error",
       "@typescript-eslint/no-unused-vars": [
         "error",
@@ -134,8 +144,7 @@ export default tseslint.config(
           ignoreRestSiblings: true,
         },
       ],
-      // Off: a bare read (`diffFileCollapse.revision;`) is how a Svelte 5
-      // effect or $derived.by subscribes to state it does not otherwise use.
+      // ADR 0038
       "@typescript-eslint/no-unused-expressions": "off",
       "@typescript-eslint/consistent-type-imports": [
         "error",
@@ -149,7 +158,6 @@ export default tseslint.config(
       ],
       "@typescript-eslint/prefer-for-of": "error",
 
-      // Svelte
       "svelte/no-at-html-tags": "error",
       "svelte/prefer-svelte-reactivity": "error",
       "svelte/no-unused-svelte-ignore": "error",
@@ -172,12 +180,41 @@ export default tseslint.config(
       "svelte/shorthand-directive": "error",
       "svelte/valid-compile": "error",
 
-      // Project conventions (desktop-ui/agent.md)
+      "no-restricted-syntax": ["error", ...projectRestrictions],
+      "no-restricted-imports": ["error", { paths: [stateImport, navigationImport] }],
+    },
+  },
+  {
+    files: ["src/routes/**", "src/lib/nav/**"],
+    rules: { "no-restricted-syntax": ["error", ...projectRestrictions, ...navigatorOnlyCalls] },
+  },
+  {
+    files: ["src/routes/**"],
+    rules: { "no-restricted-imports": ["error", { paths: [navigationImport] }] },
+  },
+  {
+    files: ["src/routes/+layout.svelte"],
+    rules: { "no-restricted-imports": ["error", { paths: [loadImports] }] },
+  },
+  {
+    files: ["src/routes/spike/**"],
+    rules: {
+      "no-restricted-imports": ["error", { paths: [loadImports] }],
       "no-restricted-syntax": ["error", ...projectRestrictions],
     },
   },
   {
-    // Svelte props destructure with `let`; svelte/prefer-const understands runes.
+    files: ["src/lib/**"],
+    rules: {
+      // ADR 0038
+      "svelte/no-navigation-without-resolve": "off",
+      "no-restricted-imports": [
+        "error",
+        { patterns: [{ group: ["$app", "$app/*"], message: "src/lib imports nothing from SvelteKit (ADR 0161)." }] },
+      ],
+    },
+  },
+  {
     files: ["**/*.svelte", "**/*.svelte.ts", "**/*.svelte.js"],
     rules: {
       "prefer-const": "off",
@@ -185,24 +222,16 @@ export default tseslint.config(
     },
   },
   {
-    // Dev CLIs print to stdout by design, and the dev loggers are the one
-    // place app code reaches console.log (gated by ER_LOG groups).
     files: ["scripts/**", "src/lib/dev/log.ts", "src/lib/arena/log.ts"],
     rules: { "no-console": "off" },
   },
   {
-    // The one markdown renderer: markdown.ts escapes every text run before it
-    // reaches {@html}. New {@html} anywhere else stays an error.
+    // ADR 0038
     files: ["src/lib/components/ui/MarkdownText.svelte"],
     rules: { "svelte/no-at-html-tags": "off" },
   },
 
-  // ── warn tier: maintainability budget (eslint-warning-budget.json) ────────
   {
-    // A file or class is flagged when its code falls into groups that never
-    // reference each other, and the warning names the groups: that list is the
-    // split (scripts/eslint-rules/). There is deliberately no file-length cap,
-    // because a length cap splits one coherent idea across two files.
     plugins: { er },
     rules: {
       "er/module-cohesion": ["warn", { maxGroups: 2, minGroupLines: 60 }],
@@ -216,8 +245,23 @@ export default tseslint.config(
     },
   },
   {
-    // Tests and stories probe shapes loosely, stub freely, and group by
-    // describe block rather than by responsibility.
+    files: [
+      "src/routes/**",
+      "src/lib/nav/**",
+      "src/lib/backend/**",
+      "src/lib/devlog/**",
+      "src/lib/components/repoHome/**",
+      "src/lib/repoHome/**",
+      "src/lib/diffList/**",
+      "src/lib/testing/**",
+      "src/lib/stores/{diffNav,diffScroll,diffFileCollapse,expandedLines,referenceHighlight,diffSelection,lineCommits,findingsVisibility}.svelte.ts",
+    ],
+    rules: {
+      "er/no-effect": "error",
+      "er/no-module-state": "error",
+    },
+  },
+  {
     files: ["**/*.test.ts", "src/lib/stories/**"],
     rules: {
       "@typescript-eslint/no-non-null-assertion": "off",

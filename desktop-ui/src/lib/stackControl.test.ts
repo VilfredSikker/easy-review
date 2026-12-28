@@ -8,9 +8,9 @@ import {
   stackTitle,
   stackUnknown,
 } from "./stackControl";
-import type { StackLayerSnapshot, StackSnapshot } from "./types";
+import type { StackLayerView, StackView } from "./pageTypes";
 
-function layer(over: Partial<StackLayerSnapshot> = {}): StackLayerSnapshot {
+function layer(over: Partial<StackLayerView> = {}): StackLayerView {
   return {
     branch: "feat/auth",
     pr_number: 41,
@@ -23,7 +23,7 @@ function layer(over: Partial<StackLayerSnapshot> = {}): StackLayerSnapshot {
   };
 }
 
-function stack(over: Partial<StackSnapshot> = {}): StackSnapshot {
+function stack(over: Partial<StackView> = {}): StackView {
   const layers = over.layers ?? [
     layer({ branch: "feat/ui", pr_number: 43, state: "open" }),
     layer({
@@ -38,7 +38,6 @@ function stack(over: Partial<StackSnapshot> = {}): StackSnapshot {
   return {
     trunk: "main",
     layers,
-    // Top-of-stack first, so `feat/api` sits at position 2 of 3.
     position: 2,
     size: layers.length,
     unavailable: null,
@@ -91,13 +90,10 @@ describe("stackRows", () => {
         size: 3,
       }),
     );
-    // No PR yet — nothing to open.
     expect(rows[0].selectable).toBe(false);
     expect(rows[0].pr_ref).toBe("");
-    // Currently viewing — not "another" layer.
     expect(rows[1].selectable).toBe(false);
     expect(rows[2].selectable).toBe(true);
-    // The trunk is never selectable.
     expect(rows[3].selectable).toBe(false);
   });
 
@@ -209,7 +205,6 @@ describe("shouldShowStackControl", () => {
 
   it("offers the control before the first lookup only where the PR list shows a stack", () => {
     const unknown = stack({ layers: [], size: 0, position: null });
-    // A PR with no stack keeps its header quiet: no placeholder to click away.
     expect(shouldShowStackControl(unknown)).toBe(false);
     expect(shouldShowStackControl({ ...unknown, likely_stacked: true })).toBe(true);
   });

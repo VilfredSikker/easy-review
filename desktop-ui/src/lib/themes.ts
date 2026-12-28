@@ -1,46 +1,22 @@
-/**
- * Desktop port of the shared theme system (mirrors
- * `crates/er-tui/src/ui/themes.rs` and the design's `theme-tokens.js`).
- *
- * Each theme is a pure data swap of role tokens; every value the desktop UI
- * needs that isn't a raw token (borders, diff backgrounds, selection) is
- * *derived* from the tokens by alpha-compositing over the canvas, so adding or
- * editing a theme touches data alone.
- *
- * Themes override the CSS custom properties declared in `app.css` (`@theme`
- * block) on the document root, so every Tailwind utility and semantic alias
- * (`--color-bg`, `--color-card`, …) follows the active theme. The
- * `--color-ink-*` ladder is interpolated from the theme's four anchor surfaces
- * (bg → surface → panel → border) so intermediate shades stay consistent for
- * light and dark palettes alike.
- */
-
 import { DEFAULT_SYNTAX_THEME_ID } from "./syntaxThemes";
 
 export interface AppTheme {
   name: string;
-  /** True for light palettes — drives `color-scheme` on the root element. */
   light: boolean;
-  /** Shiki theme id from `syntaxThemes.ts` used for diff syntax highlighting. */
   syntaxThemeId: string;
 
-  // Background layer
-  /** Canvas beneath the app frame — one step deeper than `bg`. */
   ground: string;
   bg: string;
   surface: string;
   panel: string;
   border: string;
-  /** Hairline divider, fainter than `border` (which maps to the prototype's line2). */
   line: string;
 
-  // Text layer (textBright is always the strongest body color)
   text: string;
   textBright: string;
   textDim: string;
   textMuted: string;
 
-  // Accent layer
   accent: string;
   onAccent: string;
   blue: string;
@@ -51,22 +27,17 @@ export interface AppTheme {
   purple: string;
   orange: string;
 
-  // Diff layer
   addBg: string;
   addText: string;
   delBg: string;
   delText: string;
   hunkBg: string;
-  /** Opaque background under a changed-word highlight box on an add line. */
   addChangedBg: string;
-  /** Opaque background under a changed-word highlight box on a del line. */
   delChangedBg: string;
 
-  // Interactive layer
   selectedBg: string;
 }
 
-/** Raw role tokens for one theme — hex strings mirror `theme-tokens.js`. */
 interface ThemeTokens {
   name: string;
   light: boolean;
@@ -75,7 +46,6 @@ interface ThemeTokens {
   bg1: string;
   bg2: string;
   bg3: string;
-  /** Hairline border; may carry an 8-digit alpha suffix (e.g. `ffffff26`). */
   line2: string;
   tx: string;
   tx2: string;
@@ -105,7 +75,6 @@ function rgbToHex([r, g, b]: [number, number, number]): string {
   return `#${[r, g, b].map((v) => Math.round(v).toString(16).padStart(2, "0")).join("")}`;
 }
 
-/** Composite a (possibly 8-digit) hex `fg` over an opaque `bg`. */
 function over(fg: string, bg: string): string {
   const h = fg.replace("#", "");
   const a = h.length >= 8 ? parseInt(h.slice(6, 8), 16) / 255 : 1;
@@ -118,7 +87,6 @@ function over(fg: string, bg: string): string {
   ]);
 }
 
-/** Composite `fg` at explicit opacity `t` over an opaque `bg`. */
 function overAt(fg: string, t: number, bg: string): string {
   const f = hexToRgb(fg);
   const b = hexToRgb(bg);
@@ -129,23 +97,11 @@ function overAt(fg: string, t: number, bg: string): string {
   ]);
 }
 
-/**
- * Opacity of the intra-line "changed word" highlight box (`--color-wd-*-bg`),
- * composited over the add/del line background. Single-sourced here so the CSS
- * var, the derived `addChangedBg`/`delChangedBg` anchors, and the syntax
- * contrast corrector (`diffContrast.ts`) all agree on the same background.
- */
 export const WORD_DIFF_HIGHLIGHT_ALPHA = 0.3;
 
-/** Opacity of the add/del line tint composited over the canvas. */
+// ADR 0176
 const DIFF_LINE_ALPHA = 0.15;
 
-/**
- * Ground and line are derived, not authored per theme (ADR 0030): ground
- * recedes from the canvas toward black (barely on light palettes, where a
- * dark ground would read as a different theme), and the hairline is the
- * border pulled back toward the canvas so dividers stay quieter than outlines.
- */
 const GROUND_DEPTH_DARK = 0.5;
 const GROUND_DEPTH_LIGHT = 0.065;
 const HAIRLINE_STRENGTH = 0.55;
@@ -154,11 +110,6 @@ function deriveGround(bg: string, light: boolean): string {
   return mix(bg, "#000000", light ? GROUND_DEPTH_LIGHT : GROUND_DEPTH_DARK);
 }
 
-/**
- * Categorical series for per-commit marks (blame stripes, sha chips). Reuses
- * the accent ladder so it follows every theme without new hex; order keeps
- * neighbours maximally distinct in hue.
- */
 export function commitSeriesFor(t: AppTheme): string[] {
   return [t.orange, t.blue, t.purple, t.green, t.cyan, t.yellow];
 }
@@ -207,7 +158,6 @@ function buildTheme(t: ThemeTokens): AppTheme {
 }
 
 const THEME_TOKENS: ThemeTokens[] = [
-  // ── DARK ──────────────────────────────────────────────────────────────
   {
     name: "graphite",
     light: false,
@@ -257,7 +207,6 @@ const THEME_TOKENS: ThemeTokens[] = [
     add: "#76b95f", del: "#ef6151",
   },
 
-  // ── LIGHT ─────────────────────────────────────────────────────────────
   {
     name: "paper",
     light: true,
@@ -283,7 +232,6 @@ const THEME_TOKENS: ThemeTokens[] = [
     add: "#168049", del: "#cc3b39",
   },
 
-  // ── ACCESSIBILITY ───────────────────────────────────────────────────────
   {
     name: "contrast-dark",
     light: false,
@@ -314,7 +262,6 @@ export const APP_THEMES: AppTheme[] = THEME_TOKENS.map(buildTheme);
 
 export const DEFAULT_THEME_NAME = "graphite";
 
-/** Backward-compat aliases for the retired theme set. */
 const THEME_ALIASES: Record<string, string> = {
   "ocean-depth": "graphite",
   moonlight: "slate",
@@ -326,9 +273,6 @@ const THEME_ALIASES: Record<string, string> = {
   "tokyo-night-day": "paper",
 };
 
-// Single-entry memo: the active theme name is the same for every caller in a
-// frame (one per visible diff row, plus chrome), so this collapses the alias
-// lookup + linear scan to O(1) on the row-render hot path.
 let lastThemeName: string | null | undefined;
 let lastTheme: AppTheme = APP_THEMES[0];
 
@@ -345,7 +289,6 @@ function alpha(hex: string, a: number): string {
   return `rgba(${r},${g},${b},${a})`;
 }
 
-/** Linear blend of two hex colors; t=0 → a, t=1 → b. */
 function mix(a: string, b: string, t: number): string {
   const ra = hexToRgb(a);
   const rb = hexToRgb(b);
@@ -356,10 +299,8 @@ function mix(a: string, b: string, t: number): string {
   ]);
 }
 
-/** CSS custom-property overrides for a theme, keyed by the vars in app.css. */
 export function cssVarsFor(t: AppTheme): Record<string, string> {
   return {
-    // Ink ladder: bg → surface → panel → border → text, interpolated between anchors.
     "--color-ground": t.ground,
     "--color-line": t.line,
     "--color-ink-900": t.bg,
@@ -386,7 +327,6 @@ export function cssVarsFor(t: AppTheme): Record<string, string> {
     "--color-periwinkle": t.purple,
     "--color-periwinkle-soft": alpha(t.purple, 0.14),
 
-    // Accent ladder (semantic accents shared with the TUI palette).
     "--color-action": t.blue,
     "--color-info": t.cyan,
     "--color-success": t.green,
@@ -399,7 +339,6 @@ export function cssVarsFor(t: AppTheme): Record<string, string> {
     "--color-del-bg": t.delBg,
     "--color-del-fg": t.delText,
 
-    // Intra-line "changed word" highlight boxes (composited over the line bg).
     "--color-wd-add-bg": alpha(t.addText, WORD_DIFF_HIGHLIGHT_ALPHA),
     "--color-wd-del-bg": alpha(t.delText, WORD_DIFF_HIGHLIGHT_ALPHA),
 
@@ -407,10 +346,6 @@ export function cssVarsFor(t: AppTheme): Record<string, string> {
     "--color-risk-med": t.yellow,
     "--color-risk-low": t.blue,
 
-    // Annotation kinds, one hue each: comment blue, question purple, note
-    // amber, finding cyan. Findings and questions sit side by side (the
-    // collapsed right rail stacks AI Review over Notes), so they cannot share
-    // purple. The TUI pins the same mapping in themes.rs (ADR 0030).
     "--color-comment": t.blue,
     "--color-question": t.purple,
     "--color-question-surface": alpha(t.purple, 0.04),
@@ -420,6 +355,7 @@ export function cssVarsFor(t: AppTheme): Record<string, string> {
 
     "--color-tree-selected": alpha(t.blue, 0.14),
     "--color-finding": t.cyan,
+    "--color-pre-existing": t.purple,
 
     ...Object.fromEntries(
       commitSeriesFor(t).map((c, i) => [`--color-commit-${i + 1}`, c]),
@@ -431,7 +367,6 @@ export function cssVarsFor(t: AppTheme): Record<string, string> {
     "--color-row-select-edge": alpha(t.blue, 0.55),
     "--color-row-select-accent": t.blue,
 
-    // Fallback CSS-side syntax colors (Shiki spans override these per token).
     "--color-syntax-keyword": t.purple,
     "--color-syntax-type": t.cyan,
     "--color-syntax-fn": t.yellow,
@@ -442,7 +377,6 @@ export function cssVarsFor(t: AppTheme): Record<string, string> {
   };
 }
 
-/** xterm.js theme derived from an app theme (embedded terminal drawer). */
 export function xtermThemeFor(t: AppTheme): Record<string, string> {
   return {
     background: t.surface,
@@ -471,10 +405,6 @@ export function xtermThemeFor(t: AppTheme): Record<string, string> {
 
 let appliedThemeName: string | null = null;
 
-/**
- * Apply a theme by name to the document root. Idempotent per name —
- * safe to call from a reactive effect on every snapshot.
- */
 export function applyTheme(name: string | null | undefined): AppTheme {
   const theme = themeByName(name);
   if (appliedThemeName === theme.name) return theme;
@@ -489,7 +419,6 @@ export function applyTheme(name: string | null | undefined): AppTheme {
   return theme;
 }
 
-/** Syntax theme id for a TUI theme name (used to drive the Shiki worker). */
 export function syntaxThemeIdForTheme(name: string | null | undefined): string {
   return themeByName(name)?.syntaxThemeId ?? DEFAULT_SYNTAX_THEME_ID;
 }

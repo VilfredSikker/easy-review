@@ -1,0 +1,162 @@
+name: Easy Review PR bot
+description: >
+  Review a pull request with the er review flow and post its Confirmed
+  findings as line comments and one summary, edited in place on every push.
+  Run it twice, in two jobs: mode review (no GitHub token, the provider key
+  only), then mode post (the GitHub token, no agent).
+author: VilfredSikker
+branding:
+  icon: eye
+  color: blue
+
+inputs:
+  mode:
+    description: "review: run the review flow and store it. post: post the stored review. Use them in two separate jobs."
+    required: true
+  pr:
+    description: The pull request number.
+    required: false
+    default: ${{ github.event.pull_request.number }}
+  version:
+    description: >
+      The er release to install: empty for the release matching this action's
+      ref, latest, a tag such as v1.0.0, or source to build this action's ref
+      with cargo.
+    required: false
+    default: ""
+  base:
+    description: The ref the pull request merges into. Empty means origin/$GITHUB_BASE_REF.
+    required: false
+    default: ""
+  storage-root:
+    description: The er storage root. Empty means $RUNNER_TEMP/er-storage, fresh in every job.
+    required: false
+    default: ""
+  artifact-name:
+    description: The artifact that carries the stored review from the review job to the post job.
+    required: false
+    default: er-pr-bot-review
+  memory-cache:
+    description: Restore the repository's memory before the review and save it after (review mode).
+    required: false
+    default: "true"
+  claude-code-version:
+    description: The Claude Code CLI version to install for the review agents (review mode). Empty installs none.
+    required: false
+    default: "2.1.353"
+  bot-login:
+    description: The login whose comments are the bot's own (post mode).
+    required: false
+    default: github-actions[bot]
+  github-token:
+    description: The token er posts with (post mode only; never given to the review).
+    required: false
+    default: ${{ github.token }}
+  fail-on-important:
+    description: Fail the post job when the review has an Important Confirmed finding. Agents can write the data this reads, so never use it as a merge gate.
+    required: false
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    - id: setup
+      shell: bash
+      env:
+        MODE: ${{ inputs.mode }}
+        STORAGE_ROOT: ${{ inputs.storage-root }}
+      run: |
+        set -euo pipefail
+        case "$MODE" in
+          review | post) ;;
+          *) echo "::error::mode must be review or post, got '$MODE'"; exit 2 ;;
+        esac
+        root="${STORAGE_ROOT:-$RUNNER_TEMP/er-storage}"
+        mkdir -p "$root/repos"
+        {
+          echo "storage-root=$root"
+          echo "bin-dir=$RUNNER_TEMP/er-bin"
+          echo "agents-dir=$RUNNER_TEMP/er-agents"
+        } >>"$GITHUB_OUTPUT"
+
+    - name: Install er
+      shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+        BIN_DIR: ${{ steps.setup.outputs.bin-dir }}
+      run: bash "$GITHUB_ACTION_PATH/scripts/pr-bot/install-er.sh" "$VERSION" "$BIN_DIR"
+
+    - name: Install the Claude Code CLI
+      if: inputs.mode == 'review' && inputs.claude-code-version != ''
+      shell: bash
+      env:
+        CLAUDE_CODE_VERSION: ${{ inputs.claude-code-version }}
+        AGENTS_DIR: ${{ steps.setup.outputs.agents-dir }}
+      run: npm install --global --no-fund --no-audit --prefix "$AGENTS_DIR" "@anthropic-ai/claude-code@$CLAUDE_CODE_VERSION"
+
+    - name: Restore memory
+      if: inputs.mode == 'review' && inputs.memory-cache == 'true'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      with:
+        path: ${{ steps.setup.outputs.storage-root }}/repos/*/memory.json
+        key: er-memory-v1-${{ github.run_id }}-${{ github.run_attempt }}
+        restore-keys: er-memory-v1-
+
+    - name: Review
+      if: inputs.mode == 'review'
+      shell: bash
+      env:
+        ER: ${{ steps.setup.outputs.bin-dir }}/er
+        ER_STORAGE_ROOT: ${{ steps.setup.outputs.storage-root }}
+        ER_BASE: ${{ inputs.base }}
+        PR: ${{ inputs.pr }}
+        AGENTS_BIN: ${{ steps.setup.outputs.agents-dir }}/bin
+      run: PATH="$AGENTS_BIN:$PATH" bash "$GITHUB_ACTION_PATH/scripts/pr-bot/run-er.sh" review "$PR"
+
+    - id: memory
+      if: always() && inputs.mode == 'review' && inputs.memory-cache == 'true'
+      shell: bash
+      env:
+        ER_STORAGE_ROOT: ${{ steps.setup.outputs.storage-root }}
+      run: |
+        if compgen -G "$ER_STORAGE_ROOT/repos/*/memory.json" >/dev/null; then
+          echo "found=true" >>"$GITHUB_OUTPUT"
+        fi
+
+    - name: Save memory
+      if: always() && steps.memory.outputs.found == 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      with:
+        path: ${{ steps.setup.outputs.storage-root }}/repos/*/memory.json
+        key: er-memory-v1-${{ github.run_id }}-${{ github.run_attempt }}
+
+    - name: Hand the stored review to the post job
+      if: always() && inputs.mode == 'review'
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      with:
+        name: ${{ inputs.artifact-name }}
+        path: ${{ steps.setup.outputs.storage-root }}/repos
+        include-hidden-files: true
+        if-no-files-found: warn
+        retention-days: 1
+        overwrite: true
+
+    - name: Fetch the stored review
+      if: inputs.mode == 'post'
+      continue-on-error: true
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      with:
+        name: ${{ inputs.artifact-name }}
+        path: ${{ steps.setup.outputs.storage-root }}/repos
+
+    - name: Post
+      if: inputs.mode == 'post'
+      shell: bash
+      env:
+        ER: ${{ steps.setup.outputs.bin-dir }}/er
+        ER_STORAGE_ROOT: ${{ steps.setup.outputs.storage-root }}
+        ER_BOT_LOGIN: ${{ inputs.bot-login }}
+        ER_FAIL_ON_IMPORTANT: ${{ inputs.fail-on-important }}
+        GH_TOKEN: ${{ inputs.github-token }}
+        PR: ${{ inputs.pr }}
+      run: bash "$GITHUB_ACTION_PATH/scripts/pr-bot/run-er.sh" post "$PR"

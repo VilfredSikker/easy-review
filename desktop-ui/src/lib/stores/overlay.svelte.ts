@@ -1,5 +1,6 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { browserSuspendForOverlay } from "./browserHost";
+import { browserLeaseAcquire, browserLeaseRelease } from "./browserHost";
+import { leaseOverlay, type OverlayLease } from "./overlayLease";
 
 let nextModalId = 1;
 
@@ -8,23 +9,24 @@ type ModalEntry = {
   onClose: () => void;
 };
 
-/** Blocks the native review-browser webview while app modals are open (z-index cannot cover it). */
 class OverlayStore {
-  #depth = $state(0);
-  /** Plain array — stack changes must not retrigger unrelated Svelte effects. */
+  #depth = 0;
   #modalStack: ModalEntry[] = [];
 
-  get blocksNativeBrowser(): boolean {
-    return this.#depth > 0;
-  }
-
-  /** Call the returned function when the overlay closes. */
-  acquire(): () => void {
+  acquire(): OverlayLease {
     const first = this.#depth === 0;
     this.#depth += 1;
     if (first) void prepareOverlayFocus();
-    return () => {
-      this.#depth = Math.max(0, this.#depth - 1);
+    const lease = leaseOverlay(browserLeaseAcquire, browserLeaseRelease);
+    let released = false;
+    return {
+      ready: lease.ready,
+      release: () => {
+        if (released) return;
+        released = true;
+        this.#depth = Math.max(0, this.#depth - 1);
+        lease.release();
+      },
     };
   }
 
@@ -43,7 +45,6 @@ class OverlayStore {
     return this.#modalStack[this.#modalStack.length - 1]?.id === id;
   }
 
-  /** Invoke the top modal's onClose. Returns true if a modal was dismissed. */
   dismissTopModal(): boolean {
     const top = this.#modalStack[this.#modalStack.length - 1];
     if (!top) return false;
@@ -54,15 +55,10 @@ class OverlayStore {
 
 export const overlay = new OverlayStore();
 
-/**
- * Destroy review child webviews and focus the main window before showing a modal.
- * `hide()` is unreliable on macOS — suspended webviews can still steal clicks/focus.
- */
-export async function prepareOverlayFocus(): Promise<void> {
+export function prepareOverlayFocus(): Promise<void> {
   try {
-    await browserSuspendForOverlay();
-    await getCurrentWindow().setFocus();
+    return getCurrentWindow().setFocus().catch(() => {});
   } catch {
-    // Not running inside Tauri (storybook / tests).
+    return Promise.resolve();
   }
 }

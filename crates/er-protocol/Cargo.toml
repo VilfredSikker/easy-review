@@ -1,0 +1,18 @@
+[package]
+name = "er-protocol"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Wire types between the desktop backend and its frontend, with generated TypeScript"
+publish = false
+
+[dependencies]
+serde.workspace = true
+ts-rs.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

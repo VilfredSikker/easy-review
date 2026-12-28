@@ -5,7 +5,8 @@ import {
   elaborateTitle,
   kindStyle,
   lineRangeLabel,
-  sendToAgentButton,
+  messageDeleteCommand,
+  threadDeleteCommand,
   threadActions,
   type ThreadActionInput,
 } from "./annotationActions";
@@ -28,7 +29,6 @@ describe("card labels", () => {
 
 const base: ThreadActionInput = {
   kind: "comment",
-  synced: false,
   resolved: false,
   promoted: false,
   documentAnchored: false,
@@ -39,17 +39,13 @@ describe("threadActions", () => {
   test("a comment keeps a short row and moves the rest to overflow", () => {
     const a = threadActions(base);
     expect(a.primary).toEqual(["reply", "resolve"]);
-    expect(a.overflow).toEqual(["copy", "push", "edit", "validate", "delete"]);
-  });
-
-  test("a synced comment has nothing to push", () => {
-    expect(threadActions({ ...base, synced: true }).overflow).not.toContain("push");
+    expect(a.overflow).toEqual(["copy", "copyAsPrompt", "edit", "validate", "delete"]);
   });
 
   test("a question carries the AI actions and Promote", () => {
     const a = threadActions({ ...base, kind: "question" });
     expect(a.primary).toEqual(["askAi", "elaborate", "reply", "promote", "delete"]);
-    expect(a.overflow).toEqual(["copy", "promoteNote", "resolve", "edit"]);
+    expect(a.overflow).toEqual(["copy", "copyAsPrompt", "promoteNote", "resolve", "edit"]);
   });
 
   test("Promote is hidden once promoted and on document anchors", () => {
@@ -59,18 +55,21 @@ describe("threadActions", () => {
     expect(doc.overflow).toContain("promoteNote");
   });
 
-  test("an open note can be sent to an agent; nothing else can", () => {
+  test("an open note offers Copy as prompt on the card; every other thread in the overflow", () => {
     expect(threadActions({ ...base, kind: "note" }).primary).toEqual([
       "askAi",
       "elaborate",
       "reply",
-      "sendToAgent",
+      "copyAsPrompt",
       "promote",
       "delete",
     ]);
-    expect(threadActions({ ...base, kind: "question" }).primary).not.toContain("sendToAgent");
-    expect(threadActions(base).primary).not.toContain("sendToAgent");
-    expect(threadActions({ ...base, kind: "note", resolved: true }).primary).not.toContain("sendToAgent");
+    expect(threadActions({ ...base, kind: "note", resolved: true }).overflow).toContain("copyAsPrompt");
+    for (const kind of ["question", "comment"] as const) {
+      const a = threadActions({ ...base, kind });
+      expect(a.primary).not.toContain("copyAsPrompt");
+      expect(a.overflow).toContain("copyAsPrompt");
+    }
   });
 
   test("a note is never pushed and has no promote-to-note", () => {
@@ -105,26 +104,6 @@ describe("threadActions", () => {
   });
 });
 
-describe("sendToAgentButton", () => {
-  test("is disabled on a remote PR tab with the reason", () => {
-    const b = sendToAgentButton({ remotePr: true, running: false });
-    expect(b.disabled).toBe(true);
-    expect(b.title).toContain("remote PR");
-  });
-
-  test("waits while an agent already runs in the tab", () => {
-    const b = sendToAgentButton({ remotePr: false, running: true });
-    expect(b.disabled).toBe(true);
-    expect(b.label).toBe("Agent working…");
-  });
-
-  test("says it takes an agent slot when enabled", () => {
-    const b = sendToAgentButton({ remotePr: false, running: false });
-    expect(b.disabled).toBe(false);
-    expect(b.title).toContain("agent slot");
-  });
-});
-
 describe("AI action tooltips", () => {
   test("Elaborate says it rewrites rather than answers, per kind", () => {
     for (const kind of ["question", "note"] as const) {
@@ -137,5 +116,33 @@ describe("AI action tooltips", () => {
   test("Ask AI answers locally", () => {
     expect(askAiTitle("question")).toContain("answer");
     expect(askAiTitle("note")).toContain("not posted to GitHub");
+  });
+});
+
+describe("delete routing", () => {
+  const you = { kind: "you" as const };
+  const them = { kind: "human" as const };
+  const ai = { kind: "ai" as const };
+
+  test("a posted comment of yours is deleted on GitHub", () => {
+    expect(threadDeleteCommand({ kind: "comment", github_id: 7, root: you })).toBe("delete_github_comment");
+  });
+
+  test("someone else's posted comment cannot be deleted", () => {
+    expect(threadDeleteCommand({ kind: "comment", github_id: 7, root: them })).toBeNull();
+    expect(threadActions({ ...base, kind: "comment", resolved: true, deletable: false }).overflow).not.toContain("delete");
+  });
+
+  test("an unposted comment, a question and a note are deleted locally", () => {
+    expect(threadDeleteCommand({ kind: "comment", github_id: null, root: you })).toBe("delete_thread");
+    expect(threadDeleteCommand({ kind: "question", github_id: null, root: you })).toBe("delete_thread");
+    expect(threadDeleteCommand({ kind: "note", github_id: null, root: you })).toBe("delete_thread");
+  });
+
+  test("on a posted thread, your reply goes to GitHub, an AI reply stays local, another's is not deletable", () => {
+    const posted = { kind: "comment" as const, github_id: 7 };
+    expect(messageDeleteCommand(posted, you)).toBe("delete_github_comment");
+    expect(messageDeleteCommand(posted, ai)).toBe("delete_thread");
+    expect(messageDeleteCommand(posted, them)).toBeNull();
   });
 });

@@ -12,10 +12,8 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** Linear and Vercel bots plus a long human reply: HTML renders, nothing widens the column. */
 export const BotComments: Story = {};
 
-/** The column at its narrowest: tables and code scroll inside their card. */
 export const BotCommentsNarrow: Story = {
   parameters: { viewport: { defaultViewport: "mobile2" } },
 };

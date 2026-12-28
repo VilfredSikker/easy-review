@@ -1,4 +1,6 @@
-import { invoke } from "@tauri-apps/api/core";
+// ADR 0080
+import type { Navigator } from "$lib/nav/navigator";
+import { showPage } from "$lib/nav/entryPoints";
 import { arenaError, arenaLog, arenaWarn } from "$lib/arena/log";
 import { normalizeArenaSnapshot } from "$lib/arena/normalize";
 import {
@@ -9,46 +11,32 @@ import {
   seededVerificationNotice,
 } from "$lib/arena/runKind";
 import { performUnlessSeeded } from "$lib/arena/runAction";
+import type { ArenaStartConfig } from "$lib/arena/types";
+import { asErError } from "$lib/protocol/client";
+import { arenaFailure, isCostRefusal } from "$lib/arena/failure";
+import { LiveReads } from "$lib/arena/liveReads";
 import { app } from "$lib/stores/app.svelte";
+import { pageView } from "$lib/stores/pageView.svelte";
 import { aiReviewFilter } from "$lib/stores/aiReviewFilter.svelte";
 import { acceptFlowFindings, arenaAcceptanceRoute, type FlowAcceptanceOrigin } from "$lib/arenaFlowAcceptance";
 import { captureHistoryFlowOrigin, openArenaHistory } from "$lib/arenaHistory";
 import { refreshOverlayIfCurrent } from "$lib/arenaOverlayRefresh";
 import { importableFindings, runDigest } from "$lib/arena/arenaView";
-import { diffNav } from "$lib/stores/diffNav.svelte";
+import type { DiffLists } from "$lib/diffList/diffLists.svelte";
+import { arenaAdapter } from "$lib/stores/arenaResource.svelte";
+import { tabsResource } from "$lib/stores/tabsResource.svelte";
+import type { TabKey } from "$lib/protocol/generated/TabKey";
+import { reviewFlowAdapter } from "$lib/stores/reviewFlowResource.svelte";
 import type {
   ArenaProgressState,
   ArenaRunDigest,
-  ArenaRunSnapshot,
+  ArenaRunView,
   ArenaRunSummary,
   ArenaScope,
   ReviewerRef,
 } from "$lib/types/arena";
 
 export type ArenaLauncherMode = "arena" | "single";
-export type LauncherReviewerMode = "models" | "agents";
-
-export interface AgentGroupConfig {
-  agent_kind: string;
-  models: ReviewerRef[];
-  title?: string;
-}
-
-export interface ArenaStartConfig {
-  title?: string;
-  /** Run-level lens for a single-agent review, so it files under that agent's label. */
-  agent_kind?: string;
-  mode?: LauncherReviewerMode;
-  reviewers?: ReviewerRef[];
-  agent_groups?: AgentGroupConfig[];
-  scope: ArenaScope;
-  rounds?: number;
-  arbiter?: ReviewerRef;
-  files?: string[];
-  confirm?: boolean;
-  /** Per-run effort override; omit to use global session effort. */
-  effort?: string;
-}
 
 export interface LiveRunEntry {
   runId: string;
@@ -57,12 +45,12 @@ export interface LiveRunEntry {
 }
 
 export interface LiveRunState {
-  snapshot: ArenaRunSnapshot | null;
+  snapshot: ArenaRunView | null;
   progress: ArenaProgressState | null;
 }
 
 export function isArenaRunActive(
-  status: ArenaRunSummary["status"] | ArenaRunSnapshot["run"]["status"],
+  status: ArenaRunSummary["status"] | ArenaRunView["run"]["status"],
 ): boolean {
   if (status === "queued") return true;
   if (typeof status === "object" && status !== null && "running" in status) return true;
@@ -74,38 +62,38 @@ export {
   isSingleReviewRun,
 } from "$lib/arena/runKind";
 
+export type {
+  AgentGroupConfig,
+  ArenaStartConfig,
+  LauncherReviewerMode,
+} from "$lib/arena/types";
+
 class ArenaStore {
+  private readonly liveReads = new LiveReads();
   launcherMode = $state<ArenaLauncherMode>("arena");
   launcherOpen = $state(false);
   runningOpen = $state(false);
   runningMinimized = $state(false);
   overlayOpen = $state(false);
-  /** Live run tracked for progress modal + pill. */
   liveRunId = $state<string | null>(null);
   liveRuns = $state<LiveRunEntry[]>([]);
-  /** Per-run poll state when batching multiple agent arenas. */
   liveRunStates = $state<Record<string, LiveRunState>>({});
-  /** Run shown in results overlay (may be historical). */
   overlayRunId = $state<string | null>(null);
-  /** Flow overlays accept through the bucket-bound flow command. */
   flowAcceptanceOrigin = $state<FlowAcceptanceOrigin | null>(null);
   lastConfig = $state<ArenaStartConfig | null>(null);
-  liveSnapshot = $state<ArenaRunSnapshot | null>(null);
-  overlaySnapshot = $state<ArenaRunSnapshot | null>(null);
+  liveSnapshot = $state<ArenaRunView | null>(null);
+  overlaySnapshot = $state<ArenaRunView | null>(null);
   progress = $state<ArenaProgressState | null>(null);
   layoutMode = $state<"bracket" | "matrix" | "funnel">("matrix");
-  /** Matrix round; null follows the last round of whichever run is open. */
   matrixRound = $state<number | null>(null);
-  /** Findings the reviewer chose to leave out of the import, per run. */
   importExcluded = $state<Record<string, string[]>>({});
-  /** Rounds and survivors per run, filled as runs are loaded (see ArenaRunDigest). */
   digests = $state<Record<string, ArenaRunDigest>>({});
   private overlaySeq = 0;
+  private readonly runTabs = new Map<string, TabKey | null>();
   loading = $state(false);
   runStartedAt = $state<number | null>(null);
 
-  /** @deprecated use liveSnapshot — kept for components not yet migrated */
-  get snapshot(): ArenaRunSnapshot | null {
+  get snapshot(): ArenaRunView | null {
     return this.overlayOpen ? this.overlaySnapshot : this.liveSnapshot;
   }
 
@@ -118,28 +106,22 @@ class ArenaStore {
   }
 
   get summaries(): ArenaRunSummary[] {
-    return app.snapshot?.arena_runs ?? [];
+    return pageView.current?.arena_runs ?? [];
   }
 
-  /** Runs on the current branch (snapshot list is already branch-filtered; keep client filter as guard). */
   get branchSummaries(): ArenaRunSummary[] {
-    const branch = app.snapshot?.branch;
+    const branch = pageView.current?.branch;
     if (!branch) return this.summaries;
     return this.summaries.filter((s) => s.branch_ref === branch);
   }
 
-  /** Active arena runs across ALL tabs (tab-independent background runs). */
   get backgroundRuns(): ArenaRunSummary[] {
-    return app.snapshot?.background_arena_runs ?? [];
+    return pageView.current?.background_arena_runs ?? [];
   }
 
   get hasLiveRun(): boolean {
-    // A background run on any tab keeps the indicator alive after switching
-    // branches — but only while it is genuinely active. Gating on status
-    // (rather than list length) avoids a stale indicator in the brief window
-    // where a run is Complete on disk but not yet pruned from active_run_ids().
     if (this.backgroundRuns.some((s) => isArenaRunActive(s.status))) return true;
-    const id = app.snapshot?.active_arena_run ?? this.liveRunId;
+    const id = pageView.current?.active_arena_run ?? this.liveRunId;
     if (!id) return false;
     const sum = this.summaries.find((s) => s.id === id);
     return sum ? isArenaRunActive(sum.status) : this.runningOpen;
@@ -159,7 +141,7 @@ class ArenaStore {
     if (preset?.length) {
       this.lastConfig = {
         reviewers: preset,
-        scope: scopeFromMode(app.snapshot?.mode),
+        scope: scopeFromMode(pageView.current?.mode),
         rounds: mode === "single" || preset.length < 2 ? 1 : 3,
       };
     }
@@ -184,23 +166,22 @@ class ArenaStore {
     this.loading = true;
     this.lastConfig = config;
     this.liveRunStates = {};
+    const tab = tabsResource.activeKey;
     try {
       const groups = config.agent_groups;
       if (config.mode === "agents" && groups?.length) {
-        const runIds = await invoke<string[]>("arena_start_batch", {
-          req: {
-            scope: config.scope,
-            files: config.files,
-            rounds: config.rounds != null ? Number(config.rounds) : undefined,
-            arbiter: config.arbiter,
-            confirm: config.confirm ?? false,
-            effort: config.effort,
-            groups: groups.map((g) => ({
-              agent_kind: g.agent_kind,
-              models: g.models,
-              title: g.title,
-            })),
-          },
+        const runIds = await arenaAdapter.start({
+          scope: config.scope,
+          files: config.files,
+          rounds: config.rounds != null ? Number(config.rounds) : undefined,
+          arbiter: config.arbiter,
+          confirm: config.confirm ?? false,
+          effort: config.effort,
+          groups: groups.map((g) => ({
+            agent_kind: g.agent_kind,
+            models: g.models,
+            title: g.title,
+          })),
         });
         this.liveRuns = runIds.map((runId, i) => ({
           runId,
@@ -210,49 +191,43 @@ class ArenaStore {
         this.liveRunId = runIds[0] ?? null;
       } else {
         const reviewers = config.reviewers ?? [];
-        const runId = await invoke<string>("arena_start", {
-          req: {
-            title: config.title,
-            reviewers,
-            scope: config.scope,
-            files: config.files,
-            rounds: config.rounds != null ? Number(config.rounds) : undefined,
-            arbiter: config.arbiter,
-            confirm: config.confirm ?? false,
-            agent_kind: config.agent_kind,
-            effort: config.effort,
-          },
+        const [runId] = await arenaAdapter.start({
+          title: config.title,
+          reviewers,
+          scope: config.scope,
+          files: config.files,
+          rounds: config.rounds != null ? Number(config.rounds) : undefined,
+          arbiter: config.arbiter,
+          confirm: config.confirm ?? false,
+          agent_kind: config.agent_kind,
+          effort: config.effort,
         });
+        if (!runId) throw new Error("The arena start named no run");
         this.liveRuns = [{ runId, title: config.title }];
         this.liveRunId = runId;
       }
+      for (const { runId } of this.liveRuns) this.runTabs.set(runId, tab);
       this.runStartedAt = Date.now();
       this.launcherOpen = false;
       this.runningOpen = true;
       this.runningMinimized = false;
       await this.refreshLiveRun();
     } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
+      const failure = arenaFailure(e);
       arenaError("store: startRun failed", e);
       this.launcherOpen = true;
-      if (!msg.includes("exceeds limit")) {
-        app.showToast("error", msg);
+      if (!isCostRefusal(failure)) {
+        app.showToast("error", failure.message);
       }
-      throw e;
+      throw failure;
     } finally {
       this.loading = false;
     }
   }
 
-  /**
-   * Validate the current tab's expert findings: dedupe them, then rule on the
-   * result with one arbiter call. Returns the run id, or null when the experts
-   * produced nothing to validate — in which case the toast says so rather than
-   * a run being started against an empty set.
-   */
   async validateFindings(): Promise<string | null> {
     try {
-      const runId = await invoke<string | null>("arena_validate_findings");
+      const runId = await arenaAdapter.validateFindings();
       if (runId) {
         app.showToast("success", "Validating findings — one arbiter pass");
       } else {
@@ -260,7 +235,7 @@ class ArenaStore {
       }
       return runId;
     } catch (e) {
-      app.showToast("error", e instanceof Error ? e.message : String(e));
+      app.showToast("error", asErError(e).message);
       throw e;
     }
   }
@@ -294,11 +269,11 @@ class ArenaStore {
             flowCommandCompleted = true;
           },
           async (flowOrigin) => normalizeArenaSnapshot(
-            await invoke<ArenaRunSnapshot>("flow_get_run", { erDir: flowOrigin.erDir, runId: flowOrigin.runId }),
+            await reviewFlowAdapter.getRun(flowOrigin.erDir, flowOrigin.runId),
           ),
         );
       } else {
-        n = await invoke<number>("arena_accept_findings", { req: route.request });
+        n = await arenaAdapter.acceptFindings(route.request.run_id, route.request.finding_ids);
       }
       app.showToast("success", `Accepted ${n} finding(s) into Review`);
       if (this.overlayRunId === runId) {
@@ -306,30 +281,26 @@ class ArenaStore {
       }
       return n;
     } catch (e) {
-      // app.cmd already reported the mutation failure. Show errors from route
-      // validation or the follow-up receipt read here.
-      if (route?.kind !== "flow" || !flowCommandAttempted || flowCommandCompleted) {
-        app.showToast("error", e instanceof Error ? e.message : String(e));
+      const reportedByAppCmd = route?.kind === "flow" && flowCommandAttempted && !flowCommandCompleted;
+      if (!reportedByAppCmd) {
+        app.showToast("error", asErError(e).message);
       }
       throw e;
     }
   }
 
-  /** Import a completed single review into managed review.json and focus the Review tab filter. */
-  private async importSingleReviewToTab(runId: string, snap: ArenaRunSnapshot) {
+  private async importSingleReviewToTab(runId: string, snap: ArenaRunView) {
     const label = agentLabelFromSnapshot(snap);
     try {
       const result = await performUnlessSeeded(snap, () =>
-        invoke<number>("arena_accept_findings", {
-          req: { run_id: runId, finding_ids: undefined },
-        }),
+        arenaAdapter.acceptFindings(runId),
       );
       if (result.kind === "readOnlyVerification") {
         app.showToast("info", seededVerificationNotice(snap));
         return;
       }
       const n = result.value;
-      aiReviewFilter.filter = label;
+      if (this.belongsToActiveTab(runId)) aiReviewFilter.filter = label;
       if (n > 0) {
         app.showToast(
           "success",
@@ -341,11 +312,17 @@ class ArenaStore {
       arenaLog("store: single review imported to Review tab", { runId, label, n });
     } catch (e) {
       arenaError("store: importSingleReviewToTab failed", e);
-      app.showToast("error", e instanceof Error ? e.message : String(e));
+      app.showToast("error", asErError(e).message);
     }
   }
 
-  private snapshotForRun(runId: string): ArenaRunSnapshot | null {
+  private belongsToActiveTab(runId: string): boolean {
+    const tab = this.runTabs.get(runId);
+    if (tab === undefined) return this.summaries.some((s) => s.id === runId);
+    return tab === tabsResource.activeKey;
+  }
+
+  private snapshotForRun(runId: string): ArenaRunView | null {
     const candidates = [
       this.overlaySnapshot,
       this.liveSnapshot,
@@ -356,7 +333,7 @@ class ArenaStore {
 
   private openArenaOverlayForRun(
     runId: string,
-    snap: ArenaRunSnapshot,
+    snap: ArenaRunView,
     flowOrigin: FlowAcceptanceOrigin | null = null,
   ) {
     this.flowAcceptanceOrigin = flowOrigin;
@@ -380,23 +357,21 @@ class ArenaStore {
     }
     arenaLog("store: refreshLiveRun", { runId: id });
     try {
-      const [snap, prog] = await Promise.all([
-        invoke<ArenaRunSnapshot>("arena_get", { runId: id }),
-        invoke<ArenaProgressState>("arena_progress", { runId: id }),
-      ]);
+      const [snap, prog] = await Promise.all([arenaAdapter.get(id), arenaAdapter.progress(id)]);
       this.liveSnapshot = normalizeArenaSnapshot(snap);
       this.progress = prog;
       this.liveRunStates = { [id]: { snapshot: this.liveSnapshot, progress: prog } };
+      this.liveReads.succeeded(id);
       this.finishLiveRunIfTerminal(id, this.liveSnapshot.run.status);
     } catch (e) {
       arenaError("store: refreshLiveRun failed", e);
-      app.showToast("error", e instanceof Error ? e.message : String(e));
+      if (this.liveReads.failedFirst(id)) app.showToast("error", asErError(e).message);
     }
   }
 
   private finishLiveRunIfTerminal(
     runId: string,
-    status: ArenaRunSnapshot["run"]["status"],
+    status: ArenaRunView["run"]["status"],
   ) {
     arenaLog("store: refreshLiveRun status", { runId, status });
     if (status !== "complete" && status !== "failed" && status !== "cancelled") {
@@ -477,14 +452,16 @@ class ArenaStore {
       this.liveRuns.map(async (entry) => {
         try {
           const [snap, prog] = await Promise.all([
-            invoke<ArenaRunSnapshot>("arena_get", { runId: entry.runId }),
-            invoke<ArenaProgressState>("arena_progress", { runId: entry.runId }),
+            arenaAdapter.get(entry.runId),
+            arenaAdapter.progress(entry.runId),
           ]);
           next[entry.runId] = {
             snapshot: normalizeArenaSnapshot(snap),
             progress: prog,
           };
+          this.liveReads.succeeded(entry.runId);
         } catch (e) {
+          this.liveReads.failedFirst(entry.runId);
           arenaError("store: refreshAllLiveRuns failed", { runId: entry.runId, e });
         }
       }),
@@ -516,7 +493,7 @@ class ArenaStore {
 
   showRunningProgress() {
     const active =
-      app.snapshot?.active_arena_run ?? this.liveRunId ?? this.backgroundRuns[0]?.id ?? null;
+      pageView.current?.active_arena_run ?? this.liveRunId ?? this.backgroundRuns[0]?.id ?? null;
     if (!active) return;
     this.liveRunId = active;
     this.runningOpen = true;
@@ -557,7 +534,7 @@ class ArenaStore {
     if (ids.length === 0) return;
     arenaLog("store: cancelRun", { runIds: ids });
     try {
-      await Promise.all(ids.map((runId) => invoke("arena_cancel", { runId })));
+      await Promise.all(ids.map((runId) => arenaAdapter.cancel(runId)));
       this.runningOpen = false;
       this.runningMinimized = false;
       this.runStartedAt = null;
@@ -567,20 +544,19 @@ class ArenaStore {
         await this.refreshLiveRun();
       }
     } catch (e) {
-      app.showToast("error", String(e));
+      app.showToast("error", asErError(e).message);
     }
   }
 
+  // ADR 0172
   async deleteRun(runId: string) {
     const sum = this.summaries.find((s) => s.id === runId);
     if (sum && isArenaRunActive(sum.status)) {
       app.showToast("error", "Cancel the run before deleting it");
       return;
     }
-    // Confirmation is handled inline by the caller (two-step button); native
-    // confirm() is a no-op in the Tauri webview.
     try {
-      await invoke("arena_delete", { runId });
+      await arenaAdapter.delete(runId);
       if (this.overlayRunId === runId) {
         this.overlayOpen = false;
         this.overlayRunId = null;
@@ -593,34 +569,27 @@ class ArenaStore {
       }
       app.showToast("success", "Arena run deleted");
     } catch (e) {
-      app.showToast("error", e instanceof Error ? e.message : String(e));
+      app.showToast("error", asErError(e).message);
     }
   }
 
-  /**
-   * Open a run on the arena page. Switching between runs keeps the page up
-   * while the next one loads; the flow origin is replaced only once the new
-   * snapshot is in hand, so acceptance never pairs one run with another's
-   * origin. The sequence number drops a slower response for a run the user
-   * already clicked away from.
-   */
   async openOverlay(runId?: string) {
     const id = runId ?? this.branchSummaries[0]?.id;
     if (!id) return;
     const seq = ++this.overlaySeq;
-    const currentFlow = captureHistoryFlowOrigin(app.snapshot);
+    const tab = tabsResource.activeKey;
+    const currentFlow = captureHistoryFlowOrigin(pageView.current);
+    const bucketErDir = pageView.current?.review_bucket_er_dir ?? null;
     if (!this.overlayOpen) {
       this.flowAcceptanceOrigin = null;
       this.overlayRunId = null;
       this.overlaySnapshot = null;
     }
     try {
-      const opened = await openArenaHistory(id, currentFlow, {
-        loadArena: async (historyRunId) => normalizeArenaSnapshot(
-          await invoke<ArenaRunSnapshot>("arena_get", { runId: historyRunId }),
-        ),
+      const opened = await openArenaHistory(id, currentFlow, bucketErDir, {
+        loadArena: async (historyRunId) => normalizeArenaSnapshot(await arenaAdapter.get(historyRunId)),
         loadFlow: async (origin) => normalizeArenaSnapshot(
-          await invoke<ArenaRunSnapshot>("flow_get_run", { erDir: origin.erDir, runId: origin.runId }),
+          await reviewFlowAdapter.getRun(origin.erDir, origin.runId),
         ),
       });
       if (seq !== this.overlaySeq) return;
@@ -629,11 +598,12 @@ class ArenaStore {
         this.openArenaOverlayForRun(id, snap, opened.flowOrigin);
       } else {
         this.overlayOpen = false;
+        this.runTabs.set(id, tab);
         await this.importSingleReviewToTab(id, snap);
       }
     } catch (e) {
       arenaError("store: openOverlay failed", e);
-      app.showToast("error", String(e));
+      app.showToast("error", asErError(e).message);
     }
   }
 
@@ -641,41 +611,26 @@ class ArenaStore {
     return new Set(this.importExcluded[runId] ?? []);
   }
 
-  /** "Leave out of import" and its undo; held in memory, scoped to the run. */
   toggleImportExcluded(runId: string, findingId: string) {
     const cur = this.importExcluded[runId] ?? [];
     const next = cur.includes(findingId) ? cur.filter((id) => id !== findingId) : [...cur, findingId];
     this.importExcluded = { ...this.importExcluded, [runId]: next };
   }
 
-  /** The page's single import action: survivors minus what was left out. */
-  async importSurvivors(snapshot: ArenaRunSnapshot): Promise<number> {
+  async importSurvivors(snapshot: ArenaRunView): Promise<number> {
     const ids = importableFindings(snapshot.run, this.excludedFor(snapshot.run.id)).map((f) => f.id);
     if (ids.length === 0) return 0;
     return this.acceptFindings(snapshot.run.id, ids);
   }
 
-  /**
-   * "Keep anyway": a human override recorded beside the arbiter's ruling,
-   * which the engine keeps as the round-255 ballot and rationale (ADR 0035).
-   * The finding still needs the explicit import afterwards (ADR 0024).
-   */
   async keepAnyway(runId: string, findingId: string) {
-    // `arena_override` resolves runs by id, not through the flow's captured bucket.
     if (this.flowAcceptanceOrigin?.runId === runId) {
       arenaWarn("store: keepAnyway refused — run is flow-managed", { runId });
       return;
     }
     try {
       const snap = normalizeArenaSnapshot(
-        await invoke<ArenaRunSnapshot>("arena_override", {
-          req: {
-            run_id: runId,
-            finding_id: findingId,
-            verdict: "kept",
-            note: "Kept by the reviewer despite the arbiter",
-          },
-        }),
+        await arenaAdapter.override(runId, findingId, "kept", "Kept by the reviewer despite the arbiter"),
       );
       if (this.overlayRunId === runId) {
         this.overlaySnapshot = snap;
@@ -683,31 +638,29 @@ class ArenaStore {
       }
       app.showToast("success", "Kept for import despite the arbiter");
     } catch (e) {
-      app.showToast("error", e instanceof Error ? e.message : String(e));
+      app.showToast("error", asErError(e).message);
     }
   }
 
-  /** Leave the arena for the diff, with the finding's file in view. */
-  async openFileInDiff(path: string) {
+  async openFileInDiff(nav: Navigator, lists: Pick<DiffLists, "activeDiff">, path: string) {
     this.closeOverlay();
-    app.setMainView("diff");
-    const file = app.snapshot?.files.find((f) => f.path === path);
+    void showPage(nav, "diff");
+    const file = pageView.current?.files.find((f) => f.path === path);
     if (!file) return;
     await app.cmd("select_file", { idx: file.source_index });
-    await diffNav.scrollToFile(path);
+    await lists.activeDiff().nav.scrollToFile(path);
   }
 
-  private rememberDigest(snap: ArenaRunSnapshot) {
+  private rememberDigest(snap: ArenaRunView) {
     if (isArenaRunActive(snap.run.status)) return;
     this.digests = { ...this.digests, [snap.run.id]: runDigest(snap) };
   }
 
-  /** Load a run once to learn its rounds and survivors, for summaries outside the page. */
   async loadDigest(runId: string): Promise<ArenaRunDigest | null> {
     const known = this.digests[runId];
     if (known) return known;
     try {
-      const snap = normalizeArenaSnapshot(await invoke<ArenaRunSnapshot>("arena_get", { runId }));
+      const snap = normalizeArenaSnapshot(await arenaAdapter.get(runId));
       this.rememberDigest(snap);
       return this.digests[runId] ?? null;
     } catch (e) {
@@ -716,13 +669,11 @@ class ArenaStore {
     }
   }
 
-  /** Open a Deep run through its captured bucket and retain that origin for
-   * acceptance and later overlay refreshes, even after switching tabs. */
   async openFlowOverlay(erDir: string, runId: string) {
     if (!erDir || !runId) return;
     try {
       const snap = normalizeArenaSnapshot(
-        await invoke<ArenaRunSnapshot>("flow_get_run", { erDir, runId }),
+        await reviewFlowAdapter.getRun(erDir, runId),
       );
       if (snap.run.id !== runId || !isArenaRunFromSnapshot(snap)) {
         throw new Error("The captured flow run is not an arena result");
@@ -730,14 +681,14 @@ class ArenaStore {
       this.openArenaOverlayForRun(runId, snap, { erDir, runId });
     } catch (e) {
       arenaError("store: openFlowOverlay failed", e);
-      app.showToast("error", e instanceof Error ? e.message : String(e));
+      app.showToast("error", asErError(e).message);
     }
   }
 
   closeOverlay() {
     this.overlayOpen = false;
     const active =
-      app.snapshot?.active_arena_run ??
+      pageView.current?.active_arena_run ??
       this.liveRunId ??
       this.backgroundRuns[0]?.id;
     if (active && this.hasLiveRun) {
@@ -749,11 +700,25 @@ class ArenaStore {
 
   onRevision() {
     if (this.liveRunId && (this.runningOpen || this.runningMinimized)) {
+      if (!this.liveReads.moved(arenaAdapter.runsMark(this.cancellableRunIds()))) {
+        this.paintProgress();
+        return;
+      }
       arenaLog("store: onRevision → refreshLiveRun");
       void this.refreshLiveRun();
     } else if (this.overlayOpen && this.overlayRunId) {
       void this.refreshOverlayRun();
     }
+  }
+
+  private paintProgress() {
+    const states = { ...this.liveRunStates };
+    for (const job of arenaAdapter.liveRuns()) {
+      if (job.run_id === this.liveRunId) this.progress = job.progress;
+      const held = states[job.run_id];
+      if (held) states[job.run_id] = { snapshot: held.snapshot, progress: job.progress };
+    }
+    this.liveRunStates = states;
   }
 
   async refreshOverlayRun() {
@@ -766,8 +731,8 @@ class ArenaStore {
         () => this.overlayIdentity(),
         async () => {
           const snap = requested.flowOrigin
-            ? await invoke<ArenaRunSnapshot>("flow_get_run", { erDir: requested.flowOrigin.erDir, runId: id })
-            : await invoke<ArenaRunSnapshot>("arena_get", { runId: id });
+            ? await reviewFlowAdapter.getRun(requested.flowOrigin.erDir, id)
+            : await arenaAdapter.get(id);
           const normalized = normalizeArenaSnapshot(snap);
           if (normalized.run.id !== id) throw new Error("Arena refresh returned a different run");
           return normalized;
@@ -789,12 +754,8 @@ class ArenaStore {
   }
 
   syncFromSnapshot() {
-    // Prefer the run we're already tracking; only adopt a background run on
-    // another tab when nothing is tracked yet (keeps a live run visible across
-    // a branch switch without hijacking it to the newest run when several run
-    // concurrently).
     const active =
-      app.snapshot?.active_arena_run ??
+      pageView.current?.active_arena_run ??
       this.liveRunId ??
       this.backgroundRuns[0]?.id ??
       null;

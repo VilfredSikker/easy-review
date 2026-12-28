@@ -1,16 +1,10 @@
 import { tick } from "svelte";
 import type { CrossFileModel } from "$lib/diffRenderModel";
 import { nextPillarId, pillarOrder } from "$lib/tourModel";
-import type { FileSnapshot } from "$lib/types";
+import type { FileView } from "$lib/pageTypes";
+import type { TabKey } from "$lib/protocol/generated/TabKey";
+import type { PendingFile } from "$lib/diffList/pendingTarget";
 
-/**
- * Adapter the DiffView component registers with this store so external callers
- * (dom.ts helpers, keyboard shortcuts, FileTree) can drive scrolling without
- * importing component internals or reaching into the DOM directly.
- *
- * In legacy (non-flat) mode `getModel()` returns `null` and the store falls
- * back to `document.getElementById(...)`, keeping both modes working.
- */
 export interface DiffNavigator {
   ensureRaw?(path: string): boolean | Promise<void>;
   getFindingPath?(findingId: string): string | undefined;
@@ -19,11 +13,14 @@ export interface DiffNavigator {
   scrollAfterCollapse(collapsedPath: string): Promise<void>;
   requestFileContent(sourceIndex: number): Promise<void>;
   getModel(): CrossFileModel | null;
-  getFiles(): FileSnapshot[];
-  /** The file under the reading line, which `r` marks; null over a pillar header. */
+  getFiles(): FileView[];
   getVisibleFilePath?(): string | null;
-  /** The Tour pillar being read; null outside the Tour. */
   getActivePillarId?(): string | null;
+  releaseFile?(): void;
+}
+
+function forceReflow(el: HTMLElement): void {
+  void el.offsetWidth;
 }
 
 function domFlash(id: string): void {
@@ -31,32 +28,46 @@ function domFlash(id: string): void {
   const el = document.getElementById(id);
   if (!el) return;
   el.classList.remove("flash");
-  // Force a reflow so the animation restarts when jumping to the same element twice.
-  void el.offsetWidth;
+  forceReflow(el);
   el.classList.add("flash");
   setTimeout(() => el.classList.remove("flash"), 1300);
 }
 
-class DiffNavStore {
+export class DiffNavStore {
   private nav: DiffNavigator | null = null;
-  /** Set by scrollToFile/scrollToHunk to override the next snapshot-key restore. */
   pendingScrollPx: number | null = null;
+  pendingFile = $state.raw<PendingFile | null>(null);
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- bookkeeping nothing draws; reactive, an attach that aims would depend on its own write
+  #actedOn = new Map<TabKey, string>();
+
+  aimAtFile(tab: TabKey, path: string): void {
+    if (this.#actedOn.get(tab) === path) return;
+    this.#actedOn.set(tab, path);
+    this.pendingFile = { tab, path };
+  }
+
+  wroteFile(tab: TabKey, path: string): void {
+    this.#actedOn.set(tab, path);
+    this.pendingFile = null;
+  }
 
   register(n: DiffNavigator): void {
     this.nav = n;
   }
 
-  unregister(): void {
+  unregister(n?: DiffNavigator): void {
+    if (n !== undefined && this.nav !== n) return;
     this.nav = null;
   }
 
-  /** After collapsing a file, scroll to the next file's header (or own header if last). */
   async scrollAfterCollapse(collapsedPath: string): Promise<void> {
     await this.nav?.scrollAfterCollapse(collapsedPath);
   }
 
   async scrollToFile(path: string): Promise<void> {
+    this.pendingFile = null;
     if (!this.nav) return;
+    this.nav.releaseFile?.();
     const model = this.nav.getModel();
     if (model) {
       const row = model.fileStartRow.get(path);
@@ -69,7 +80,6 @@ class DiffNavStore {
         return;
       }
     }
-    // Legacy DOM fallback — also the path when no flat model exists yet.
     if (typeof document !== "undefined") {
       document
         .getElementById(`file-${path}`)
@@ -77,7 +87,6 @@ class DiffNavStore {
     }
   }
 
-  /** Scrolls a Tour pillar's header to the top. False when it is not drawn. */
   scrollToPillar(pillarId: string): boolean {
     const model = this.nav?.getModel();
     const row = model?.pillarStartRow.get(pillarId);
@@ -87,7 +96,6 @@ class DiffNavStore {
     return true;
   }
 
-  /** `]` in the Tour: the pillar after the one being read. */
   scrollToNextPillar(): boolean {
     const model = this.nav?.getModel();
     if (!this.nav || !model) return false;
@@ -96,7 +104,6 @@ class DiffNavStore {
     return next !== null && this.scrollToPillar(next);
   }
 
-  /** Paths in the order the column draws them (pillar order in the Tour). */
   drawnFilePaths(): string[] {
     return this.nav?.getFiles().map((f) => f.path) ?? [];
   }
@@ -138,11 +145,6 @@ class DiffNavStore {
     this.nav?.scrollToEdge(to);
   }
 
-  /**
-   * Scroll to the previous or next hunk within a file relative to the current
-   * scroll position. `scrollTopPx` should be the raw scrollTop of the diff
-   * container (before subtracting the sticky header offset).
-   */
   async scrollToAdjacentHunk(path: string, direction: "prev" | "next", scrollTopPx: number): Promise<void> {
     if (!this.nav) return;
     await this.nav.ensureRaw?.(path);
@@ -152,10 +154,8 @@ class DiffNavStore {
     const hunkRows = model.hunkStartRow.get(path);
     if (!hunkRows || hunkRows.length === 0) return;
     const STICKY_HEADER_PX = 40;
-    // Offset into the row coordinate space (same adjustment FlatDiffView uses).
     const rowTop = Math.max(0, scrollTopPx - STICKY_HEADER_PX);
     if (direction === "next") {
-      // Find first hunk whose top is strictly below the current view top.
       for (const rowIdx of hunkRows) {
         const top = model.cumulativeOffsets[rowIdx] ?? 0;
         if (top > rowTop + 4) {
@@ -164,9 +164,7 @@ class DiffNavStore {
           return;
         }
       }
-      // Already past last hunk — stay (or wrap to first).
     } else {
-      // Find last hunk whose top is strictly above the current view top.
       let targetRowIdx: number | null = null;
       for (const rowIdx of hunkRows) {
         const top = model.cumulativeOffsets[rowIdx] ?? 0;
@@ -228,5 +226,3 @@ class DiffNavStore {
     domFlash(flashId);
   }
 }
-
-export const diffNav = new DiffNavStore();

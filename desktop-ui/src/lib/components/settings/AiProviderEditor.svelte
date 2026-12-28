@@ -1,17 +1,17 @@
 <script lang="ts">
-  import { invoke } from "@tauri-apps/api/core";
-  import type { AiModelInfo, AiProviderInfo, GetConfigHubResponse } from "$lib/types";
+  import { settingsResource } from "$lib/stores/settingsResource.svelte";
+  import type { AiModelInfo, AiProviderInfo } from "$lib/pageTypes";
   import { EFFORT_LEVELS, effortLabel } from "$lib/arena/effort";
   import Button from "$lib/components/ui/Button.svelte";
+  import { DeleteConfirm } from "./deleteConfirm";
 
   interface Props {
     providers: AiProviderInfo[];
     familyOptions?: string[];
-    onUpdated: (res: GetConfigHubResponse) => void;
     onError: (msg: string) => void;
   }
 
-  let { providers, familyOptions, onUpdated, onError }: Props = $props();
+  let { providers, familyOptions, onError }: Props = $props();
 
   const FALLBACK_FAMILY_OPTIONS = ["claude", "codex", "cursor", "opencode"];
   const familyChoices = $derived(
@@ -28,7 +28,7 @@
   let addingProvider = $state(false);
   let formWarnings = $state<string[]>([]);
 
-  let editingModelKey = $state<string | null>(null); // providerId::modelId
+  let editingModelKey = $state<string | null>(null);
   let modelDraft = $state({
     id: "",
     label: "",
@@ -67,10 +67,6 @@
     formWarnings = [];
   }
 
-  function handleUpdated(res: GetConfigHubResponse) {
-    formWarnings = res.warnings ?? [];
-    onUpdated(res);
-  }
 
   function toggleEffort(level: string) {
     if (modelDraft.effortLevels.includes(level)) {
@@ -82,31 +78,32 @@
 
   async function saveProvider(originalId: string | null) {
     try {
-      const res = await invoke<GetConfigHubResponse>("upsert_ai_provider", {
-        provider: {
-          id: draftId.trim(),
-          originalId,
-          label: draftLabel.trim() || null,
-          command: draftCommand.trim(),
-          args: draftArgs,
-          family: draftFamily.trim() || null,
-          modelsCommand: draftModelsCommand.trim() || null,
-        },
+      const warnings = await settingsResource.upsertProvider({
+        id: draftId.trim(),
+        originalId,
+        label: draftLabel.trim() || null,
+        command: draftCommand.trim(),
+        args: draftArgs,
+        family: draftFamily.trim() || null,
+        modelsCommand: draftModelsCommand.trim() || null,
       });
       addingProvider = false;
       editingProviderId = null;
-      handleUpdated(res);
+      formWarnings = warnings;
     } catch (e) {
       onError(String(e));
     }
   }
 
+  let armedDelete = $state<string | null>(null);
+  const deletes = new DeleteConfirm(4000, (key) => (armedDelete = key));
+  $effect(() => () => deletes.reset());
+
   async function removeProvider(id: string) {
+    if (!deletes.confirm(id)) return;
     try {
-      const res = await invoke<GetConfigHubResponse>("delete_ai_provider", {
-        providerId: id,
-      });
-      handleUpdated(res);
+      await settingsResource.deleteProvider(id);
+      formWarnings = [];
     } catch (e) {
       onError(String(e));
     }
@@ -138,21 +135,17 @@
 
   async function saveModel(providerId: string, originalId: string | null) {
     try {
-      const res = await invoke<GetConfigHubResponse>("upsert_ai_model", {
-        providerId,
-        model: {
-          id: modelDraft.id.trim(),
-          originalId,
-          label: modelDraft.label.trim() || null,
-          description: modelDraft.description.trim() || null,
-          args: modelDraft.args,
-          effortLevels: modelDraft.effortLevels,
-          costPer1kIn: null,
-          costPer1kOut: null,
-          avgLatencyMs: null,
-        },
+      formWarnings = await settingsResource.upsertModel(providerId, {
+        id: modelDraft.id.trim(),
+        originalId,
+        label: modelDraft.label.trim() || null,
+        description: modelDraft.description.trim() || null,
+        args: modelDraft.args,
+        effortLevels: modelDraft.effortLevels,
+        costPer1kIn: null,
+        costPer1kOut: null,
+        avgLatencyMs: null,
       });
-      handleUpdated(res);
       editingModelKey = null;
     } catch (e) {
       onError(String(e));
@@ -160,12 +153,10 @@
   }
 
   async function removeModel(providerId: string, modelId: string) {
+    if (!deletes.confirm(`${providerId}::${modelId}`)) return;
     try {
-      const res = await invoke<GetConfigHubResponse>("delete_ai_model", {
-        providerId,
-        modelId,
-      });
-      handleUpdated(res);
+      await settingsResource.deleteModel(providerId, modelId);
+      formWarnings = [];
     } catch (e) {
       onError(String(e));
     }
@@ -276,7 +267,7 @@
           </div>
           <div class="flex gap-1 shrink-0">
             <Button variant="ghost" onclick={() => startEditProvider(p)}>Edit</Button>
-            <Button variant="ghost" onclick={() => void removeProvider(p.id)}>Delete</Button>
+            <Button variant="ghost" onclick={() => void removeProvider(p.id)}>{armedDelete === p.id ? "Confirm delete" : "Delete"}</Button>
           </div>
         </div>
       {/if}
@@ -322,7 +313,7 @@
               </div>
               <div class="flex gap-1 shrink-0">
                 <Button variant="ghost" onclick={() => startEditModel(p.id, m)}>Edit</Button>
-                <Button variant="ghost" onclick={() => void removeModel(p.id, m.id)}>Delete</Button>
+                <Button variant="ghost" onclick={() => void removeModel(p.id, m.id)}>{armedDelete === `${p.id}::${m.id}` ? "Confirm delete" : "Delete"}</Button>
               </div>
             </div>
           {/if}

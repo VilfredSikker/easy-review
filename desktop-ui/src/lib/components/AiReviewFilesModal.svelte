@@ -18,18 +18,22 @@
 
 <script lang="ts">
   import { onMount, tick } from "svelte";
-  import { invoke } from "@tauri-apps/api/core";
   import { app } from "$lib/stores/app.svelte";
+  import { pageView } from "$lib/stores/pageView.svelte";
+  import { sourceOfView } from "$lib/diffSource";
+  import { readDiffPaths } from "$lib/stores/diffResource.svelte";
+  import { asErError } from "$lib/protocol/client";
   import ModalShell from "$lib/components/ui/ModalShell.svelte";
   import Button from "$lib/components/ui/Button.svelte";
   import FileTree from "$lib/components/FileTree.svelte";
+  import { getDiffLists } from "$lib/diffList/diffLists.svelte";
   import ReviewerPickerList from "$lib/components/ReviewerPickerList.svelte";
   import { openProfessorFocusModal } from "$lib/components/ProfessorFocusModal.svelte";
   import { fileTreeCollapse } from "$lib/stores/fileTreeCollapse.svelte";
   import { filesByPathMap } from "$lib/treeFromPaths";
   import { reviewScopeFromMode } from "$lib/reviewScope";
   import { triageRecommendedPaths } from "$lib/triageSuggestions";
-  import type { FileSnapshot } from "$lib/types";
+  import type { FileView } from "$lib/pageTypes";
 
   type SubView = "files" | "reviewers";
   type PickerMode = "review" | "pick-only";
@@ -40,7 +44,7 @@
   let subView = $state<SubView>("files");
   let loading = $state(false);
   let loadError = $state<string | null>(null);
-  let pickerFiles = $state<FileSnapshot[]>([]);
+  let pickerFiles = $state<FileView[]>([]);
   let selected = $state<Set<string>>(new Set());
   let selectedReviewers = $state<Set<string>>(new Set());
   let reviewerHighlight = $state(0);
@@ -48,12 +52,13 @@
   let treeHostEl: HTMLDivElement | null = $state(null);
   let reviewerPickerRef = $state<{ moveHighlight: (d: number) => void; toggleHighlighted: () => void } | null>(null);
 
-  const mode = $derived(app.snapshot?.mode);
+  const diffLists = getDiffLists();
+  const mode = $derived(pageView.current ? sourceOfView(pageView.current) : undefined);
   const reviewScope = $derived(reviewScopeFromMode(mode));
 
   const scopeLabel = $derived.by(() => {
     if (mode === "pr") return "PR Diff";
-    if (mode === "branch" || mode === "tour") return "All changes";
+    if (mode === "branch") return "All changes";
     if (mode === "unstaged") return "Unstaged";
     if (mode === "staged") return "Staged";
     return "—";
@@ -62,9 +67,8 @@
   const selectedCount = $derived(selected.size);
   const reviewerCount = $derived(selectedReviewers.size);
 
-  // Triage-recommended files present in this view — drives the quick-select button.
   const triagePaths = $derived.by(() => {
-    const recommended = triageRecommendedPaths(app.snapshot?.ai.triage);
+    const recommended = triageRecommendedPaths(pageView.current?.ai.triage);
     if (recommended.length === 0) return [];
     const available = new Set(pickerFiles.map((f) => f.path));
     return recommended.filter((p) => available.has(p));
@@ -75,8 +79,8 @@
     selected = new Set(triagePaths);
   }
 
-  function pathsToFileSnapshots(paths: string[]): FileSnapshot[] {
-    const byPath = filesByPathMap(app.snapshot?.files ?? []);
+  function pathsToFileSnapshots(paths: string[]): FileView[] {
+    const byPath = filesByPathMap(pageView.current?.files ?? []);
     return paths.map((path, i) => {
       const existing = byPath.get(path);
       if (existing) return existing;
@@ -122,7 +126,7 @@
     loading = true;
     loadError = null;
     try {
-      const paths = await invoke<string[]>("list_diff_paths");
+      const paths = await readDiffPaths();
       pickerFiles = pathsToFileSnapshots(paths);
       const preselect =
         initialSelected && initialSelected.length > 0
@@ -133,7 +137,7 @@
         fileTreeCollapse.expandAncestorsOf(f.path);
       }
     } catch (e) {
-      loadError = String(e);
+      loadError = asErError(e).message;
       pickerFiles = [];
       selected = new Set();
     } finally {
@@ -267,6 +271,7 @@
   onClose={close}
   onKeydown={handleKeydown}
   closeOnEscape={false}
+  focusSelector='[role="tree"]'
   panelClass="fixed left-1/2 -translate-x-1/2 top-[6vh] z-[252] bg-ink-800 border border-ink-500 rounded-lg shadow-2xl w-[min(920px,calc(100vw-2rem))] h-[min(80vh,880px)] max-h-[calc(100vh-3rem)] flex flex-col overflow-hidden outline-none"
 >
   <div class="px-4 pt-3 pb-2 border-b border-ink-600 flex items-center gap-2 shrink-0">
@@ -328,6 +333,7 @@
           selectedPaths={selected}
           {onSelectedPathsChange}
           onPickerEnter={goToReviewers}
+          list={diffLists.list("diff")}
         />
       {/if}
     </div>

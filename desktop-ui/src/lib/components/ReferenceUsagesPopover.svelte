@@ -1,56 +1,35 @@
 <script lang="ts">
-  /**
-   * Cmd+click usages popover — a fixed-position panel anchored
-   * near the clicked token, listing every word-boundary usage of the
-   * highlighted identifier across the whole diff (collapsed files included),
-   * grouped by file.
-   *
-   * - Click a usage (or ArrowUp/Down + Enter) to jump via `onJump`
-   *   (`jumpToUsageLine` in FlatDiffView), which expands the file first when
-   *   it's collapsed, then routes through the same shared scroll + `.flash`
-   *   ring a ruler-mark click uses — then close.
-   * - Long one-line content never truncates: the list scrolls vertically
-   *   (capped height) and horizontally (file-path headers and code previews
-   *   are unwrappable single lines; the `min-w-full w-max` inner wrapper
-   *   lets them extend past the popover width and scroll into view).
-   * - Each row has a chevron that expands a window of adjacent context lines
-   *   inline under the row (match emphasized) — wide enough to show a
-   *   referenced function's body, not just its signature. Multiple rows can be
-   *   expanded;
-   *   expansion never affects keyboard navigation — arrows still move
-   *   between usage rows and Enter still jumps.
-   * - Esc closes the popover first (global handler in `keyboard.ts`); a
-   *   second Esc clears the highlight. Click-outside also closes.
-   * - The list is capped (first 100 usages) with a "+N more" footer.
-   */
+  // ADR 0174
+  import { getDiffList } from "$lib/diffList/diffListState";
   import { tick } from "svelte";
   import { toggled } from "$lib/immutableSet";
-  import { refHighlight } from "$lib/stores/referenceHighlight.svelte";
   import { findMatchRanges } from "$lib/referenceHighlight";
   import {
     clampPopoverPosition,
     groupUsagesByFile,
+    usageCountLabel,
+    usageOverflowLabel,
     usagePreview,
     usagesPopoverKeyAction,
     type UsageContextLine,
     type UsageLine,
   } from "$lib/referenceUsages";
 
+  const { highlight: refHighlight } = getDiffList();
+
   interface Props {
     identifier: string;
     usages: UsageLine[];
+    capped: boolean;
+    status: string | null;
     anchor: { x: number; y: number } | null;
-    /** Jump to a usage. The parent expands the file first when it's collapsed,
-     *  so the whole usage (with its stable anchor) is handed over, not a row. */
     onJump: (usage: UsageLine) => void;
-    /** Surrounding lines for a usage (shown when a row is expanded). */
     getContext: (u: UsageLine) => UsageContextLine[];
   }
-  const { identifier, usages, anchor, onJump, getContext }: Props = $props();
+  const { identifier, usages, capped, status, anchor, onJump, getContext }: Props = $props();
 
   const USAGE_CAP = 100;
   const grouped = $derived(groupUsagesByFile(usages, USAGE_CAP));
-  /** Capped flat list in display order — index space for keyboard nav. */
   const flat = $derived(grouped.groups.flatMap((g) => g.usages));
   const overflow = $derived(grouped.total - grouped.shown);
   const fileCount = $derived(grouped.groups.length);
@@ -59,11 +38,8 @@
   let popW = $state(0);
   let popH = $state(0);
   let selectedIdx = $state(0);
-  /** Flat indices with their context lines expanded inline. */
   let expanded = $state(new Set<number>());
 
-  // Reset keyboard selection and expansion whenever the identifier (and thus
-  // the list) changes.
   $effect(() => {
     void identifier;
     selectedIdx = 0;
@@ -97,10 +73,6 @@
   function jump(i: number): void {
     const u = flat[i];
     if (!u) return;
-    // Close FIRST so the popover unmount flushes with the jump's scroll in
-    // one render pass, exactly like a ruler-mark click (which has no popover
-    // to remove). The jump itself is the same shared call both entry points
-    // bind — identical scroll centering and `.flash` ring.
     refHighlight.closePopover();
     onJump(u);
   }
@@ -109,14 +81,10 @@
     if (flat.length === 0) return;
     selectedIdx = Math.max(0, Math.min(flat.length - 1, selectedIdx + delta));
     await tick();
-    // `inline: "nearest"` keeps the user's horizontal scroll position: rows
-    // span the full content width, so an already-visible row never yanks
-    // scrollLeft back while arrowing through the list.
     el?.querySelector(`[data-usage-idx="${selectedIdx}"]`)
       ?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }
 
-  /** Match emphasis for expanded context lines (popover = identifier mode). */
   function segments(text: string): Array<{ text: string; match: boolean }> {
     const ranges = findMatchRanges(text, identifier, refHighlight.matchOptions);
     if (ranges.length === 0) return [{ text, match: false }];
@@ -131,11 +99,6 @@
     return out;
   }
 
-  // Keyboard navigation while open. The global capture handler in keyboard.ts
-  // owns Esc (popover-close precedence); arrows/Enter are unclaimed there.
-  // Keys typed into an input (e.g. the Cmd+F search bar, which can be open at
-  // the same time as the popover) belong to that field, not to popover nav;
-  // keys pressed while the diff is hidden belong to the page on screen.
   $effect(() => {
     function onKeydown(e: KeyboardEvent) {
       const t = e.target as HTMLElement | null;
@@ -155,8 +118,6 @@
     return () => window.removeEventListener("keydown", onKeydown);
   });
 
-  // Click-outside closes. The opening click's mousedown happened before this
-  // effect mounts, so the popover never closes itself on open.
   $effect(() => {
     function onDocMouseDown(e: MouseEvent) {
       if (el && e.target instanceof Node && el.contains(e.target)) return;
@@ -180,14 +141,10 @@
   <div class="flex items-baseline gap-2 px-3 py-1.5 border-b border-hairline bg-ink-870 shrink-0 min-w-0">
     <span class="mono text-xs text-fg truncate">{identifier}</span>
     <span class="text-[11px] text-muted whitespace-nowrap ml-auto">
-      {grouped.total} {grouped.total === 1 ? "usage" : "usages"} · {fileCount} {fileCount === 1 ? "file" : "files"}
+      {usageCountLabel(grouped.total, capped)} · {fileCount} {fileCount === 1 ? "file" : "files"}{#if status !== null}<span role="status">{` · ${status}`}</span>{/if}
     </span>
   </div>
 
-  <!-- Both-axes scroll container: vertical for the capped list, horizontal for
-       unwrappable single-line content (file paths, code previews). The inner
-       `min-w-full w-max` wrapper sizes to the widest line so hover/selection
-       backgrounds span the full scrollable width instead of clipping. -->
   <div class="overflow-auto max-h-[320px] py-1">
     <div class="min-w-full w-max">
     {#if flat.length === 0}
@@ -264,7 +221,7 @@
 
   {#if overflow > 0}
     <div class="px-3 py-1 border-t border-hairline text-[11px] text-muted shrink-0">
-      +{overflow} more
+      {usageOverflowLabel(overflow, capped)}
     </div>
   {/if}
 </div>

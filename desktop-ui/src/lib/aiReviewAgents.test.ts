@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import type { FlatFinding } from "$lib/types";
+import type { FlatFinding } from "$lib/pageTypes";
 import {
   ALL_REVIEWERS,
   agentScopedSummaryLine,
@@ -32,6 +32,8 @@ function mkFinding(overrides: Partial<FlatFinding> = {}): FlatFinding {
     raised_by: [],
     providers: [],
     security_stage: false,
+    pre_existing: false,
+    mark: null,
     title: "t",
     message_markdown: "",
     promoted_to: null,

@@ -1,10 +1,10 @@
 <script lang="ts">
-  import type { ArenaRunSnapshot } from "$lib/types/arena";
-  import { ARBITER_COLOR, pageStats, reviewerColorVar, roundsRun, runDuration } from "$lib/arena/arenaView";
+  // ADR 0080
+  import type { ArenaRunView } from "$lib/types/arena";
+  import { ARBITER_COLOR, pageStats, panelLine, panelMeasurement, reviewerColorVar, roundsRun, runDuration } from "$lib/arena/arenaView";
 
   interface Props {
-    snapshot: ArenaRunSnapshot;
-    /** Effort the run used, already labelled; null hides it. */
+    snapshot: ArenaRunView;
     effort: string | null;
   }
 
@@ -21,7 +21,6 @@
   ]);
   const rounds = $derived(roundsRun(snapshot.run.findings));
   const duration = $derived(runDuration(snapshot.run.created_at, snapshot.run.completed_at));
-  // The engine records an estimate, not the spend, so the figure carries "≈".
   const cost = $derived(snapshot.run.cost_estimate?.usd ?? 0);
   const meta = $derived(
     [
@@ -32,6 +31,8 @@
       snapshot.run.diff_hash ? `built from ${snapshot.run.diff_hash.slice(0, 7)}` : "",
     ].filter(Boolean).join(" · "),
   );
+  const panel = $derived(panelMeasurement(snapshot.panel));
+  const panelText = $derived(panel ? panelLine(panel) : null);
 </script>
 
 <div class="ar-stats">
@@ -51,6 +52,9 @@
       {/if}
     </div>
     <div class="mono line">{meta}</div>
+    {#if panel && panelText}
+      <div class="mono line panel" class:changed={panel.quorum_changed}>{panelText}</div>
+    {/if}
   </div>
 </div>
 
@@ -113,5 +117,11 @@
   .line {
     font-size: 11px;
     color: var(--color-muted);
+  }
+  .panel {
+    color: var(--color-muted);
+  }
+  .panel.changed {
+    color: var(--color-fg);
   }
 </style>

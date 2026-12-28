@@ -1,6 +1,8 @@
 <script lang="ts">
-  import type { AppSnapshot } from "$lib/types";
-  import { app } from "$lib/stores/app.svelte";
+  import type { Attachment } from "svelte/attachments";
+  import type { PageView } from "$lib/pageTypes";
+  import { pageView } from "$lib/stores/pageView.svelte";
+  import { rightRail } from "$lib/stores/rightRail.svelte";
   import { githubStatusForActiveTab } from "$lib/prUrl";
   import { extractPrLinks } from "$lib/prLinks";
   import { longAge } from "$lib/relativeTime";
@@ -16,26 +18,28 @@
   import OverviewFindings from "./OverviewFindings.svelte";
   import OverviewTour from "./OverviewTour.svelte";
   import OverviewActivity from "./OverviewActivity.svelte";
+  import OverviewRepoLink from "./OverviewRepoLink.svelte";
+  import type { RepoLinks } from "./repoLinks";
   import EmptyBucket from "./EmptyBucket.svelte";
   import OverviewAside from "./OverviewAside.svelte";
   import OverviewSection from "./OverviewSection.svelte";
   import { emptyBucketCopy } from "./emptyBucket";
-  import { overviewHeader } from "./overviewModel";
-  import { overviewSectionId } from "./overviewNav";
+  import { overviewGridClass, overviewHeader } from "./overviewModel";
+  import { overviewSectionId } from "./overviewSection";
 
   interface Props {
-    /** Defaults to the live snapshot; stories pass one. */
-    snapshot?: AppSnapshot | null;
+    snapshot?: PageView | null;
+    scroll?: Attachment<HTMLElement>;
+    repoLinks?: RepoLinks | null;
+    onpillar?: (id: string) => void;
   }
 
-  const { snapshot: snapshotOverride }: Props = $props();
-  const snap = $derived(snapshotOverride !== undefined ? snapshotOverride : app.snapshot);
+  const { snapshot: snapshotOverride, scroll, repoLinks = null, onpillar }: Props = $props();
+  const snap = $derived(snapshotOverride !== undefined ? snapshotOverride : pageView.current);
 
   const header = $derived(overviewHeader(snap));
   const github = $derived(snap ? githubStatusForActiveTab(snap) : null);
   const ai = $derived(snap?.ai ?? null);
-  // OverviewLinks draws nothing without links; asking first keeps its block's
-  // spacing from leaving a gap.
   const hasLinks = $derived(
     !!github &&
       extractPrLinks({
@@ -46,14 +50,9 @@
         number: github.number,
       }).length > 0,
   );
-  // Triage, risks, findings and tour belong to the view that made them
-  // (ADR 0004); with this view's bucket empty and the other's not, one card
-  // says where they are instead of four empty sections.
   const bucketEmpty = $derived(emptyBucketCopy(snap) !== null);
-  // AgentOutputCard reads the live snapshot and draws nothing while idle; the
-  // same test here keeps its wrapper's margin from leaving a gap.
   const hasAgentActivity = $derived(
-    (app.snapshot?.agent_commands?.length ?? 0) > 0 || (app.snapshot?.agent_log?.length ?? 0) > 0,
+    (pageView.current?.agent_commands?.length ?? 0) > 0 || (pageView.current?.agent_log?.length ?? 0) > 0,
   );
 
   const authorStyle = $derived.by(() => {
@@ -62,16 +61,15 @@
     return `color: ${color}; background: color-mix(in srgb, ${color} 18%, transparent)`;
   });
 
+  const showAside = $derived(!rightRail.collapsed);
+
   const label = "m-0 mb-2.5 text-[11px] font-medium uppercase tracking-[.06em] text-fg-3";
 </script>
 
-<section class="flex-1 min-w-0 min-h-0 overflow-auto bg-bg" aria-label="Overview" data-testid="overview-view">
-  <div
-    class="mx-auto grid max-w-[1120px] grid-cols-[minmax(0,1fr)_272px] gap-12 px-7 pb-12 pt-7
-      max-[880px]:grid-cols-[minmax(0,1fr)] max-[880px]:gap-8 max-[880px]:px-4 max-[880px]:pb-10 max-[880px]:pt-5"
-  >
+<section class="flex-1 min-w-0 min-h-0 overflow-auto bg-bg" aria-label="Overview" data-testid="overview-view" {@attach scroll}>
+  <div class={overviewGridClass(showAside)} data-testid="overview-grid">
     <div class="min-w-0">
-      <h1 class="m-0 mb-2 text-[24px] font-semibold leading-tight tracking-[-.015em] text-fg [text-wrap:balance]">
+      <h1 class="m-0 mb-2 min-w-0 text-[24px] [overflow-wrap:anywhere] font-semibold leading-tight tracking-[-.015em] text-fg [text-wrap:balance]">
         {header.title}{#if header.prNumber != null}<span class="ml-2 font-normal text-fg-3">#{header.prNumber}</span>{/if}
       </h1>
       <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[12px] text-fg-2">
@@ -121,7 +119,6 @@
       {:else}
         <div id={overviewSectionId("triage")} class="mt-8 grid scroll-mt-4 gap-3">
           {#if ai?.triage}
-            <!-- Folds from its own header, so it takes no second chevron. -->
             <TriageCard triage={ai.triage} />
           {:else}
             <OverviewSection name="triage" title="Triage">
@@ -131,8 +128,6 @@
               </p>
             </OverviewSection>
           {/if}
-          <!-- The TUI shows the checklist whenever the AI panel is up, with a
-               fallback when the bucket has none; same gate here. -->
           {#if ai && (ai.checklist || ai.has_review_json)}
             <OverviewSection name="checklist" title="Checklist" card>
               <ChecklistCard checklist={ai.checklist} />
@@ -151,7 +146,7 @@
         </OverviewSection>
 
         <OverviewSection name="tour" title="Tour" class="mt-8">
-          <OverviewTour tour={snap?.tour ?? null} />
+          <OverviewTour tour={snap?.tour ?? null} {onpillar} />
         </OverviewSection>
       {/if}
 
@@ -168,10 +163,13 @@
         </OverviewSection>
       {/if}
 
-      <!-- The active tab's agent commands and log, which the old Triage tab
-           carried. Outside the bucket gate: a run in flight belongs to the
-           tab, not to one view's artifacts. Last and folded by default: it is
-           for when something went wrong, not part of reading the change. -->
+      {#if repoLinks}
+        <div class="mt-8 grid justify-items-start gap-2">
+          <OverviewRepoLink name="analytics" href={repoLinks.analytics} text="Review analytics are in Repo Home" />
+          <OverviewRepoLink name="memory" href={repoLinks.memory} text="Memory is in Repo Home" />
+        </div>
+      {/if}
+
       {#if hasAgentActivity}
         <OverviewSection name="agent-output" title="Agent output" defaultOpen={false} class="mt-8">
           <AgentOutputCard />
@@ -179,6 +177,8 @@
       {/if}
     </div>
 
-    <OverviewAside snapshot={snapshotOverride} />
+    {#if showAside}
+      <OverviewAside snapshot={snapshotOverride} />
+    {/if}
   </div>
 </section>

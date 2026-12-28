@@ -1,24 +1,25 @@
 # Configuration Reference
 
-`ErConfig` is global-only: one `config.toml`, shared by every repo. Settings apply live and auto-persist, so there is no unsaved-settings state to lose. A repo-local `.er-config.toml` was removed outright and must not come back — it permanently shadowed global theme saves. See `docs/adr/0005-global-only-config.md`.
+`ErConfig` is global-only and shared by every repo. It is stored as two files: `config.toml`, and `<storage_root>/agents.toml` beside it for the `[agent]` and `[ai_hub]` tables. Settings apply live and auto-persist, so there is no unsaved-settings state to lose. A repo-local `.er-config.toml` was removed outright and must not come back — it permanently shadowed global theme saves. See `docs/adr/0005-global-only-config.md`.
 
 ## Where the file lives
 
 | Location | Path |
 |---|---|
 | Live config | `<storage_root>/config.toml` |
-| macOS | `~/Library/Application Support/easy-review/config.toml` |
-| Legacy, migration source only | `~/.config/er/config.toml` (`$XDG_CONFIG_HOME/er/config.toml`) |
+| Agent and provider settings | `<storage_root>/agents.toml`, in the same directory as `config.toml` |
+| macOS | `~/Library/Application Support/easy-review/v1/` |
 
-`storage_root` is `$ER_STORAGE_ROOT` or `dirs::data_dir()/easy-review` — the same root that holds review sidecars (`crates/er-engine/src/storage.rs`).
+`storage_root` is `$ER_STORAGE_ROOT` as given, or `dirs::data_dir()/easy-review/v1` — the same root that holds review sidecars (`crates/er-store/src/root.rs`). Data from an older version stays beside it under `easy-review/` and is not read (ADR 0003).
 
 | Variable | Effect |
 |---|---|
-| `ER_STORAGE_ROOT` | Replaces the storage root. Config and review sidecars both move with it; tests use it to write under a temp dir. |
+| `ER_STORAGE_ROOT` | Replaces the storage root outright; no `v1` is appended. Config and review sidecars both move with it; tests use it to write under a temp dir. |
 | `ER_CONFIG_PATH` | Replaces the config path outright — a full file path, not a directory. |
-| `ER_REPO_LOCAL=1` | Review sidecars go to `<repo>/.er/` instead of managed storage. Debug only; the config path is unaffected. |
 
-**Legacy migration.** On load, when the managed file is missing, the legacy file is copied into it once. Copy-only — the legacy file is never moved or deleted, so leave it on disk: it is read directly for that session if the copy fails.
+An old `~/.config/er/config.toml` (`$XDG_CONFIG_HOME/er/config.toml`) is not read.
+
+`[agent]` or `[ai_hub]` tables found in `config.toml` are moved to `<storage_root>/agents.toml` on load; once `<storage_root>/agents.toml` exists, it wins and the copies in `config.toml` are dropped. `config.toml.example` and `agents.toml.example` in the repo show both files.
 
 **A config that will not parse** is copied to `config.toml.invalid` beside it, and built-in defaults are used.
 
@@ -28,6 +29,8 @@
 - **Desktop:** the Settings panel edits the same struct and persists through the same `save_config`. The desktop diff view keeps its own split and wrap state in `localStorage` (`er.diffViewMode`, `er.wrapLines`), and no frontend code reads the snapshot's `display` block — so `display.split_diff` and `display.wrap_lines` move the TUI only.
 
 ## All options
+
+Every section below is in `config.toml` unless it says `<storage_root>/agents.toml`.
 
 ### `[features]`
 
@@ -75,7 +78,7 @@ Git-ignored paths to show alongside tracked changes.
 
 Watched files should be in `.gitignore`; `er` warns when they are not.
 
-### `[agent]`
+### `[agent]` (in agents.toml)
 
 The fallback used whenever `[ai_hub]` has no providers.
 
@@ -84,9 +87,8 @@ The fallback used whenever `[ai_hub]` has no providers.
 | `command` | `"claude"` |
 | `args` | `["--print", "--output-format", "stream-json", "-p", "{prompt}"]` |
 | `model` | empty |
-| `effort` | unset — Claude `--effort`, legacy path only |
 
-`{prompt}` is how the prompt reaches the agent. An `args` override that omits it drops the prompt silently; nothing validates that.
+`{prompt}` marks where the prompt goes; when no argument holds it, the prompt goes last. For Claude, Codex and OpenCode, er takes that argument out and writes the prompt to the CLI's stdin, so other users of the machine cannot read it in the process list. Cursor and custom commands receive it as an argument, which any user of the machine can read; `family` on a provider makes er treat a custom command as one of the known CLIs (ADR 0144).
 
 ### `[summary]`
 
@@ -94,7 +96,7 @@ Diff summary / changelog generation: `command` (defaults to `agent.command`), `a
 
 ### `[commands]`
 
-Shell strings run via `sh -c` for hub actions: `summary`, `test`, `lint`, `typecheck`, `security` — each optional. Placeholders: `{base}`, `{branch}`, `{repo}`, `{output}` (default output path, e.g. the managed `{er_dir}/summary.md`).
+Shell strings run via `sh -c` for hub actions: `test`, `lint`, `typecheck`, `security` — each optional. Placeholders: `{base}`, `{branch}`, `{repo}`, `{output}` (default output path, e.g. the managed `{er_dir}/summary.md`). The values reach the shell as positional parameters, `$1` to `$4` in that order, and are never pasted into the command text. Write a placeholder bare or inside either kind of quotes. A template's own `$1` to `$4` therefore hold er's values. The summary is built in: Generate summary runs an agent job, and a `summary` key here is no longer read.
 
 ### `[packages]`
 
@@ -104,7 +106,7 @@ Per-package command overrides for mono-repos. Each key is a package id carrying 
 
 Desktop sidebar inbox and OS notifications: `show` and `notify`, each a table of kind → bool, all defaulting to `true`. Kinds: `review_requested` (also accepts the stored alias `review_rerequested`), `pr_review_approved`, `pr_review_changes_requested`, `pr_review_received`, `pr_comment`, `pr_comment_reply`, `mention`, `ci_failed`, `pr_merged`, `pr_closed`, `github_refresh_failed`, `ai_review_done`, `ai_review_failed`, `ai_triage_done`, `ai_triage_failed`. An unrecognized kind stays visible and never notifies.
 
-### `[ai_hub]`
+### `[ai_hub]` (in agents.toml)
 
 Provider and model presets for every AI Hub action — review, triage, tours, experts, Professor, validation, questions, summary, card AI.
 
@@ -136,7 +138,7 @@ Model keys: `id` (required), `label`, `description`, `args`, `effort_levels`, `e
 
 Rules:
 
-- A built-in catalog — claude, codex, cursor, opencode — owns its preset models. Each load builds them from the catalog, so a release's model changes reach every config, and saving never writes them back. A preset you save from Settings is marked `edited = true` and kept as you wrote it. Your own models are listed first, then the presets in catalog order. A `default_model` naming a retired preset moves to its successor. Models found by `models_command` discovery are never persisted. See ADR 0042.
+- A built-in catalog — claude, codex, cursor, opencode — owns its preset models. Each load builds them from the catalog, so a release's model changes reach every config, and saving never writes them back. A preset you save from Settings is marked `edited = true` and kept as you wrote it. Your own models are listed first, then the presets in catalog order. Models found by `models_command` discovery are never persisted. See ADR 0042.
 - Deleting a catalog provider or model in the UI records its id in `removed_catalog_providers` / `removed_catalog_models`, which is what stops the catalog re-adding it.
 - With no providers configured, `[ai_hub]` is inert and every action falls back to `[agent]`.
 - Provider `args` are the shared base for that CLI; model `args` are appended after them. OpenCode is the exception: its model and effort flags are inserted **before** `{prompt}`, which is a trailing positional argument there.
@@ -146,9 +148,39 @@ Rules:
 - OpenCode runs as `opencode run --auto` with an `OPENCODE_PERMISSION` env object (bare permission JSON; no `--add-dir`) denying every `external_directory` path but the active bucket. Card AI keeps `--auto` with a read-only permission object instead.
 - `max_concurrent_reviews` bounds the background review queue and arena reviewer rounds (default 3; the pickers offer 1–6 in the TUI and 1–16 in the desktop). Every review-agent spawn goes through the slot pool; a path that spawns something else does not. See `docs/adr/0021-agent-concurrency.md`.
 
+### `[risk.<repo>]` and `[user_risk]`
+
+Risk rules: a path, glob or file type mapped to a tier, `high`, `med`, `low` or `ai`. `[risk.<repo>]` holds one repo's rules and `[user_risk]` your own for every repo. A rule may carry a label, and each table may set `default`. Precedence is in `docs/adr/0048-risk-rules-merge-importance.md`; rules an agent generates are stored apart from the config (`docs/adr/0064-importance-is-a-risk-rules-artifact.md`).
+
+```toml
+[risk.ledger]
+"db/**" = { tier = "high", label = "Migrations" }
+"*.md"  = "low"
+```
+
+`<repo>` here and in the two sections below is the remote's repo name, slugified.
+
+### `[file_kinds.<repo>]`
+
+Overrides of a file's detected kind, path pattern to kind, with the same matching as the risk rules.
+
+### `[people_needed.<repo>]`
+
+`trusted_authors` (a list) and `always_human` (a table of glob to `"one"` or `"two"`), which feed the People needed label (`docs/adr/0109-people-needed-is-a-display-label.md`). It has no Settings form.
+
+### `[repo_setup]`
+
+Which changes make Repo Home suggest running setup again (`docs/adr/0159-setup-writes-knowledge-and-the-map-records-its-run-and-a-run-can-be-undone.md`). All default to `true`, and the section is written only when one is off.
+
+| Key | Offer |
+|---|---|
+| `suggest_on_instruction_files` | Instruction files changed on the default branch |
+| `suggest_on_out_of_date_docs` | A default-branch move left a knowledge doc out of date |
+| `suggest_on_flagged_docs` | A review proposed a change to a knowledge doc |
+
 ## Review sidecars
 
-Sidecars live in managed storage, never in the repo under review: `<storage_root>/repos/<repo_slug>/branches/<branch_slug>/view-buckets/<bucket>/`, with the PR bucket kept separate at `<storage_root>/repos/<owner_repo_slug>/prs/pr-<N>/`. The TUI and the desktop resolve the same path for the same branch. See `docs/adr/0003-managed-review-storage.md`; the split per view bucket is `docs/adr/0004-per-view-artifact-scoping.md`.
+Sidecars live in managed storage, never in the repo under review: `<storage_root>/repos/<repo_slug>/branches/<branch_slug>/view-buckets/<bucket>/`, with the PR bucket kept separate at `<storage_root>/repos/<owner_repo_slug>/prs/pr-<N>/`. Repo and branch folders are `<readable, at most 80 bytes>-<8 hex of a SHA-256>`, so two names that slugify alike stay apart. The TUI and the desktop resolve the same path for the same branch. See `docs/adr/0003-managed-review-storage.md`; the split per view bucket is `docs/adr/0004-per-view-artifact-scoping.md`.
 
 | File | Written by |
 |---|---|
@@ -162,6 +194,6 @@ Sidecars live in managed storage, never in the repo under review: `<storage_root
 | `tour.json` | Guided tour, one per view bucket |
 | `questions.json`, `notes.json`, `github-comments.json`, `reviewed`, `session.json` | the app itself (`docs/adr/0007-three-comment-stores.md`) |
 
-A specialized expert review writes only its own `experts/<id>.json` and never overwrites the general artifacts. At load, a fresh expert sidecar (matching diff hash) merges into the in-memory review as an extra inline banner labeled per expert; the order, checklist and summary panels still require a general review run. Expert ids live in `EXPERTS` in `crates/er-engine/src/ai/experts.rs`.
+A specialized expert review writes only its own `experts/<id>.json` and never overwrites the general artifacts. At load, a fresh expert sidecar (matching diff hash) merges into the in-memory review as an extra inline banner labeled per expert; the order, checklist and summary panels still require a general review run. Expert ids live in `EXPERTS` in `crates/er-core/src/experts.rs`.
 
 Prompts are compiled into the binary — nothing reads a prompt or skill file at runtime (`docs/adr/0023-self-contained-agent-prompts.md`). `skills/REVIEW_RULES.md` and `skills/PROFESSOR_PHILOSOPHY.md` survive only as provenance for that wording.

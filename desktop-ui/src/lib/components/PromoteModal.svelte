@@ -2,6 +2,7 @@
   import { untrack } from "svelte";
   import ModalShell from "$lib/components/ui/ModalShell.svelte";
   import Button from "$lib/components/ui/Button.svelte";
+  import { reseededPromoteBody } from "$lib/findingFix";
 
   interface Props {
     open: boolean;
@@ -9,6 +10,7 @@
     sourceId: string;
     initialBody: string;
     targetLineLabel: string;
+    error?: string | null;
     onSubmit: (body: string) => void | Promise<void>;
     onClose: () => void;
   }
@@ -19,28 +21,28 @@
     sourceId,
     initialBody,
     targetLineLabel,
+    error = null,
     onSubmit,
     onClose,
   }: Props = $props();
 
-  // Seeded once; the effect below re-seeds when a different source opens.
   let body = $state(untrack(() => initialBody));
   let submitting = $state(false);
   let textareaEl: HTMLTextAreaElement | null = $state(null);
-  let lastSourceId = $state("");
+  let seed = { sourceId: "", body: untrack(() => initialBody) };
 
-  // Re-sync body when the modal is reopened with a new source.
   $effect(() => {
-    if (sourceId !== lastSourceId) {
-      body = initialBody;
-      lastSourceId = sourceId;
-    }
+    const id = sourceId;
+    const next = initialBody;
+    untrack(() => {
+      const incoming = { sourceId: id, body: next };
+      body = reseededPromoteBody(body, seed, incoming);
+      seed = incoming;
+    });
   });
 
-  // Autofocus when opened.
   $effect(() => {
     if (open && textareaEl) {
-      // Defer so the DOM is in place.
       queueMicrotask(() => textareaEl?.focus());
     }
   });
@@ -106,10 +108,14 @@
         </label>
 
         {#if kind === "finding"}
-          <!-- ADR 0009: promotion moves the finding, it does not copy it. -->
+          <!-- ADR 0009 -->
           <div class="rounded-md border border-risk-med/40 bg-risk-med/10 px-2.5 py-2 text-[12px] text-fg-2" role="note">
             Promoting deletes this finding and any validation replies on it. This cannot be undone.
           </div>
+        {/if}
+
+        {#if error}
+          <p class="m-0 text-[12px] text-del-fg" role="alert">{error}</p>
         {/if}
 
         <div class="text-[10px] text-muted font-mono">

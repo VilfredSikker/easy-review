@@ -1,6 +1,5 @@
 import { devLogEnabled, devLogPrefix, GROUP_ARENA } from "$lib/dev/log";
 
-/** Arena flow diagnostics — prefixed with `[er-arena]` when enabled. */
 export function arenaLog(message: string, detail?: unknown): void {
   if (!devLogEnabled(GROUP_ARENA)) return;
   const prefix = devLogPrefix(GROUP_ARENA);

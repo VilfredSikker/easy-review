@@ -1,10 +1,10 @@
 import type { Meta, StoryObj } from "@storybook/svelte";
-import type { ArenaRunSnapshot } from "$lib/types/arena";
-import { MOCK_ARENA_SNAPSHOT } from "$lib/arena/mockRun";
+import type { ArenaRunView } from "$lib/types/arena";
+import { MOCK_ARENA_SNAPSHOT } from "$lib/stories/mockRun";
 import VerificationView from "$lib/components/arena/VerificationView.svelte";
 import ArenaHarness from "./ArenaHarness.svelte";
 
-const flowSnapshot: ArenaRunSnapshot = {
+const flowSnapshot: ArenaRunView = {
   ...MOCK_ARENA_SNAPSHOT,
   run: {
     ...MOCK_ARENA_SNAPSHOT.run,
@@ -20,7 +20,6 @@ const meta = {
 
 export default meta;
 
-/** A Deep pass opened from the review flow: results wait for Accept. */
 export const AwaitingAccept: StoryObj = {
   render: () =>
     ({
@@ -29,7 +28,6 @@ export const AwaitingAccept: StoryObj = {
     }) as never,
 };
 
-/** The same pass reopened from history: read only, nothing to accept. */
 export const HistoricalFlow: StoryObj = {
   render: () => ({ Component: ArenaHarness, props: { snapshot: flowSnapshot } }) as never,
 };

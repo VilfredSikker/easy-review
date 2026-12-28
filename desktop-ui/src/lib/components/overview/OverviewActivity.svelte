@@ -1,9 +1,11 @@
 <script lang="ts">
-  import type { AiSnapshot, GithubStatusSnapshot } from "$lib/types";
+  import type { Ai, GithubStatusRecord } from "$lib/pageTypes";
   import { app } from "$lib/stores/app.svelte";
+  import { pageView } from "$lib/stores/pageView.svelte";
   import { githubStatusForActiveTab } from "$lib/prUrl";
   import { longAge } from "$lib/relativeTime";
   import { openExternalUrl } from "$lib/openExternalUrl";
+  import { newCommentClientId } from "$lib/optimisticComment";
   import MarkdownText from "$lib/components/ui/MarkdownText.svelte";
   import type { GithubRef } from "$lib/prLinks";
   import ActivityBody from "./ActivityBody.svelte";
@@ -17,17 +19,15 @@
   } from "$lib/activityTimeline";
 
   interface Props {
-    /** Defaults to the active tab's live GitHub status; stories pass one. */
-    github?: GithubStatusSnapshot | null;
-    ai?: AiSnapshot | null;
-    /** Stories stand in for the backend's attachment fetch and tab opening. */
+    github?: GithubStatusRecord | null;
+    ai?: Ai | null;
     loadImage?: (url: string) => Promise<string>;
     onOpenRef?: (ref: GithubRef, url: string, e: MouseEvent) => void;
   }
 
   const { github: githubOverride, ai: aiOverride, loadImage, onOpenRef }: Props = $props();
-  const github = $derived(githubOverride !== undefined ? githubOverride : githubStatusForActiveTab(app.snapshot));
-  const ai = $derived(aiOverride !== undefined ? aiOverride : (app.snapshot?.ai ?? null));
+  const github = $derived(githubOverride !== undefined ? githubOverride : githubStatusForActiveTab(pageView.current));
+  const ai = $derived(aiOverride !== undefined ? aiOverride : (pageView.current?.ai ?? null));
   const timeline = $derived(buildActivity(github, ai));
 
   const REVIEW_TEXT: Record<ReviewState, string> = {
@@ -50,23 +50,24 @@
   const ago = (iso: string | null) => (iso ? longAge(iso) : "");
 
   let draft = $state("");
+  let draftId: string | null = null;
   let posting = $state(false);
 
-  // Posts to the PR straight away, like GitHub's own box: this is the
-  // conversation, not a line comment that could wait in a pending review.
   async function comment(e: SubmitEvent) {
     e.preventDefault();
     const body = draft.trim();
     if (!body || posting) return;
     posting = true;
-    try {
-      await app.cmd("post_github_pr_comment", { body }, { throwOnError: true });
+    draftId ??= newCommentClientId();
+    const posted = await app.cmd("post_github_pr_comment", { body, id: draftId }, { throwOnError: true }).then(
+      () => true,
+      () => false,
+    );
+    if (posted) {
       draft = "";
-    } catch {
-      // app.cmd already reported it; the draft stays so nothing typed is lost.
-    } finally {
-      posting = false;
+      draftId = null;
     }
+    posting = false;
   }
 </script>
 
@@ -88,8 +89,6 @@
 <section class="min-w-0" aria-label="Activity" data-testid="overview-activity">
   <h2 class="m-0 mb-2.5 text-[11px] font-medium uppercase tracking-[.06em] text-fg-3">Activity</h2>
 
-  <!-- One flexible track: a grid item's default min-width is its content, so
-       a bot's wide table would otherwise widen the whole Overview column. -->
   <div class="grid grid-cols-[minmax(0,1fr)]">
     {#each timeline.events as event (event.key)}
       {#if event.kind === "opened"}
@@ -111,8 +110,6 @@
           <ActivityBody body={event.body} owner={github?.owner} repo={github?.repo} {loadImage} {onOpenRef} />
         </div>
       {:else if event.kind === "ai-review"}
-        <!-- The review is the bucket's, not a reviewer's: no person's name or
-             avatar here (CONTEXT.md, Lens). -->
         <div class="my-2 min-w-0 rounded-[10px] border border-line bg-surface px-3.5 py-3 [overflow-wrap:anywhere] {event.fresh ? '' : 'opacity-[.72]'}" data-testid="activity-ai-review">
           <div class="mb-1.5 flex items-center gap-2 text-[12px]">
             <span class="inline-grid h-[18px] w-[18px] shrink-0 place-items-center rounded-full bg-ai/20 text-[10px] text-ai" aria-hidden="true">✦</span>

@@ -1,15 +1,15 @@
 import type { Meta, StoryObj } from "@storybook/svelte";
 import InboxHarness from "$lib/stories/InboxHarness.svelte";
-import type { InboxItemSnapshot, ProjectSnapshot } from "$lib/types";
+import type { InboxItemView, ProjectView } from "$lib/pageTypes";
 
 const now = Date.now();
 
-const inboxProjects: ProjectSnapshot[] = [
+const inboxProjects: ProjectView[] = [
   {
-    id: "discovery-platform",
-    name: "discovery-platform",
-    root_path: "/Users/vilfred/Projects/discovery-platform",
-    remote: "org/discovery-platform",
+    id: "ledger",
+    name: "ledger",
+    root_path: "/Users/dev/Projects/ledger",
+    remote: "northwind/ledger",
     is_active: true,
     local_branches: [],
     auto_branches: [],
@@ -22,7 +22,7 @@ const inboxProjects: ProjectSnapshot[] = [
   {
     id: "design-system",
     name: "design-system",
-    root_path: "/Users/vilfred/Projects/design-system",
+    root_path: "/Users/dev/Projects/design-system",
     remote: "org/design-system",
     is_active: false,
     local_branches: [],
@@ -35,7 +35,7 @@ const inboxProjects: ProjectSnapshot[] = [
   },
 ];
 
-const allKindsItems: InboxItemSnapshot[] = [
+const allKindsItems: InboxItemView[] = [
   {
     id: "inbox-comment-1",
     kind: "pr_comment",
@@ -44,7 +44,7 @@ const allKindsItems: InboxItemSnapshot[] = [
     title: "Comment on your PR #2041",
     body: "This type is a strict subset — just id, name, kind.",
     source: "github",
-    target: { pr_number: 2041, project_id: "discovery-platform" },
+    target: { pr_number: 2041, project_id: "ledger" },
     created_at_ms: now - 3 * 60 * 1000,
     read_at_ms: null,
     dedupe_key: "pr_comment:2041:msg-1",
@@ -57,7 +57,7 @@ const allKindsItems: InboxItemSnapshot[] = [
     title: "alex-p reviewed PR #2041",
     body: "feat/new-search",
     source: "github",
-    target: { pr_number: 2041, project_id: "discovery-platform" },
+    target: { pr_number: 2041, project_id: "ledger" },
     created_at_ms: now - 8 * 60 * 1000,
     read_at_ms: null,
     dedupe_key: "pr_review_received:2041:alex",
@@ -70,7 +70,7 @@ const allKindsItems: InboxItemSnapshot[] = [
     title: "Reply on PR #1987",
     body: "Agreed, let's ship the narrower type.",
     source: "github",
-    target: { pr_number: 1987, project_id: "discovery-platform" },
+    target: { pr_number: 1987, project_id: "ledger" },
     created_at_ms: now - 12 * 60 * 1000,
     read_at_ms: null,
     dedupe_key: "pr_comment_reply:1987:cmt-44",
@@ -96,7 +96,7 @@ const allKindsItems: InboxItemSnapshot[] = [
     title: "jordan requested changes on PR #2041",
     body: "feat/new-search",
     source: "github",
-    target: { pr_number: 2041, project_id: "discovery-platform" },
+    target: { pr_number: 2041, project_id: "ledger" },
     created_at_ms: now - 22 * 60 * 1000,
     read_at_ms: null,
     dedupe_key: "pr_review_changes_requested:2041:jordan",
@@ -109,7 +109,7 @@ const allKindsItems: InboxItemSnapshot[] = [
     title: "Review requested: feat/new-search",
     body: "alex-p requested your review on PR #2041.",
     source: "github",
-    target: { pr_number: 2041, project_id: "discovery-platform" },
+    target: { pr_number: 2041, project_id: "ledger" },
     created_at_ms: now - 28 * 60 * 1000,
     read_at_ms: null,
     dedupe_key: "review_requested:2041",
@@ -122,7 +122,7 @@ const allKindsItems: InboxItemSnapshot[] = [
     title: "You were mentioned in PR #1987",
     body: "@you what do you think about this approach?",
     source: "github",
-    target: { pr_number: 1987, project_id: "discovery-platform" },
+    target: { pr_number: 1987, project_id: "ledger" },
     created_at_ms: now - 35 * 60 * 1000,
     read_at_ms: null,
     dedupe_key: "mention:1987:cmt-44",
@@ -135,7 +135,7 @@ const allKindsItems: InboxItemSnapshot[] = [
     title: "CI failed on feat/new-search",
     body: "3 checks failed. Click to view the failing run.",
     source: "github",
-    target: { branch: "feat/new-search", project_id: "discovery-platform" },
+    target: { branch: "feat/new-search", project_id: "ledger" },
     created_at_ms: now - 40 * 60 * 1000,
     read_at_ms: null,
     dedupe_key: "ci_failed:feat-new-search:run-1120",
@@ -148,7 +148,7 @@ const allKindsItems: InboxItemSnapshot[] = [
     title: "PR #2030 merged",
     body: "feat/auth-refactor was merged into main.",
     source: "github",
-    target: { pr_number: 2030, project_id: "discovery-platform" },
+    target: { pr_number: 2030, project_id: "ledger" },
     created_at_ms: now - 2 * 3_600_000,
     read_at_ms: now - 90 * 60 * 1000,
     dedupe_key: "pr_merged:2030",
@@ -161,7 +161,7 @@ const allKindsItems: InboxItemSnapshot[] = [
     title: "AI review completed",
     body: "feat/new-search",
     source: "ai",
-    target: { branch: "feat/new-search", project_id: "discovery-platform" },
+    target: { branch: "feat/new-search", project_id: "ledger" },
     created_at_ms: now - 3 * 3_600_000,
     read_at_ms: now - 2 * 3_600_000,
     dedupe_key: "ai_review_done:feat-new-search",
@@ -180,9 +180,6 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/**
- * The rail's Inbox row with its unread-PR badge. Clicking it opens the page.
- */
 export const NavRow: Story = {
   args: {
     inboxItems: allKindsItems,
@@ -191,9 +188,6 @@ export const NavRow: Story = {
   },
 };
 
-/**
- * The Inbox page: one row per PR, type chips, and the selected PR's timeline.
- */
 export const Page: Story = {
   args: {
     inboxItems: allKindsItems,
@@ -202,24 +196,21 @@ export const Page: Story = {
   },
 };
 
-/**
- * More PRs than the viewport, so the list scrolls across day separators.
- */
-function manyInboxItems(): InboxItemSnapshot[] {
-  const comments: InboxItemSnapshot[] = Array.from({ length: 15 }, (_, i) => ({
+function manyInboxItems(): InboxItemView[] {
+  const comments: InboxItemView[] = Array.from({ length: 15 }, (_, i) => ({
     id: `inbox-comment-${i + 1}`,
     kind: "pr_comment",
     category: "pr_comment",
     severity: "info",
     title: `Comment on your PR #${2041 - i}`,
-    body: `Comment body ${i + 1} on discovery-platform.`,
+    body: `Comment body ${i + 1} on ledger.`,
     source: "github",
-    target: { pr_number: 2041 - i, project_id: "discovery-platform" },
+    target: { pr_number: 2041 - i, project_id: "ledger" },
     created_at_ms: now - (11 + i) * 3_600_000,
     read_at_ms: i < 12 ? null : now - 60_000,
     dedupe_key: `pr_comment:${2041 - i}:msg-${i}`,
   }));
-  const merged: InboxItemSnapshot[] = Array.from({ length: 13 }, (_, i) => ({
+  const merged: InboxItemView[] = Array.from({ length: 13 }, (_, i) => ({
     id: `inbox-merged-${i + 1}`,
     kind: "pr_merged",
     category: "lifecycle",
@@ -227,7 +218,7 @@ function manyInboxItems(): InboxItemSnapshot[] {
     title: `PR #${2030 - i} merged`,
     body: `feat/branch-${i} was merged into main.`,
     source: "github",
-    target: { pr_number: 2030 - i, project_id: "discovery-platform" },
+    target: { pr_number: 2030 - i, project_id: "ledger" },
     created_at_ms: now - (20 + i) * 3_600_000,
     read_at_ms: now - 90 * 60_000,
     dedupe_key: `pr_merged:${2030 - i}`,
@@ -248,9 +239,6 @@ export const PageManyItems: Story = {
   },
 };
 
-/**
- * Empty state: "Inbox zero for this filter."
- */
 export const Empty: Story = {
   args: {
     inboxItems: [],

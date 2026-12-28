@@ -1,9 +1,18 @@
 <script lang="ts">
+  import { getNavigator } from "$lib/nav/navigator";
+  import { openActiveTab, openRepoHome, openSettings, shownRepoProject, toggleInbox } from "$lib/nav/entryPoints";
   import { app } from "$lib/stores/app.svelte";
+  import { pageView } from "$lib/stores/pageView.svelte";
+  import { JOBS } from "$lib/stores/annotationsAdapter";
+  import { prListRefreshing } from "$lib/stores/prsAdapter";
+  import { resources } from "$lib/stores/resourceStore";
+  import { tabsResource } from "$lib/stores/tabsResource.svelte";
   import { commandPalette } from "$lib/stores/commandPalette.svelte";
+  import { projectsResource, worktreesResource } from "$lib/stores/projectsResource.svelte";
+  import { inboxResource } from "$lib/stores/inboxResource.svelte";
   import AppMark from "$lib/components/AppMark.svelte";
   import InboxPanel from "$lib/components/InboxPanel.svelte";
-  import type { BackgroundTaskSnapshot, ProjectSnapshot, PrInfo } from "$lib/types";
+  import type { BackgroundTask, ProjectView, PrInfo } from "$lib/pageTypes";
   import { invoke } from "@tauri-apps/api/core";
   import {
     buildPrHint,
@@ -14,7 +23,7 @@
     shouldReplaceTab,
     yieldForPendingPaint,
   } from "$lib/prOpen";
-  import { findPrTab, sidebarPrOpenRequest } from "$lib/sidebarPrOpen";
+  import { findPrTab, isPrShownInTab, sidebarPrOpenRequest } from "$lib/sidebarPrOpen";
   import { groupInboxThreads, isThreadUnread } from "$lib/inboxThreads";
   import TabOpenModal from "$lib/components/TabOpenModal.svelte";
   import { destIndexAfterRemove, dropSlot, movedIds } from "$lib/listReorder";
@@ -23,7 +32,10 @@
   import { sectionOrder, type SidebarSection } from "$lib/stores/sectionOrder.svelte";
   import { prCiState, prNeedsMyReview, projectColorVar, projectMonogram, projectTileInk } from "$lib/sidebarModel";
   import { themeByName } from "$lib/themes";
+  import { sessionResource } from "$lib/stores/sessionResource.svelte";
   import { installAppUpdate, type UpdatePhase } from "$lib/appUpdate";
+
+  const nav = getNavigator();
 
   interface PinnedItem {
     id: string;
@@ -32,60 +44,35 @@
   }
 
   interface Props {
-    /** When true, render the narrow icon-only rail (mock lines 239–266). */
     collapsed?: boolean;
-    /** Override pinned items (currently no snapshot field — story-time injection). */
     pinnedOverride?: PinnedItem[];
   }
   const { collapsed = false, pinnedOverride }: Props = $props();
 
-  const snapshot = $derived(app.snapshot);
-  const theme = $derived(themeByName(app.snapshot?.theme));
-  const worktrees = $derived(snapshot?.worktrees ?? []);
-  const projects = $derived<ProjectSnapshot[]>(snapshot?.projects ?? []);
-  const loadingPrList = $derived(snapshot?.bg_loading?.pr_list ?? false);
-  const activeTab = $derived(snapshot?.tabs?.find((t) => t.is_active) ?? null);
-  // Counted per PR like the Inbox rows (and InboxPanel's badge), so the
-  // collapsed rail's badge matches what a click lands on.
+  const snapshot = $derived(pageView.current);
+  const theme = $derived(themeByName(sessionResource.theme));
+  const worktrees = $derived(worktreesResource.worktrees);
+  const projects = $derived<ProjectView[]>(projectsResource.projects);
+  const loadingPrList = $derived(prListRefreshing(resources));
+  $effect(() => resources.show(JOBS));
+  const activeTab = $derived(tabsResource.activeTab);
   const unreadPrs = $derived(
     collapsed
-      ? groupInboxThreads(snapshot?.inbox_items ?? [], projects).filter(isThreadUnread).length
+      ? groupInboxThreads(inboxResource.items, projects).filter(isThreadUnread).length
       : 0,
   );
-  // The collapsed-rail Inbox button closes the Inbox when it is open.
-  const inboxOpen = $derived(app.mainView === "inbox");
+  const inboxOpen = $derived(nav.current?.to === "inbox");
   const inboxUnread = $derived(unreadPrs > 0 ? `${unreadPrs} unread` : "");
   const inboxTitle = $derived(inboxOpen ? "Close Inbox (Esc)" : ["Inbox", inboxUnread].filter(Boolean).join(" · "));
   const inboxLabel = $derived(inboxOpen ? "Close Inbox" : ["Inbox", inboxUnread].filter(Boolean).join(", "));
-  const appVersion = $derived(snapshot?.app_version?.trim() || "0.0.0");
+  const appVersion = $derived(sessionResource.appVersion);
 
-  interface AppUpdateInfo {
-    current: string;
-    latest: string | null;
-    update_available: boolean;
-    release_url: string | null;
-  }
-
-  let updateAvailable = $state(false);
-  let latestVersion = $state<string | null>(null);
-  let releaseUrl = $state<string | null>(null);
+  const updateAvailable = $derived(sessionResource.update?.update_available ?? false);
+  const latestVersion = $derived(sessionResource.update?.latest ?? null);
+  const releaseUrl = $derived(sessionResource.update?.release_url ?? null);
 
   $effect(() => {
-    let cancelled = false;
-    void (async () => {
-      try {
-        const info = await invoke<AppUpdateInfo>("check_app_update");
-        if (cancelled) return;
-        updateAvailable = info.update_available;
-        latestVersion = info.latest;
-        releaseUrl = info.release_url;
-      } catch {
-        // Offline / rate-limit — keep pill hidden.
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
+    sessionResource.checkUpdate().catch(() => {});
   });
 
   let updatePhase = $state<UpdatePhase>({ kind: "idle" });
@@ -129,11 +116,7 @@
       (latestVersion
         ? `https://github.com/VilfredSikker/easy-review/releases/tag/v${latestVersion}`
         : "https://github.com/VilfredSikker/easy-review/releases/latest");
-    try {
-      await invoke("open_url_in_browser", { url });
-    } catch {
-      // ignore
-    }
+    await invoke("open_url_in_browser", { url }).catch(() => {});
   }
 
   function projectFromPath(path: string): string {
@@ -159,7 +142,6 @@
   let prRecentRevealCountByProject = $state<Record<string, number>>({});
   let prMergedRevealCountByProject = $state<Record<string, number>>({});
   let sidebarSearch = $state("");
-  // Per-project 3-dot menu open state
   let projectMenuOpen = $state<string | null>(null);
   interface MenuAnchor {
     right: number;
@@ -174,23 +156,15 @@
   const PROJECT_MENU_EST_HEIGHT = 200;
   const _BRANCH_PICKER_EST_HEIGHT = 256;
   const ROW_MENU_EST_HEIGHT = 176;
-  /** Settings footer + gap — keep menus above it when flipping. */
   const SIDEBAR_FOOTER_RESERVE_PX = 52;
-  // Per-project sync loading state
   let syncingProject = $state<string | null>(null);
-  // Per-project pending delete state
   let pendingDeleteProjectId = $state<string | null>(null);
   let pendingDeleteTimer: ReturnType<typeof setTimeout> | null = null;
 
-  // Project-row drag reorder. `dragFrom` is the source index in the displayed
-  // list (search disables drag). `dropAt` is the insertion gap (0..=len).
-  // `pendingOrder` is an optimistic id list until `reorder_projects` returns.
   let dragFrom = $state<number | null>(null);
   let dropAt = $state<number | null>(null);
   let pendingOrder = $state<string[] | null>(null);
 
-  // Section drag reorder. `sectionDragFrom` is the source index in
-  // `sectionOrder.order`. `sectionDropAt` is the insertion gap (0..=len).
   let sectionDragFrom = $state<number | null>(null);
   let sectionDropAt = $state<number | null>(null);
 
@@ -216,7 +190,6 @@
     !pendingOrder || searchActive ? filteredProjects : orderedByIds(filteredProjects, pendingOrder),
   );
 
-  // Branch-picker state for the project 3-dot menu "New" item.
   let addingTo = $state<string | null>(null);
   let availableBranches = $state<string[]>([]);
   let pickerLoading = $state(false);
@@ -257,9 +230,9 @@
     branchPickerFlip = flip;
     pickerLoading = true;
     try {
-      availableBranches = await invoke<string[]>("list_available_branches", { projectId });
+      availableBranches = await projectsResource.availableBranches(projectId);
     } catch (err) {
-      app.pushLog("error", "list_available_branches", String(err));
+      app.pushLog("error", "list_available_branches", (err as { message?: string }).message ?? String(err));
       availableBranches = [];
     } finally {
       pickerLoading = false;
@@ -267,7 +240,7 @@
   }
 
   async function pickBranch(projectId: string, name: string) {
-    await app.cmd("add_tracked_branch", { projectId, name });
+    await projectsResource.addTrackedBranch(projectId, name);
     addingTo = null;
   }
 
@@ -276,7 +249,7 @@
     branchPickerAnchor = null;
   }
 
-  function projectBadge(p: ProjectSnapshot): number {
+  function projectBadge(p: ProjectView): number {
     return p.local_branches.length + p.my_prs.length + p.prs_to_review.length + (p.recent_prs?.length ?? 0) + p.recently_merged.length;
   }
 
@@ -312,7 +285,6 @@
     if (pr.review_decision === "CHANGES_REQUESTED") return "text-del-fg";
     if (pr.review_decision === "APPROVED") return "text-add-fg";
     if (pr.is_draft) return "text-muted";
-    // Ready for review (open, not draft, no decision yet)
     return "text-fg-3";
   }
 
@@ -320,7 +292,7 @@
     !sidebarSearchNeedle && expandedProject !== null,
   );
 
-  function isProjectOpen(p: ProjectSnapshot): boolean {
+  function isProjectOpen(p: ProjectView): boolean {
     if (sidebarSearchNeedle) return true;
     return expandedProject === p.id;
   }
@@ -329,39 +301,38 @@
     expandedProject = null;
   }
 
-  function visibleBranches(project: ProjectSnapshot) {
+  function visibleBranches(project: ProjectView) {
     return searchActive ? project.local_branches.filter((br) => matchesSearch(br.name)) : project.local_branches;
   }
 
-  function visibleSavedPrs(project: ProjectSnapshot) {
+  function visibleSavedPrs(project: ProjectView) {
     const list = project.saved_prs ?? [];
     return searchActive
       ? list.filter((pr) => matchesSearch(pr.title) || String(pr.number).includes(sidebarSearchNeedle))
       : list;
   }
 
-  function visibleRecentPrs(project: ProjectSnapshot) {
+  function visibleRecentPrs(project: ProjectView) {
     const list = project.recent_prs ?? [];
     return searchActive
       ? list.filter((pr) => matchesSearch(pr.title) || String(pr.number).includes(sidebarSearchNeedle))
       : list;
   }
 
-  function visibleMyPrs(project: ProjectSnapshot) {
+  function visibleMyPrs(project: ProjectView) {
     return searchActive
       ? project.my_prs.filter((pr) => matchesSearch(pr.title) || String(pr.number).includes(sidebarSearchNeedle))
       : project.my_prs;
   }
 
-  // item 6: exclude CLOSED PRs from To Review
-  function visibleToReviewPrs(project: ProjectSnapshot) {
+  function visibleToReviewPrs(project: ProjectView) {
     const base = project.prs_to_review.filter((pr) => pr.state === "OPEN");
     return searchActive
       ? base.filter((pr) => matchesSearch(pr.title) || String(pr.number).includes(sidebarSearchNeedle))
       : base;
   }
 
-  function visibleRecentlyMergedPrs(project: ProjectSnapshot) {
+  function visibleRecentlyMergedPrs(project: ProjectView) {
     return searchActive
       ? project.recently_merged.filter((pr) => matchesSearch(pr.title) || String(pr.number).includes(sidebarSearchNeedle))
       : project.recently_merged;
@@ -392,7 +363,7 @@
     sectionCollapsed = { ...sectionCollapsed, [key]: !sectionCollapsed[key] };
   }
 
-  function toggleProject(p: ProjectSnapshot) {
+  function toggleProject(p: ProjectView) {
     expandedProject = expandedProject === p.id ? null : p.id;
   }
 
@@ -454,7 +425,7 @@
     );
     pendingOrder = orderedIds;
     try {
-      await app.cmd("reorder_projects", { orderedIds });
+      await projectsResource.reorder(orderedIds);
     } finally {
       pendingOrder = null;
     }
@@ -465,7 +436,6 @@
     dropAt = null;
   }
 
-  // ── Section drag reorder ──
   function handleSectionDragStart(e: DragEvent, idx: number) {
     if (sectionOrder.order.length < 2) {
       e.preventDefault();
@@ -507,7 +477,7 @@
     sectionOrder.set(ordered);
   }
 
-  async function deleteProject(project: ProjectSnapshot) {
+  async function deleteProject(project: ProjectView) {
     if (pendingDeleteProjectId !== project.id) {
       pendingDeleteProjectId = project.id;
       if (pendingDeleteTimer) clearTimeout(pendingDeleteTimer);
@@ -524,22 +494,22 @@
     pendingDeleteProjectId = null;
     projectMenuOpen = null;
     addingTo = null;
-    await app.cmd("delete_project", { projectId: project.id });
+    await projectsResource.deleteProject(project.id);
   }
 
-  async function syncProject(project: ProjectSnapshot) {
+  async function syncProject(project: ProjectView) {
     projectMenuOpen = null;
     syncingProject = project.id;
     try {
-      await app.cmd("refresh_project_pr_list", { projectId: project.id });
+      await projectsResource.refreshProjectPrList(project.id);
     } finally {
       syncingProject = null;
     }
   }
 
-  function isBranchTriageRunning(project: ProjectSnapshot, branchName: string): boolean {
+  function isBranchTriageRunning(project: ProjectView, branchName: string): boolean {
     return (snapshot?.background_tasks ?? []).some(
-      (t: BackgroundTaskSnapshot) =>
+      (t: BackgroundTask) =>
         t.kind === "triage" &&
         t.status === "running" &&
         t.repo_root === project.root_path &&
@@ -548,9 +518,9 @@
     );
   }
 
-  function isPrTriageRunning(project: ProjectSnapshot, prNumber: number): boolean {
+  function isPrTriageRunning(project: ProjectView, prNumber: number): boolean {
     return (snapshot?.background_tasks ?? []).some(
-      (t: BackgroundTaskSnapshot) =>
+      (t: BackgroundTask) =>
         t.kind === "triage" &&
         t.status === "running" &&
         t.pr_number === prNumber &&
@@ -558,7 +528,7 @@
     );
   }
 
-  async function runPrTriage(project: ProjectSnapshot, pr: PrInfo) {
+  async function runPrTriage(project: ProjectView, pr: PrInfo) {
     const key = `${project.id}:${pr.number}`;
     if (triagingPrKey === key) return;
     triagingPrKey = key;
@@ -569,7 +539,7 @@
     }
   }
 
-  async function runBranchTriage(project: ProjectSnapshot, name: string) {
+  async function runBranchTriage(project: ProjectView, name: string) {
     const key = `${project.id}:${name}`;
     if (triagingBranchKey === key) return;
     triagingBranchKey = key;
@@ -580,18 +550,17 @@
     }
   }
 
-  // Row action menu — one "..." trigger per PR/branch row, hoisted dropdown.
   type RowActionMenu =
     | {
         kind: "pr";
-        project: ProjectSnapshot;
+        project: ProjectView;
         pr: PrInfo;
         anchor: MenuAnchor;
         flip: boolean;
       }
     | {
         kind: "branch";
-        project: ProjectSnapshot;
+        project: ProjectView;
         branch: string;
         isActiveView: boolean;
         isCurrent: boolean;
@@ -620,7 +589,7 @@
     );
   }
 
-  function openPrRowMenu(project: ProjectSnapshot, pr: PrInfo, e: MouseEvent) {
+  function openPrRowMenu(project: ProjectView, pr: PrInfo, e: MouseEvent) {
     e.stopPropagation();
     closeProjectMenu();
     if (isPrRowMenuOpen(project.id, pr.number)) {
@@ -633,7 +602,7 @@
   }
 
   function openBranchRowMenu(
-    project: ProjectSnapshot,
+    project: ProjectView,
     branch: string,
     isActiveView: boolean,
     isCurrent: boolean,
@@ -645,8 +614,6 @@
       closeRowActionMenu();
       return;
     }
-    // Sync is always available for a branch row; Triage needs a remote; Remove
-    // only shows for non-current, non-active branches.
     const itemCount =
       1 + (project.remote ? 1 : 0) + (!isCurrent && !isActiveView ? 1 : 0);
     if (itemCount === 0) return;
@@ -663,39 +630,39 @@
     };
   }
 
-  async function triagePrFromMenu(project: ProjectSnapshot, pr: PrInfo) {
+  async function triagePrFromMenu(project: ProjectView, pr: PrInfo) {
     closeRowActionMenu();
     await runPrTriage(project, pr);
   }
 
-  async function triageBranchFromMenu(project: ProjectSnapshot, name: string) {
+  async function triageBranchFromMenu(project: ProjectView, name: string) {
     closeRowActionMenu();
     await runBranchTriage(project, name);
   }
 
   function removeBranchFromMenu(projectId: string, name: string) {
     closeRowActionMenu();
-    app.cmd("remove_tracked_branch", { projectId, name });
+    void projectsResource.removeTrackedBranch(projectId, name);
   }
 
-  function isPrPinned(project: ProjectSnapshot, prNumber: number): boolean {
+  function isPrPinned(project: ProjectView, prNumber: number): boolean {
     return (project.saved_prs ?? []).some((p) => p.number === prNumber);
   }
 
-  function isPrIgnored(project: ProjectSnapshot, prNumber: number): boolean {
+  function isPrIgnored(project: ProjectView, prNumber: number): boolean {
     return (project.dismissed_prs ?? []).includes(prNumber);
   }
 
-  function togglePinPr(project: ProjectSnapshot, pr: PrInfo) {
+  function togglePinPr(project: ProjectView, pr: PrInfo) {
     closeRowActionMenu();
     if (isPrPinned(project, pr.number)) {
-      void app.cmd("unsave_pr", { projectId: project.id, prNumber: pr.number });
+      void projectsResource.unsavePr(project.id, pr.number);
     } else {
-      void app.cmd("save_pr", { projectId: project.id, prNumber: pr.number, title: pr.title });
+      void projectsResource.savePr(project.id, pr.number, pr.title);
     }
   }
 
-  async function syncPr(project: ProjectSnapshot, pr: PrInfo) {
+  async function syncPr(project: ProjectView, pr: PrInfo) {
     closeRowActionMenu();
     const key = `${project.id}:${pr.number}`;
     if (syncingPrKey === key) return;
@@ -707,7 +674,7 @@
     }
   }
 
-  async function syncBranch(project: ProjectSnapshot, name: string) {
+  async function syncBranch(project: ProjectView, name: string) {
     closeRowActionMenu();
     const key = `${project.id}:${name}`;
     if (syncingBranchKey === key) return;
@@ -719,12 +686,12 @@
     }
   }
 
-  function toggleIgnorePr(project: ProjectSnapshot, pr: PrInfo) {
+  function toggleIgnorePr(project: ProjectView, pr: PrInfo) {
     closeRowActionMenu();
     if (isPrIgnored(project, pr.number)) {
-      void app.cmd("undismiss_remote_pr", { projectId: project.id, prNumber: pr.number });
+      void projectsResource.undismissPr(project.id, pr.number);
     } else {
-      void app.cmd("dismiss_remote_pr", { projectId: project.id, prNumber: pr.number });
+      void projectsResource.dismissPr(project.id, pr.number);
     }
   }
 
@@ -742,6 +709,11 @@
     projectMenuOpen = projectId;
   }
 
+  function showRepoHome(projectId: string) {
+    app.showEmptyState = false;
+    void openRepoHome(nav, projectId);
+  }
+
   function closeProjectMenu() {
     projectMenuOpen = null;
     projectMenuAnchor = null;
@@ -749,35 +721,62 @@
 
   const { schedulePrPrefetch, scheduleRemotePrPrefetch, cancelPrPrefetch } = createPrPrefetch();
 
-  async function openBranch(projectId: string, name: string, e: MouseEvent) {
+  const onRepoHome = $derived(shownRepoProject(nav.current) !== null);
+
+  async function leaveInboxFor(open: () => Promise<void>, alreadyShown = false): Promise<void> {
+    const before = tabsResource.activeKey;
+    await open();
+    const landed = alreadyShown || tabsResource.activeKey !== before;
+    const route = nav.current?.to;
+    if (landed && (route === "inbox" || route === "repo")) await openActiveTab(nav);
+  }
+
+  function isBranchShown(project: ProjectView, name: string): boolean {
+    return activeTab?.branch === name && activeTab?.repo_root === project.root_path;
+  }
+
+  async function openBranch(project: ProjectView, name: string, e: MouseEvent) {
+    const projectId = project.id;
+    if (onRepoHome && isBranchShown(project, name)) {
+      await openActiveTab(nav);
+      return;
+    }
     const branchKey = `${projectId}:${name}`;
     if (pendingBranchKey === branchKey) return;
     pendingBranchKey = branchKey;
     try {
       await yieldForPendingPaint();
-      await app.cmd("open_local_branch", {
-        projectId,
-        name,
-        replace: shouldReplaceTab(e),
-      });
+      await leaveInboxFor(() =>
+        app.cmd("open_local_branch", {
+          projectId,
+          name,
+          replace: shouldReplaceTab(e),
+        }),
+      );
     } finally {
       if (pendingBranchKey === branchKey) pendingBranchKey = null;
     }
   }
 
-  /** The sidebar PR open waiting on the tab-open modal's answer. */
-  let pendingPrOpen = $state<{ project: ProjectSnapshot; prNumber: number; hint?: PrInfo } | null>(null);
+  let pendingPrOpen = $state<{ project: ProjectView; prNumber: number; hint?: PrInfo } | null>(null);
 
-  /** A PR click asks "new tab or here?" (P1C's modal) unless the click already
-   *  said (⌘/middle-click), the reader opted out, the PR is open in a tab, or
-   *  there is no tab to replace. */
-  async function openPr(project: ProjectSnapshot, prNumber: number, _headRef: string, e: MouseEvent, hint?: PrInfo) {
-    // Clear any pending hover-prefetch timer for this PR — the click supersedes it.
+  async function openPr(project: ProjectView, prNumber: number, headRef: string, e: MouseEvent, hint?: PrInfo) {
     cancelPrPrefetch(project.id, prNumber);
-    const tabs = snapshot?.tabs ?? [];
+    if (onRepoHome && isPrShownInTab(project, { number: prNumber, head_ref: headRef }, activeTab)) {
+      await openActiveTab(nav);
+      return;
+    }
+    const tabs = tabsResource.tabs;
     const existing = findPrTab(project, prNumber, tabs);
+    const existingRow = existing && onRepoHome ? tabsResource.rowAt(existing.idx) : null;
+    if (existingRow) {
+      await nav.go(nav.tabRoute(existingRow));
+      return;
+    }
     if (existing) {
-      if (!existing.is_active) await app.cmd("select_tab", { idx: existing.idx });
+      await leaveInboxFor(async () => {
+        if (!existing.is_active) await app.cmd("select_tab", { idx: existing.idx });
+      }, true);
       return;
     }
     const choice = tabs.length === 0 ? "replace" : resolvePrOpen(e);
@@ -802,30 +801,20 @@
     if (p) void openPrIn(p.project, p.prNumber, !newTab, p.hint);
   }
 
-  async function openPrIn(project: ProjectSnapshot, prNumber: number, replace: boolean, hint?: PrInfo) {
+  async function openPrIn(project: ProjectView, prNumber: number, replace: boolean, hint?: PrInfo) {
     const projectId = project.id;
     const prKey = `${projectId}:${prNumber}`;
     if (pendingPrKey === prKey) return;
     pendingPrKey = prKey;
     try {
       await yieldForPendingPaint();
-      if (project.remote_only) {
-        const parts = remoteParts(project);
-        if (!parts) return;
-        await app.cmd("open_remote_pr", {
-          owner: parts.owner,
-          repo: parts.repo,
-          number: prNumber,
-          replace,
-        });
-      } else {
-        await app.cmd("open_pr_review", {
-          projectId,
-          prNumber,
-          replace,
-          hint: hint ? buildPrHint(hint) : undefined,
-        });
-      }
+      const parts = project.remote_only ? remoteParts(project) : null;
+      if (project.remote_only && !parts) return;
+      await leaveInboxFor(() =>
+        parts
+          ? app.cmd("open_remote_pr", { owner: parts.owner, repo: parts.repo, number: prNumber, replace })
+          : app.cmd("open_pr_review", { projectId, prNumber, replace, hint: hint ? buildPrHint(hint) : undefined }),
+      );
     } finally {
       if (pendingPrKey === prKey) pendingPrKey = null;
     }
@@ -842,7 +831,6 @@
 </script>
 
 {#if collapsed}
-  <!-- Collapsed rail -->
   <aside class="w-11 bg-surface border-r border-hairline shrink-0 flex flex-col items-center py-3 gap-2 transition-[width] duration-200">
     <button type="button"
       onclick={() => app.togglePanel("left")}
@@ -867,9 +855,9 @@
       type="button"
       title={inboxTitle}
       aria-label={inboxLabel}
-      aria-current={app.mainView === "inbox" ? "page" : undefined}
-      onclick={() => app.toggleInbox()}
-      class="relative w-7 h-7 rounded flex items-center justify-center {app.mainView === 'inbox' ? 'bg-hover text-fg' : 'text-fg-3 hover:bg-hover'}"
+      aria-current={inboxOpen ? "page" : undefined}
+      onclick={() => void toggleInbox(nav)}
+      class="relative w-7 h-7 rounded flex items-center justify-center {inboxOpen ? 'bg-hover text-fg' : 'text-fg-3 hover:bg-hover'}"
     >
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>
       {#if unreadPrs > 0}
@@ -891,15 +879,13 @@
           class="w-2 h-2 rounded-full bg-accent shrink-0"
         ></button>
       {/if}
-      <button type="button" title="Settings" aria-label="Settings" onclick={() => app.setMainView("settings")} class="w-7 h-7 rounded flex items-center justify-center hover:bg-hover"><AppMark size={24} /></button>
+      <button type="button" title="Settings" aria-label="Settings" onclick={() => void openSettings(nav)} class="w-7 h-7 rounded flex items-center justify-center hover:bg-hover"><AppMark size={24} /></button>
     </div>
   </aside>
 {:else}
 
 <aside class="w-[284px] bg-surface border-r border-hairline shrink-0 flex flex-col h-full overflow-hidden transition-[width] duration-200">
-  <!-- Scrollable content; Settings footer is fixed at bottom outside this wrapper. -->
   <div class="flex-1 overflow-y-auto min-h-0">
-  <!-- Top actions -->
   <div class="px-2 pt-2 pb-2 space-y-0.5">
     <button type="button"
       onclick={() => (app.showEmptyState = true)}
@@ -944,9 +930,7 @@
 
   <InboxPanel />
 
-  <!-- Projects -->
   <div class="px-2 pt-3 pb-2">
-    <!-- Section eyebrow — 10px uppercase 0.06em font-semibold text-muted -->
     <div class="flex items-center px-2 mb-1.5 gap-1">
       <span class="text-[10px] font-semibold uppercase tracking-[0.06em] text-muted">Projects</span>
       <div class="ml-auto flex items-center gap-1">
@@ -976,7 +960,7 @@
         </button>
         <button
           type="button"
-          onclick={() => app.cmd("refresh_pr_list")}
+          onclick={() => projectsResource.refreshPrList()}
           disabled={loadingPrList}
           title="Refresh PR list"
           aria-label="Refresh PR list"
@@ -1002,7 +986,7 @@
         {#each displayProjects as project, i (project.id)}
           {@const badge = projectBadge(project)}
           {@const open = isProjectOpen(project)}
-          <!-- Project header row: chevron + folder + name + badge + 3-dot menu -->
+          {@const atHome = shownRepoProject(nav.current) === project.id}
           <div class="group relative {dragFrom === i ? 'opacity-50' : ''}">
             {#if dragFrom !== null && dropAt === i}
               <div class="absolute -top-px left-2 right-2 h-0.5 bg-accent rounded-full z-10" aria-hidden="true"></div>
@@ -1022,11 +1006,9 @@
                 title={canReorder ? "Drag to reorder" : undefined}
                 class="flex-1 flex items-center gap-1.5 px-2 py-1.5 rounded-md hover:bg-hover text-[12px] text-left {project.is_active ? 'text-fg-2' : 'text-fg-3'} min-w-0 {canReorder ? 'dnd-source cursor-grab active:cursor-grabbing' : ''}"
               >
-                <!-- Chevron caret: down when expanded, right when collapsed — 10px fg-muted -->
                 <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" class="shrink-0 text-muted transition-transform {open ? '' : '-rotate-90'}">
                   <path d="M6 9l6 6 6-6"/>
                 </svg>
-                <!-- Monogram tile: colour is a hash of the name so it survives reorder and search. -->
                 <span
                   class="w-4 h-4 rounded-[4px] grid place-items-center text-[9.5px] font-bold shrink-0"
                   style="background:{projectColorVar(project.name)};color:{projectTileInk(theme, project.name)}"
@@ -1037,7 +1019,6 @@
                   <span class="font-mono text-[10px] text-muted ml-auto shrink-0">{badge}</span>
                 {/if}
               </button>
-              <!-- 3-dot more menu button — revealed on row hover -->
               <button
                 type="button"
                 onclick={(e) => openProjectMenu(project.id, e)}
@@ -1045,7 +1026,6 @@
                 aria-label="More options for {project.name}"
                 class="w-6 h-6 rounded flex items-center justify-center text-muted hover:text-fg hover:bg-hover opacity-0 group-hover:opacity-100 transition-opacity shrink-0 mr-1"
               >
-                <!-- 3-dot icon -->
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" class="shrink-0">
                   <circle cx="12" cy="5" r="1.5"/>
                   <circle cx="12" cy="12" r="1.5"/>
@@ -1054,7 +1034,6 @@
               </button>
             </div>
 
-            <!-- 3-dot dropdown menu — matches new-tab menu pattern -->
             {#if projectMenuOpen === project.id && projectMenuAnchor}
               <!-- svelte-ignore a11y_click_events_have_key_events -->
               <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -1063,6 +1042,17 @@
                 class="fixed z-50 bg-ink-800 border border-hairline rounded shadow-xl w-36 py-1"
                 style={floatingMenuStyle(projectMenuAnchor, projectMenuFlip)}
               >
+                <button
+                  type="button"
+                  onclick={() => {
+                    closeProjectMenu();
+                    showRepoHome(project.id);
+                  }}
+                  class="w-full text-left px-3 py-1.5 text-[12px] text-ink-100 hover:bg-ink-700 flex items-center gap-2"
+                >
+                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="shrink-0 text-muted" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5M5 9v11h14V9"/></svg>
+                  Repo home
+                </button>
                 {#if !project.remote_only}
                   <button
                     type="button"
@@ -1103,7 +1093,6 @@
               </div>
             {/if}
 
-            <!-- Branch picker (opened from 3-dot menu → New) -->
             {#if addingTo === project.id && branchPickerAnchor}
               <!-- svelte-ignore a11y_click_events_have_key_events -->
               <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -1137,6 +1126,20 @@
               ondragover={(e) => handleProjectAfterDragOver(e, i)}
               ondrop={(e) => handleProjectDropAtSlot(e, i + 1)}
             >
+              <button
+                type="button"
+                onclick={() => showRepoHome(project.id)}
+                title="Repo home for {project.name}"
+                aria-label="Home for {project.name}"
+                aria-current={atHome ? "page" : undefined}
+                data-testid="sidebar-home"
+                class="w-full flex items-center gap-2 px-2 py-1 rounded-md text-[12px] text-left {atHome ? 'bg-accent/15 text-fg font-medium' : 'text-fg-3 hover:bg-hover'}"
+              >
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" class="shrink-0 {atHome ? 'text-accent' : 'text-muted'}" aria-hidden="true">
+                  <path d="M3 10.5 12 3l9 7.5M5 9v11h14V9"/>
+                </svg>
+                <span class="truncate">Home</span>
+              </button>
               {#if project.pr_cache_stale}
                 <div class="flex items-center gap-1.5 px-2 py-1">
                   <span class="text-[9px] uppercase tracking-wider text-warning">Stale</span>
@@ -1192,8 +1195,7 @@
               {/snippet}
 
               {#snippet prRow(pr: PrInfo, depth = 0, inToReview = false)}
-                {@const isActivePr = (activeTab?.kind === "remote_pr" && activeTab.pr_number === pr.number && project.is_active) ||
-                  (activeTab?.kind === "local_branch" && activeTab.branch === pr.head_ref && activeTab.repo_root === project.root_path)}
+                {@const isActivePr = !onRepoHome && isPrShownInTab(project, pr, activeTab)}
                 {@const prPending = pendingPrKey === `${project.id}:${pr.number}`}
                 {@const prTriaging = triagingPrKey === `${project.id}:${pr.number}` || isPrTriageRunning(project, pr.number)}
                 {@const prMenuOpen = isPrRowMenuOpen(project.id, pr.number)}
@@ -1290,7 +1292,7 @@
                   {@render collapsibleSectionHeader("tracked", meta.label, visibleBranches(project).length, sectionIdx)}
                   {#if isSectionOpen(project.id, "tracked")}
                   {#each visibleBranches(project) as br (br.name)}
-                    {@const isActiveView = activeTab?.branch === br.name && activeTab?.repo_root === project.root_path}
+                    {@const isActiveView = !onRepoHome && isBranchShown(project, br.name)}
                     {@const branchPending = pendingBranchKey === `${project.id}:${br.name}`}
                     {@const branchTriaging = triagingBranchKey === `${project.id}:${br.name}` || isBranchTriageRunning(project, br.name)}
                     <div class="group relative flex items-center">
@@ -1300,11 +1302,10 @@
                       <button
                         type="button"
                         title={br.name}
-                        onclick={(e) => openBranch(project.id, br.name, e)}
-                        onauxclick={(e) => { if (e.button === 1) openBranch(project.id, br.name, e); }}
+                        onclick={(e) => openBranch(project, br.name, e)}
+                        onauxclick={(e) => { if (e.button === 1) openBranch(project, br.name, e); }}
                         class="w-full flex items-center gap-2 px-2 py-1 rounded-md text-[12px] text-left pr-7 {(isActiveView || branchPending) ? 'bg-hover text-fg font-medium' : 'text-fg-3 hover:bg-hover'}"
                       >
-                        <!-- Tracker square: purple glow marks the branch open in the active tab. -->
                         <span
                           class="w-[7px] h-[7px] rounded-[2px] shrink-0 mt-px {trackerClass(br.is_merged, isActiveView)}"
                         ></span>
@@ -1425,7 +1426,6 @@
       {:else if projects.length > 0 && sidebarSearchNeedle}
         <div class="px-2 py-2 text-[12px] text-muted">No matching projects, branches, or PRs.</div>
       {:else}
-        <!-- Fallback: legacy single project derived from worktrees -->
         <div class="flex items-center gap-2 px-2 py-1.5 rounded-md hover:bg-hover text-[12px] text-fg-2">
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
           <span class="truncate">{fallbackProjectName}</span>
@@ -1618,7 +1618,6 @@
     </div>
   {/if}
 
-  <!-- Version footer: update dot beside the version, pill only while an update is offered. -->
   <div class="border-t border-hairline px-2 py-2 shrink-0 flex items-center gap-2 min-w-0 text-[12px] text-fg-2">
     {#if updateAvailable}
       <span class="w-[7px] h-[7px] rounded-full bg-accent shrink-0" class:animate-pulse={updateBusy} title="Update available" aria-hidden="true"></span>
@@ -1637,7 +1636,7 @@
     {/if}
   </div>
   <button type="button"
-    onclick={() => app.setMainView("settings")}
+    onclick={() => void openSettings(nav)}
     class="px-3 pb-3 pt-1.5 flex items-center gap-2 text-[12px] text-fg-3 shrink-0 hover:bg-hover text-left"
   >
     <AppMark size={24} />
@@ -1648,7 +1647,7 @@
 
 <TabOpenModal
   request={prOpenRequest}
-  tabCount={snapshot?.tabs?.length ?? 0}
+  tabCount={tabsResource.tabs.length}
   currentTabLabel={activeTab?.label ?? null}
   onChoose={choosePrOpen}
   onClose={() => (pendingPrOpen = null)}

@@ -1,7 +1,10 @@
 <script lang="ts">
+  import { getNavigator } from "$lib/nav/navigator";
+  import { openSettings as openSettingsPage } from "$lib/nav/entryPoints";
+  import { getDiffLists } from "$lib/diffList/diffLists.svelte";
   import { tick } from "svelte";
   import { app } from "$lib/stores/app.svelte";
-  import { findingsVisibility } from "$lib/stores/findingsVisibility.svelte";
+  import { pageView } from "$lib/stores/pageView.svelte";
   import { displayMenuCounts } from "$lib/viewBarModel";
   import {
     commentFilterCounts,
@@ -10,22 +13,20 @@
     type CommentVisibility,
   } from "$lib/commentVisibility";
 
-  /**
-   * The diff display menu: layout, wrap, line numbers and which annotation
-   * kinds the diff draws. Each row shows the total of its kind whatever the
-   * current filters, so it says what turning the row on would reveal. Rows
-   * apply at once and the menu stays open, so several can be flipped in a row.
-   */
+  const nav = getNavigator();
+
+  const diffLists = getDiffLists();
+  const findingsVisibility = $derived(diffLists.activeDiff().findings);
+
   let open = $state(false);
   let root = $state<HTMLDivElement | null>(null);
   let trigger = $state<HTMLButtonElement | null>(null);
   let menu = $state<HTMLDivElement | null>(null);
 
-  const counts = $derived(displayMenuCounts(app.snapshot));
+  const counts = $derived(displayMenuCounts(pageView.current));
   const vis = $derived(app.commentVisibility);
-  const commentFilters = $derived(commentFilterCounts(app.snapshot?.ai.threads, app.snapshot?.files));
+  const commentFilters = $derived(commentFilterCounts(pageView.current?.ai.threads, pageView.current?.files));
 
-  // `d` toggles unified/split globally; the hint teaches it where it applies.
   const LAYOUT_ROWS = [
     { mode: "unified", label: "Unified", hint: "" },
     { mode: "split", label: "Split", hint: "d" },
@@ -66,7 +67,7 @@
 
   function openSettings() {
     close(false);
-    app.openSettings("display");
+    void openSettingsPage(nav, "display");
   }
 
   function onMenuKey(e: KeyboardEvent) {
@@ -74,7 +75,6 @@
     e.preventDefault();
     const list = items();
     if (list.length === 0) return;
-    // Nothing focused yet reads as "before the first row", so ↑ wraps to the last.
     const focused = list.indexOf(document.activeElement as HTMLElement);
     const at = focused < 0 && e.key === "ArrowUp" ? 0 : focused;
     const step: Record<string, number> = {
@@ -86,8 +86,7 @@
     list[(at + step[e.key] + list.length) % list.length]?.focus();
   }
 
-  // Capture phase, so Escape closes this menu and no global Escape binding
-  // acts on the same keypress.
+  // ADR 0174
   function onWindowKey(e: KeyboardEvent) {
     if (!open || e.key !== "Escape") return;
     e.preventDefault();

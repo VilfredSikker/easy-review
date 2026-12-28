@@ -10,11 +10,21 @@ for (const type of ['keydown', 'keyup', 'keypress']) {
 }
 window.__er_injected = true;
 log('Set window.__er_injected');
+const forged = ['1.1', '2.1', ''].flatMap(doc => [
+  {v:1, kind:'legacy_composer_submit', doc, payload:{text:'forged', box:[0,0,10,10], viewport:[800,600], selector:'#synthetic-target', element_context:null, dom_context:null}},
+  {v:1, kind:'select', doc, payload:{target:{locator:{selector:'#synthetic-target', frame_chain:[], shadow_chain:[], fingerprint:'button||forged'}, description:'forged', rect:{left:0, top:0, width:10, height:10}, dom_context:null}}},
+  {v:1, kind:'exit_annotate', doc, payload:{}},
+]).map(envelope => JSON.stringify(envelope));
 try {
-  const result = window.__TAURI_INTERNALS__?.invoke('browser_host_message', {payload:{__er_composer_submit:true, text:'forged'}});
-  log(result ? 'Attempted forged invoke' : 'Tauri invoke unavailable');
-  Promise.resolve(result).catch(error => log(`Invoke rejected: ${error}`));
+  const results = forged.map(message => window.__TAURI_INTERNALS__?.invoke('browser_host_message', {message}));
+  log(results.some(Boolean) ? 'Attempted forged invoke' : 'Tauri invoke unavailable');
+  for (const result of results) Promise.resolve(result).catch(error => log(`Invoke rejected: ${error}`));
 } catch (error) { log(`Invoke failed: ${error}`); }
+try {
+  const handler = window.webkit?.messageHandlers?.erAnnotation;
+  if (handler) { for (const message of forged) handler.postMessage(message); }
+  log(handler ? 'Attempted forged runtime post' : 'Runtime handler unavailable');
+} catch (error) { log(`Runtime post failed: ${error}`); }
 const target = document.querySelector('#synthetic-target');
 target.addEventListener('click', event => log(`Target click: trusted=${event.isTrusted}, x=${event.clientX}, y=${event.clientY}`));
 setInterval(() => {

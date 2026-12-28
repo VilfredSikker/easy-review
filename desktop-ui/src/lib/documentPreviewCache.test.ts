@@ -1,16 +1,16 @@
 import { describe, expect, test } from 'bun:test';
 import { DocumentPreviewCache, type PreviewResponse } from './documentPreviewCache';
-import type { AppSnapshot, FileSnapshot, TabSummary } from './types';
+import type { PageView, FileView, TabSummary } from './pageTypes';
 import { richSnapshot } from './stories/fixtures';
 
 function fixture(context = 'one') {
-  const snap = structuredClone(richSnapshot) as AppSnapshot;
+  const snap = structuredClone(richSnapshot) as PageView;
   snap.preview_context_key = context;
   const file = snap.files[0];
   file.preview_key = context + '-file';
   return { snap, file };
 }
-function response(snap: AppSnapshot, file: FileSnapshot): PreviewResponse {
+function response(snap: PageView, file: FileView): PreviewResponse {
   return {path:file.path,text:'# full document',preview_context_key:snap.preview_context_key!,preview_key:file.preview_key!};
 }
 describe('complete document preview cache', () => {

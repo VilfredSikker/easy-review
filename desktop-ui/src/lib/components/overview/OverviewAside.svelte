@@ -1,15 +1,19 @@
 <script lang="ts">
-  import type { AppSnapshot, GhReviewerSummary } from "$lib/types";
-  import { app } from "$lib/stores/app.svelte";
-  import { reviewPage } from "$lib/stores/reviewPage.svelte";
+  import { getNavigator } from "$lib/nav/navigator";
+  import { showPage } from "$lib/nav/entryPoints";
+  import { getDiffLists } from "$lib/diffList/diffLists.svelte";
+  import type { PageView, GhReviewerSummary } from "$lib/pageTypes";
+  import { pageView } from "$lib/stores/pageView.svelte";
+  import { tabsResource } from "$lib/stores/tabsResource.svelte";
   import { openOverviewFile } from "$lib/overviewFileOpen";
   import { rightRail } from "$lib/stores/rightRail.svelte";
   import { rightPanelTab } from "$lib/stores/rightPanelTab.svelte";
   import { rightPanelFilters } from "$lib/components/rpanel/panelFilters.svelte";
   import { commentsAuthorFilter } from "$lib/components/rpanel/commentsAuthorFilter.svelte";
-  import { reviewPageTabKey } from "$lib/stores/reviewPageModel";
+  import { viewTabIdentity } from "$lib/nav/tabIdentity";
   import { githubStatusForActiveTab, resolveActivePrNumber, resolveActivePrUrl } from "$lib/prUrl";
   import { resolveContextIdentity } from "$lib/contextIdentity";
+  import { sidebarWorktrees } from "$lib/sidebarReads";
   import { openExternalUrl } from "$lib/openExternalUrl";
   import { avatarToken, initials } from "$lib/activityTimeline";
   import type { MergeBoxTone } from "$lib/prMergeBox";
@@ -17,22 +21,30 @@
   import BranchCard from "$lib/components/BranchCard.svelte";
   import CommentsCard from "$lib/components/CommentsCard.svelte";
   import ReviewerCommentsPopover from "./ReviewerCommentsPopover.svelte";
-  import { asideFileGroups, checkRows, prStatus, type CheckState } from "./overviewModel";
-  import { overviewSectionId } from "./overviewNav";
+  import { olderApprovalNote } from "$lib/reviewerComments";
+  import { asideFileGroups, checkRows, checksNotice, prStatus, type CheckState } from "./overviewModel";
+  import { overviewSectionId } from "./overviewSection";
   import OverviewSection from "./OverviewSection.svelte";
 
+  const nav = getNavigator();
+
+  const diffLists = getDiffLists();
+
   interface Props {
-    /** Defaults to the live snapshot; stories pass one. */
-    snapshot?: AppSnapshot | null;
+    snapshot?: PageView | null;
   }
 
   const { snapshot: snapshotOverride }: Props = $props();
-  const snap = $derived(snapshotOverride !== undefined ? snapshotOverride : app.snapshot);
+  const snap = $derived(snapshotOverride !== undefined ? snapshotOverride : pageView.current);
+  const activeRow = $derived(
+    snapshotOverride !== undefined ? snapshotOverride?.tabs.find((t) => t.is_active) : (tabsResource.activeTab ?? undefined),
+  );
 
   const github = $derived(snap ? githubStatusForActiveTab(snap) : null);
   const ai = $derived(snap?.ai ?? null);
   const status = $derived(github ? prStatus(github) : null);
   const checks = $derived(checkRows(github?.checks ?? []));
+  const checksUnread = $derived(checksNotice(snap?.pr, checks.length));
   const reviewers = $derived(github?.reviewers ?? []);
   const groups = $derived(asideFileGroups(snap));
   const fileCount = $derived(groups.reduce((n, g) => n + g.files.length, 0));
@@ -53,12 +65,11 @@
     neutral: "bg-fg-3",
   };
 
-  // ── Branch & PR (the right panel's old Branch tab) ────────────────────────
   const identity = $derived(resolveContextIdentity(snap));
-  const tabOwnsPr = $derived(snap?.tabs.find((t) => t.is_active)?.pr_number != null);
+  const tabOwnsPr = $derived(activeRow?.pr_number != null);
   const isMerged = $derived(
     github?.state === "MERGED" ||
-      (!tabOwnsPr && (snap?.worktrees.find((w) => w.is_current)?.is_merged ?? false)),
+      (!tabOwnsPr && (sidebarWorktrees(snap).find((w) => w.is_current)?.is_merged ?? false)),
   );
   const checksStatus = $derived.by((): "success" | "pending" | "failure" | null => {
     if (checks.length === 0) return null;
@@ -72,14 +83,12 @@
     return `color: ${color}; background: color-mix(in srgb, ${color} 18%, transparent)`;
   };
 
-  // The popover's own default opens the Comments tab; this also narrows it to
-  // the reviewer, which is what the button promises.
   function showInPanel(reviewer: GhReviewerSummary) {
-    commentsAuthorFilter.set(reviewer.reviewer, reviewPageTabKey(snap ?? null));
+    commentsAuthorFilter.set(reviewer.reviewer, viewTabIdentity(snap ?? null));
     rightPanelFilters.setKind("comment");
     rightPanelTab.set("comments");
     rightRail.expand();
-    reviewPage.show("diff");
+    void showPage(nav, "diff");
   }
 
   const h3 = "m-0 mb-2 text-[11px] font-medium uppercase tracking-[.06em] text-fg-3";
@@ -93,7 +102,7 @@
   >{initials(name)}</span>
 {/snippet}
 
-<aside class="grid content-start gap-6 min-w-0" aria-label="Pull request details" data-testid="overview-aside">
+<aside class="grid min-w-0 grid-cols-[repeat(auto-fill,minmax(260px,1fr))] content-start gap-x-8 gap-y-6 border-t border-line pt-8 min-[1100px]:grid-cols-[minmax(0,1fr)] min-[1100px]:border-t-0 min-[1100px]:pt-0" aria-label="Pull request details" data-testid="overview-aside">
   {#if github && status}
     <OverviewSection name="aside-status" title="Status">
       <h3 class={h3}>Status</h3>
@@ -118,6 +127,7 @@
         </span>
       </div>
       {#each reviewers as reviewer (reviewer.reviewer)}
+        {@const olderNote = olderApprovalNote(reviewer, github?.head_oid)}
         <div class="flex min-w-0 items-center gap-2">
           {@render avatar(reviewer.reviewer)}
           <span class="truncate" title={reviewer.reviewer}>{reviewer.reviewer}</span>
@@ -129,17 +139,17 @@
             onShowInPanel={showInPanel}
           />
         </div>
+        {#if olderNote}
+          <div class="mono -mt-1 truncate pl-[26px] text-[11px] text-warning" data-testid="older-approval" title={olderNote}>{olderNote}</div>
+        {/if}
       {/each}
     </div>
   </OverviewSection>
 
-  <!-- Branch tools the right panel's Branch tab held: stack, save, watch and
-       the GitHub summary, then pushing and submitting comments. Open by
-       default and right under who is reviewing: it is where the PR is acted on. -->
   {#if snap}
     <OverviewSection id={overviewSectionId("branch")} name="aside-branch" title="Branch & PR" class="scroll-mt-4">
       <h3 class={h3}>Branch &amp; PR</h3>
-      <div class="grid gap-3">
+      <div class="grid grid-cols-[minmax(0,1fr)] gap-3">
         <BranchCard
           branch={identity.branch}
           base={identity.base}
@@ -156,16 +166,18 @@
           mergeBox={false}
         />
         {#if ai}
-          <CommentsCard {ai} active={false} />
+          <CommentsCard {ai} />
         {/if}
       </div>
     </OverviewSection>
   {/if}
 
-  {#if checks.length > 0}
+  {#if checks.length > 0 || checksUnread}
     <OverviewSection name="aside-checks" title="Checks">
       <h3 class={h3}>Checks <span class="normal-case tracking-normal text-fg-3">{checks.length}</span></h3>
-      <!-- Capped so a monorepo's forty checks do not push Files changed off screen. -->
+      {#if checksUnread}
+        <p class="mb-1.5 text-[12px] text-warning [overflow-wrap:anywhere]" role="status" data-testid="overview-checks-unread">{checksUnread}</p>
+      {/if}
       <div class="-mr-1.5 grid max-h-[220px] gap-1.5 overflow-y-auto pr-1.5">
         {#each checks as check, i (`${check.name}:${i}`)}
           <div class="flex min-w-0 items-center gap-2 text-[12px]">
@@ -203,7 +215,7 @@
               type="button"
               class="-mx-1.5 grid grid-cols-[26px_minmax(0,1fr)_auto] items-center gap-2 rounded-[5px] px-1.5 py-[3px] text-left text-[12px] hover:bg-hover"
               title="{file.path} · ⌘-click to open the source"
-              onclick={(e) => void openOverviewFile(file.path, e)}
+              onclick={(e) => void openOverviewFile(nav, diffLists, file.path, e)}
             >
               <span class="mono rounded border border-hairline text-center text-[9px] leading-[14px] text-fg-3">{file.lang}</span>
               <span class="truncate {file.reviewed ? 'text-fg-3 line-through' : ''}">{file.name}</span>

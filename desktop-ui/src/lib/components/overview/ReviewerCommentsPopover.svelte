@@ -1,6 +1,8 @@
 <script lang="ts">
-  import type { GhCommentSummary, GhReviewSummary, GhReviewerSummary, ThreadSnapshot } from "$lib/types";
-  import { app } from "$lib/stores/app.svelte";
+  import { getNavigator } from "$lib/nav/navigator";
+  import { showPage } from "$lib/nav/entryPoints";
+  import { getDiffLists } from "$lib/diffList/diffLists.svelte";
+  import type { GhCommentSummary, GhReviewSummary, GhReviewerSummary, ThreadView } from "$lib/pageTypes";
   import { navigateToThread } from "$lib/dom";
   import { rightRail } from "$lib/stores/rightRail.svelte";
   import { rightPanelTab } from "$lib/stores/rightPanelTab.svelte";
@@ -16,18 +18,17 @@
   } from "$lib/reviewerComments";
   import ModalShell from "$lib/components/ui/ModalShell.svelte";
 
-  /**
-   * A reviewer row's status, as a button counting what they left; it opens a
-   * popover listing each entry with a jump to its line.
-   */
+  const nav = getNavigator();
+
+  const diffLists = getDiffLists();
+
   interface Props {
     reviewer: GhReviewerSummary;
-    /** Full name for the popover header; the login otherwise. */
     displayName?: string;
     reviews?: readonly GhReviewSummary[];
     comments?: readonly GhCommentSummary[];
-    threads?: readonly ThreadSnapshot[] | null;
-    onJump?: (entry: ReviewerEntry, thread: ThreadSnapshot | null) => void;
+    threads?: readonly ThreadView[] | null;
+    onJump?: (entry: ReviewerEntry, thread: ThreadView | null) => void;
     onShowInPanel?: (reviewer: GhReviewerSummary) => void;
   }
 
@@ -72,7 +73,7 @@
     open = true;
   }
 
-  function threadFor(entry: ReviewerEntry): ThreadSnapshot | null {
+  function threadFor(entry: ReviewerEntry): ThreadView | null {
     return entry.threadId ? (threads ?? []).find((t) => t.id === entry.threadId) ?? null : null;
   }
 
@@ -84,8 +85,8 @@
       return;
     }
     if (!thread) return;
-    app.setMainView("diff");
-    void navigateToThread(thread);
+    void showPage(nav, "diff");
+    void navigateToThread(thread, diffLists);
   }
 
   function showInPanel() {
@@ -94,7 +95,7 @@
       onShowInPanel(reviewer);
       return;
     }
-    app.setMainView("diff");
+    void showPage(nav, "diff");
     rightRail.expand();
     rightPanelTab.set("comments");
     rightPanelFilters.setKind("comment");

@@ -1,9 +1,9 @@
 <script lang="ts">
-  import type { ArenaRunSnapshot } from "$lib/types/arena";
+  import type { ArenaRunView } from "$lib/types/arena";
   import { funnelSteps, pageStats } from "$lib/arena/arenaView";
 
   interface Props {
-    snapshot: ArenaRunSnapshot;
+    snapshot: ArenaRunView;
   }
 
   const { snapshot }: Props = $props();

@@ -1,4 +1,4 @@
-import type { AiModelInfo, AiProviderInfo } from "$lib/types";
+import type { AiModelInfo, AiProviderInfo } from "$lib/pageTypes";
 import type { ReviewerRef } from "$lib/types/arena";
 
 export function formatModelPricePer1k(m: AiModelInfo): string {
@@ -11,7 +11,6 @@ export function modelCostPer1k(m: AiModelInfo): number {
   return (m.cost_per_1k_in ?? 0.003) + (m.cost_per_1k_out ?? 0.015);
 }
 
-/** Default arbiter: highest combined in/out cost across all hub models. */
 export function pickMostExpensiveModel(providers: AiProviderInfo[]): ReviewerRef | null {
   let best: { cost: number; ref: ReviewerRef } | null = null;
   for (const p of providers) {

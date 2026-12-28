@@ -1,6 +1,6 @@
-import { invoke } from "@tauri-apps/api/core";
+// ADR 0178
 import { tick } from "svelte";
-import type { PrInfo } from "$lib/types";
+import type { PrInfo } from "$lib/pageTypes";
 
 export interface PrOpenHint {
   baseRef: string;
@@ -11,12 +11,8 @@ export interface PrOpenHint {
   author: string;
 }
 
-/** Where an open lands: ask with the tab-open modal, or go straight to a new
- *  tab or the current one. */
 export type PrOpenChoice = "ask" | "new-tab" | "replace";
 
-/** A per-viewer UI preference, so localStorage rather than config.toml: it
- *  only changes which dialog this window shows, never what the engine does. */
 const ALWAYS_OPEN_HERE_KEY = "er.alwaysOpenHere";
 
 type PrefStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
@@ -37,25 +33,26 @@ export function loadAlwaysOpenHere(storage: PrefStorage | null = defaultStorage(
   }
 }
 
-export function saveAlwaysOpenHere(on: boolean, storage: PrefStorage | null = defaultStorage()): void {
+function writeBestEffort(write: () => void): boolean {
   try {
+    write();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function saveAlwaysOpenHere(on: boolean, storage: PrefStorage | null = defaultStorage()): void {
+  writeBestEffort(() => {
     if (on) storage?.setItem(ALWAYS_OPEN_HERE_KEY, "1");
     else storage?.removeItem(ALWAYS_OPEN_HERE_KEY);
-  } catch {
-    // Blocked storage only means the modal asks again next time.
-  }
+  });
 }
 
 function wantsNewTab(e: Pick<MouseEvent, "metaKey" | "ctrlKey"> & { button?: number }): boolean {
   return e.metaKey || e.ctrlKey || e.button === 1;
 }
 
-/**
- * A plain open asks, unless the reader said "always open here", which makes it
- * replace the current tab. Cmd/Ctrl-click and middle-click always skip the
- * question and open a new tab, so remembering "here" never loses the way to a
- * new tab — the modal says so.
- */
 export function resolvePrOpen(
   e: (Pick<MouseEvent, "metaKey" | "ctrlKey"> & { button?: number }) | null,
   alwaysOpenHere: boolean = loadAlwaysOpenHere(),
@@ -64,28 +61,15 @@ export function resolvePrOpen(
   return alwaysOpenHere ? "replace" : "ask";
 }
 
-/**
- * For open paths that do not mount the tab-open modal (the sidebar's branch
- * rows): a plain click replaces the active tab, Cmd/Ctrl-click and
- * middle-click open a new one — what the asking paths do once the reader
- * chose "always open here".
- */
 export function shouldReplaceTab(e: MouseEvent): boolean {
   return !wantsNewTab(e);
 }
 
-/** The element a keydown landed on, as far as the tab-open modal cares. */
 export interface KeyTarget {
   tagName: string;
   hasAttribute(name: string): boolean;
 }
 
-/**
- * What Enter means inside the tab-open modal. Cmd/Ctrl+Enter replaces from
- * anywhere. A bare Enter takes the default (new tab) only from the panel or
- * the primary button; on any other button it is that button's own press, so
- * null leaves the click to the browser.
- */
 export function tabOpenKeyChoice(
   e: Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey">,
   target: KeyTarget | null,
@@ -97,19 +81,13 @@ export function tabOpenKeyChoice(
   return "new-tab";
 }
 
-/** What the tab-open modal shows about the thing being opened. */
 export interface TabOpenRequest {
-  /** Identity of this open; the modal resets its choices only when it changes. */
   key: string;
   title: string;
-  /** "repo #123", in mono. */
   ref: string;
-  /** "Comment on your PR · 21m ago"; empty when the open has no triggering event. */
   context: string;
   iconPath: string;
-  /** A theme colour token name (e.g. "comment"), never a raw colour. */
   tone: string;
-  /** The last comment, quoted so the reader knows what they are jumping to. */
   quote: string | null;
 }
 
@@ -154,44 +132,41 @@ export function buildPrHint(pr: PrInfo): PrOpenHint | undefined {
   };
 }
 
-// ── PR hover-prefetch ──
-// After a short debounce on hover, kick a background `prefetch_pr_open` to
-// warm the diff cache so the click feels instant. If the cursor leaves
-// before the debounce fires, the timer is cleared and no fetch starts.
 const PR_HOVER_PREFETCH_DELAY_MS = 150;
 
 type InvokeFn = (cmd: string, args: Record<string, unknown>) => Promise<unknown>;
 
-/** One debounce-timer set per sidebar instance. `invokeFn` and `delayMs` are
- *  the test seam. */
-export function createPrPrefetch(invokeFn: InvokeFn = invoke, delayMs = PR_HOVER_PREFETCH_DELAY_MS) {
+let prefetchSend: InvokeFn = () => Promise.resolve();
+
+export function routePrefetches(send: InvokeFn): void {
+  prefetchSend = send;
+}
+
+export function sendPrefetch(command: string, args: Record<string, unknown>): Promise<unknown> {
+  return prefetchSend(command, args);
+}
+
+export function createPrPrefetch(
+  invokeFn: InvokeFn = (command, args) => prefetchSend(command, args),
+  delayMs = PR_HOVER_PREFETCH_DELAY_MS,
+) {
   const prPrefetchTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
   function schedulePrPrefetch(projectId: string, pr: PrInfo) {
-    // No useful hint to send → skip; the open path falls back to the slow
-    // synchronous gh-pr-view round-trip anyway.
     if (!pr.head_oid || !pr.base_ref) return;
     const key = `${projectId}:${pr.number}`;
     if (prPrefetchTimers.has(key)) return;
     const timer = setTimeout(() => {
       prPrefetchTimers.delete(key);
-      // Bypass app.cmd() — that assigns the return value to app.snapshot, and
-      // prefetch_pr_open returns () which would null out the snapshot and
-      // render the empty page. Fire-and-forget invoke is correct here.
       invokeFn("prefetch_pr_open", {
         projectId,
         prNumber: pr.number,
         hint: buildPrHint(pr),
-      }).catch(() => {
-        // Background fetch — failure is logged in Rust, nothing to do here.
-      });
+      }).catch(() => {});
     }, delayMs);
     prPrefetchTimers.set(key, timer);
   }
 
-  /** Remote-only projects have no local clone — the open path would be three
-   *  synchronous `gh` calls. Warm the remote PR open cache on hover so the
-   *  click opens with zero network. Same debounce/dedupe/cancel discipline. */
   function scheduleRemotePrPrefetch(project: { id: string; remote?: string | null }, pr: PrInfo) {
     const parts = remoteParts(project);
     if (!parts) return;
@@ -203,9 +178,7 @@ export function createPrPrefetch(invokeFn: InvokeFn = invoke, delayMs = PR_HOVER
         owner: parts.owner,
         repo: parts.repo,
         number: pr.number,
-      }).catch(() => {
-        // Background fetch — failure is logged in Rust, nothing to do here.
-      });
+      }).catch(() => {});
     }, delayMs);
     prPrefetchTimers.set(key, timer);
   }

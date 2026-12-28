@@ -1,14 +1,9 @@
-import { defineConfig, searchForWorkspaceRoot } from "vite";
-import { svelte } from "@sveltejs/vite-plugin-svelte";
+import { defineConfig, mergeConfig, type Plugin } from "vite";
+import { sveltekit } from "@sveltejs/kit/vite";
+import adapter from "@sveltejs/adapter-static";
 import tailwindcss from "@tailwindcss/vite";
-import { fileURLToPath, URL } from "node:url";
-import { realpathSync } from "node:fs";
+import { shared } from "./vite.base.ts";
 
-const uiRoot = fileURLToPath(new URL(".", import.meta.url));
-
-// Force a full page reload when any Svelte component or CSS changes.
-// Tailwind v4 + Tauri webview occasionally drops CSS HMR silently,
-// so we trade a slight refresh delay for guaranteed-up-to-date styles.
 const forceReload = {
   name: "force-full-reload-on-style-changes",
   handleHotUpdate({ file, server }: { file: string; server: { ws: { send: (msg: { type: "full-reload" }) => void } } }) {
@@ -19,33 +14,47 @@ const forceReload = {
   },
 };
 
-export default defineConfig({
-  define: {
-    "import.meta.env.VITE_ER_LOG": JSON.stringify(process.env.ER_LOG ?? ""),
-    "import.meta.env.VITE_ER_DESKTOP_PROFILE_POLL": JSON.stringify(
-      process.env.ER_DESKTOP_PROFILE_POLL ?? "",
-    ),
-  },
-  plugins: [svelte(), tailwindcss(), forceReload],
-  worker: {
-    format: "es",
-  },
-  resolve: {
-    alias: {
-      $lib: fileURLToPath(new URL("./src/lib", import.meta.url)),
+const SVELTE_DIAGNOSTIC = /svelte\.dev\/e\//;
+
+function failOnSvelteWarnings(warnings: string[]): Plugin {
+  const warn = console.warn.bind(console);
+  console.warn = (...args: unknown[]) => {
+    const text = args.map(String).join(" ");
+    if (SVELTE_DIAGNOSTIC.test(text)) warnings.push(text);
+    warn(...args);
+  };
+  return {
+    name: "er-fail-on-svelte-warnings",
+    apply: "build",
+    closeBundle: {
+      order: "post",
+      handler() {
+        if (warnings.length > 0) throw new Error(`the build printed ${warnings.length} SvelteKit or Svelte warning(s)`);
+      },
     },
-  },
-  clearScreen: false,
-  // Port is chosen by scripts/tauri-dev.sh (free-port scan starting at 5183) and
-  // passed here + to Tauri's devUrl so both agree. strictPort stays on: a silent
-  // drift would leave Tauri's devUrl pointing at the wrong server.
-  server: {
-    port: Number(process.env.VITE_DEV_PORT) || 5183,
-    strictPort: true,
-    fs: {
-      // Worktrees can share dependencies through a node_modules symlink.
-      allow: [searchForWorkspaceRoot(uiRoot), realpathSync(new URL("./node_modules", import.meta.url))],
+  };
+}
+
+export default defineConfig(({ command }) => {
+  const warnings: string[] = [];
+  const building = command === "build";
+  return mergeConfig(shared, {
+    plugins: [
+      ...(building ? [failOnSvelteWarnings(warnings)] : []),
+      sveltekit({
+        adapter: adapter({ pages: "dist", assets: "dist", fallback: "index.html" }),
+        paths: { relative: false },
+        onwarn(warning, handle) {
+          if (building) warnings.push(`${warning.code}: ${warning.message}`);
+          handle(warning);
+        },
+      }),
+      tailwindcss(),
+      forceReload,
+    ],
+    server: {
+      port: Number(process.env.VITE_DEV_PORT) || 5183,
+      strictPort: true,
     },
-  },
-  envPrefix: ["VITE_", "TAURI_"],
+  });
 });

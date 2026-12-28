@@ -1,6 +1,8 @@
 # Agent prompts are self-contained in the binary
 
-Every AI action builds its prompt from Rust source (`crates/er-engine/src/ai/prompts.rs`); nothing in the engine reads a prompt or skill file at runtime. A prompt split across files that ship separately drifts from the code that invokes it, and a missing file turns an action into a silent failure — embedding the prompt keeps the prompt and its caller one reviewable unit. Doc comments there still cite `skills/REVIEW_RULES.md` as the provenance of the wording; that file is not opened by the binary.
+_Area: agents-jobs._
+
+Every AI action builds its prompt from Rust source (`crates/er-agent/src/prompts.rs`); nothing in `er` reads a prompt or skill file at runtime. A prompt split across files that ship separately drifts from the code that invokes it, and a missing file turns an action into a silent failure — embedding the prompt keeps the prompt and its caller one reviewable unit. `skills/REVIEW_RULES.md` is where the review wording came from; the binary does not open it.
 
 ## Consequences
 

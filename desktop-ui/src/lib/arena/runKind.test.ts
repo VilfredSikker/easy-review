@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import type { ArenaRunSnapshot, Reviewer, RunStatus } from "$lib/types/arena";
+import type { ArenaRunView, Reviewer, RunStatus } from "$lib/types/arena";
 import { performUnlessSeeded } from "./runAction";
 import {
   isArenaRunFromSnapshot,
@@ -12,14 +12,14 @@ function snapshot(
   runKind: "seeded" | "models" | "agent" | undefined,
   reviewerCount: number,
   status: RunStatus = "complete",
-): ArenaRunSnapshot {
+): ArenaRunView {
   return {
     run: {
       status,
       config: { run_kind: runKind },
       reviewers: Array.from({ length: reviewerCount }, (_, index) => ({ id: `r${index}` })) as Reviewer[],
     },
-  } as unknown as ArenaRunSnapshot;
+  } as unknown as ArenaRunView;
 }
 
 describe("run kind classification", () => {

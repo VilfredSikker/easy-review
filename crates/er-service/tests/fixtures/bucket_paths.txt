@@ -1,0 +1,96 @@
+origin branch pr=none
+origin branch branch=repos/acme-widgets-d782c874/branches/feature-foo-f9320326/view-buckets/branch
+origin branch tour=repos/acme-widgets-d782c874/branches/feature-foo-f9320326/view-buckets/branch
+origin branch cross=none
+origin branch managed=repos/acme-widgets-d782c874/branches/feature-foo-f9320326/view-buckets/branch made=true
+origin unstaged pr=none
+origin unstaged branch=repos/acme-widgets-d782c874/branches/feature-foo-f9320326/view-buckets/branch
+origin unstaged tour=repos/acme-widgets-d782c874/branches/feature-foo-f9320326/view-buckets/branch
+origin unstaged cross=none
+origin unstaged managed=repos/acme-widgets-d782c874/branches/feature-foo-f9320326/view-buckets/unstaged made=true
+origin history pr=none
+origin history branch=repos/acme-widgets-d782c874/branches/feature-foo-f9320326/view-buckets/branch
+origin history tour=repos/acme-widgets-d782c874/branches/feature-foo-f9320326/view-buckets/branch
+origin history cross=none
+origin history managed=repos/acme-widgets-d782c874/branches/feature-foo-f9320326/view-buckets/history made=true
+origin tour pr=none
+origin tour branch=repos/acme-widgets-d782c874/branches/feature-foo-f9320326/view-buckets/branch
+origin tour tour=repos/acme-widgets-d782c874/branches/feature-foo-f9320326/view-buckets/branch
+origin tour cross=none
+origin tour managed=repos/acme-widgets-d782c874/branches/feature-foo-f9320326/view-buckets/branch made=true
+origin local-pr-branch pr=repos/acme-widgets-d782c874/prs/pr-12
+origin local-pr-branch branch=repos/acme-widgets-d782c874/branches/pr-12-403ab04d/view-buckets/branch
+origin local-pr-branch tour=repos/acme-widgets-d782c874/branches/pr-12-403ab04d/view-buckets/branch
+origin local-pr-branch cross=repos/acme-widgets-d782c874/prs/pr-12
+origin local-pr-branch managed=repos/acme-widgets-d782c874/branches/pr-12-403ab04d/view-buckets/branch made=true
+origin local-pr-diff pr=repos/acme-widgets-d782c874/prs/pr-12
+origin local-pr-diff branch=repos/acme-widgets-d782c874/branches/pr-12-403ab04d/view-buckets/branch
+origin local-pr-diff tour=repos/acme-widgets-d782c874/prs/pr-12
+origin local-pr-diff cross=repos/acme-widgets-d782c874/branches/pr-12-403ab04d/view-buckets/branch
+origin local-pr-diff managed=repos/acme-widgets-d782c874/prs/pr-12 made=true
+origin local-pr-tour pr=repos/acme-widgets-d782c874/prs/pr-12
+origin local-pr-tour branch=repos/acme-widgets-d782c874/branches/pr-12-403ab04d/view-buckets/branch
+origin local-pr-tour tour=repos/acme-widgets-d782c874/prs/pr-12
+origin local-pr-tour cross=repos/acme-widgets-d782c874/branches/pr-12-403ab04d/view-buckets/branch
+origin local-pr-tour managed=repos/acme-widgets-d782c874/prs/pr-12 made=true
+origin remote-pr pr=repos/acme-widgets-d782c874/prs/pr-7
+origin remote-pr branch=repos/acme-widgets-d782c874/prs/pr-7
+origin remote-pr tour=repos/acme-widgets-d782c874/prs/pr-7
+origin remote-pr cross=repos/acme-widgets-d782c874/prs/pr-7
+origin remote-pr managed=repos/acme-widgets-d782c874/prs/pr-7 made=true
+origin empty-branch pr=none
+origin empty-branch branch=none
+origin empty-branch tour=none
+origin empty-branch cross=none
+origin empty-branch managed=none made=false
+origin unresolved "/fixture/repo-x"=unresolved/acme-widgets-d782c874
+origin unresolved ""=unresolved
+origin local-branch=repos/acme-widgets-d782c874/branches/feature-foo-f9320326/view-buckets/branch
+no-origin branch pr=none
+no-origin branch branch=repos/repo-x-04aef486/branches/feature-foo-f9320326/view-buckets/branch
+no-origin branch tour=repos/repo-x-04aef486/branches/feature-foo-f9320326/view-buckets/branch
+no-origin branch cross=none
+no-origin branch managed=repos/repo-x-04aef486/branches/feature-foo-f9320326/view-buckets/branch made=true
+no-origin unstaged pr=none
+no-origin unstaged branch=repos/repo-x-04aef486/branches/feature-foo-f9320326/view-buckets/branch
+no-origin unstaged tour=repos/repo-x-04aef486/branches/feature-foo-f9320326/view-buckets/branch
+no-origin unstaged cross=none
+no-origin unstaged managed=repos/repo-x-04aef486/branches/feature-foo-f9320326/view-buckets/unstaged made=true
+no-origin history pr=none
+no-origin history branch=repos/repo-x-04aef486/branches/feature-foo-f9320326/view-buckets/branch
+no-origin history tour=repos/repo-x-04aef486/branches/feature-foo-f9320326/view-buckets/branch
+no-origin history cross=none
+no-origin history managed=repos/repo-x-04aef486/branches/feature-foo-f9320326/view-buckets/history made=true
+no-origin tour pr=none
+no-origin tour branch=repos/repo-x-04aef486/branches/feature-foo-f9320326/view-buckets/branch
+no-origin tour tour=repos/repo-x-04aef486/branches/feature-foo-f9320326/view-buckets/branch
+no-origin tour cross=none
+no-origin tour managed=repos/repo-x-04aef486/branches/feature-foo-f9320326/view-buckets/branch made=true
+no-origin local-pr-branch pr=none
+no-origin local-pr-branch branch=repos/repo-x-04aef486/branches/pr-12-403ab04d/view-buckets/branch
+no-origin local-pr-branch tour=repos/repo-x-04aef486/branches/pr-12-403ab04d/view-buckets/branch
+no-origin local-pr-branch cross=none
+no-origin local-pr-branch managed=repos/repo-x-04aef486/branches/pr-12-403ab04d/view-buckets/branch made=true
+no-origin local-pr-diff pr=none
+no-origin local-pr-diff branch=repos/repo-x-04aef486/branches/pr-12-403ab04d/view-buckets/branch
+no-origin local-pr-diff tour=none
+no-origin local-pr-diff cross=repos/repo-x-04aef486/branches/pr-12-403ab04d/view-buckets/branch
+no-origin local-pr-diff managed=repos/repo-x-04aef486/branches/pr-12-403ab04d/view-buckets/branch made=true
+no-origin local-pr-tour pr=none
+no-origin local-pr-tour branch=repos/repo-x-04aef486/branches/pr-12-403ab04d/view-buckets/branch
+no-origin local-pr-tour tour=none
+no-origin local-pr-tour cross=repos/repo-x-04aef486/branches/pr-12-403ab04d/view-buckets/branch
+no-origin local-pr-tour managed=repos/repo-x-04aef486/branches/pr-12-403ab04d/view-buckets/branch made=true
+no-origin remote-pr pr=repos/acme-widgets-d782c874/prs/pr-7
+no-origin remote-pr branch=repos/acme-widgets-d782c874/prs/pr-7
+no-origin remote-pr tour=repos/acme-widgets-d782c874/prs/pr-7
+no-origin remote-pr cross=repos/acme-widgets-d782c874/prs/pr-7
+no-origin remote-pr managed=repos/acme-widgets-d782c874/prs/pr-7 made=true
+no-origin empty-branch pr=none
+no-origin empty-branch branch=none
+no-origin empty-branch tour=none
+no-origin empty-branch cross=none
+no-origin empty-branch managed=none made=false
+no-origin unresolved "/fixture/repo-x"=unresolved/repo-x-04aef486
+no-origin unresolved ""=unresolved
+no-origin local-branch=repos/repo-x-04aef486/branches/feature-foo-f9320326/view-buckets/branch

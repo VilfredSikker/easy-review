@@ -1,4 +1,5 @@
 <script lang="ts">
+  // ADR 0185
   import SettingsSection from "./SettingsSection.svelte";
   import SettingsRow from "./SettingsRow.svelte";
   import SettingsButton from "./SettingsButton.svelte";
@@ -25,8 +26,6 @@
     rules: RiskRuleRow[];
     defaultTier: RiskTier;
     files: RiskFileRow[];
-    /** Send one `risk.rule` edit; resolves to the rules after the write, or
-     *  null when the write itself failed (already reported). */
     onedit: (edit: string) => Promise<RiskRuleRow[] | null>;
     onpropose: () => void;
   }
@@ -45,8 +44,6 @@
   const keywords = $derived(riskKeywords(rules, files));
   const copy = $derived(riskRows(defaultTier));
 
-  // The engine refuses a bad edit silently (the patch wire carries no reason),
-  // so a write is checked by reading the rule back.
   async function save(draft: RiskRuleDraft, replaces?: string): Promise<string | null> {
     const problem = draftProblem(draft, repo, rules, replaces);
     if (problem) return problem;

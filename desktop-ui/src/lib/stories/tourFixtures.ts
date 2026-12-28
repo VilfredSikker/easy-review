@@ -1,4 +1,4 @@
-import type { AppSnapshot, FileSnapshot, PillarSnapshot, RelatedFileRef, TourFileRef } from "$lib/types";
+import type { PageView, FileView, Pillar, RelatedFileRef, TourFileRef } from "$lib/pageTypes";
 import {
   fileExperimentTemplate,
   fileMediaCombobox,
@@ -15,9 +15,7 @@ const ref = (path: string, related: RelatedFileRef[] = []): TourFileRef => ({
   related,
 });
 
-/** A three-pillar tour over `richSnapshot`'s files: a nested test, a pillar
- *  whose narrative names its files, and one with a markdown file link. */
-export const tourPillarsFixture: PillarSnapshot[] = [
+export const tourPillarsFixture: Pillar[] = [
   {
     id: "p-1",
     title: "Variant warning copy",
@@ -34,7 +32,7 @@ export const tourPillarsFixture: PillarSnapshot[] = [
     id: "p-2",
     title: "Template resolution",
     descriptionMarkdown:
-      "Templates now resolve before the page renders; see [the resolver](packages/discovery-platform/src/lib/experiment-template-resolution.ts) and the page test.",
+      "Templates now resolve before the page renders; see [the resolver](packages/ledger/src/lib/experiment-template-resolution.ts) and the page test.",
     summaryMarkdown: "Template lookup moves ahead of render.",
     importance: 60,
     foundation: false,
@@ -54,8 +52,8 @@ export const tourPillarsFixture: PillarSnapshot[] = [
   },
 ];
 
-export function tourSnapshot(fresh = true): AppSnapshot {
-  const snap: AppSnapshot = JSON.parse(JSON.stringify(richSnapshot));
+export function tourSnapshot(fresh = true): PageView {
+  const snap: PageView = JSON.parse(JSON.stringify(richSnapshot));
   snap.mode = "tour";
   snap.tour = {
     available: true,
@@ -68,8 +66,7 @@ export function tourSnapshot(fresh = true): AppSnapshot {
   return snap;
 }
 
-/** A timestamped migration, to show the rail leading with its descriptive name. */
-export const migrationFile: FileSnapshot = {
+export const migrationFile: FileView = {
   ...fileExperimentTemplate,
   path: "supabase/migrations/20261029093502_add_variant_warning.sql",
   additions: 22,

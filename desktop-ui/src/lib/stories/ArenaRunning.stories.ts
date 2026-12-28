@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/svelte";
 import ArenaRunningPanel from "$lib/components/arena/ArenaRunningPanel.svelte";
-import { MOCK_MODEL_ARENA_SNAPSHOT, makeRunningSnapshot } from "$lib/arena/mockRun";
+import { MOCK_MODEL_ARENA_SNAPSHOT, makeRunningSnapshot } from "$lib/stories/mockRun";
 
 const meta = {
   title: "Arena/Running",

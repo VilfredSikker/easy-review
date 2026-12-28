@@ -1,5 +1,7 @@
 <script lang="ts">
-  import { invoke } from "@tauri-apps/api/core";
+  import { exportReviewToFile } from "$lib/tabCommands";
+  import { asErError } from "$lib/protocol/client";
+  import { readReviewJson } from "$lib/stores/annotationReads";
   import { copyToClipboard } from "$lib/clipboard";
   import {
     EXPORT_CATEGORIES,
@@ -12,13 +14,20 @@
     type ExportItem,
   } from "$lib/exportOptions";
   import { app } from "$lib/stores/app.svelte";
+  import { pageView } from "$lib/stores/pageView.svelte";
+  import { holdBrowserAnnotations } from "$lib/stores/annotationsResource.svelte";
+  import { detached } from "$lib/browserMarkers";
+  import { tabsResource } from "$lib/stores/tabsResource.svelte";
   import { exportOptions } from "$lib/stores/exportOptions.svelte";
+  import { copyAsPrompt } from "$lib/stores/copyAsPrompt";
+  import { COPY_AS_PROMPT } from "$lib/handoff";
+
+  const { onBack }: { onBack?: () => void } = $props();
 
   let preview = $state("");
   let loadingPreview = $state(false);
   let error = $state<string | null>(null);
   let previewRequestId = 0;
-  // Which item lists are expanded is view state only; it resets with the page.
   let open = $state<Partial<Record<ExportCategory, boolean>>>({});
 
   const prefs = $derived(exportOptions.prefs);
@@ -29,14 +38,14 @@
     return isPickable(key) ? visibleItems(exportOptions.items[key], prefs.onlyUnresolved) : null;
   }
 
-  // Annotations and the checklist cannot be picked item by item, so their row
-  // shows a plain total instead of picked/total.
   function rowCount(key: ExportCategory, items: ExportItem[] | null): string {
     if (items) return `${items.filter((i) => !exportOptions.isExcluded(i.id)).length}/${items.length}`;
     if (key === "annotations") {
-      return String((app.snapshot?.ui_annotations ?? []).filter((a) => !(prefs.onlyUnresolved && a.stale)).length);
+      holdBrowserAnnotations();
+      if (pageView.current?.browser_annotations?.error) return "error";
+      return String((pageView.current?.browser_annotations?.rows ?? []).filter((a) => !(prefs.onlyUnresolved && detached(a))).length);
     }
-    return String(app.snapshot?.ai?.checklist?.items.length ?? 0);
+    return String(pageView.current?.ai?.checklist?.items.length ?? 0);
   }
 
   async function refreshPreview() {
@@ -49,7 +58,7 @@
       error = null;
     } catch (e) {
       if (requestId !== previewRequestId) return;
-      error = String(e);
+      error = asErError(e).message;
     } finally {
       if (requestId === previewRequestId) loadingPreview = false;
     }
@@ -57,40 +66,33 @@
 
   async function saveToFile() {
     try {
-      const target = await invoke<string>("export_review_to_file", { opts: exportOptions.current, path: "" });
+      const target = await exportReviewToFile(exportOptions.current);
       app.showToast("success", `Saved to ${target}`);
     } catch (e) {
-      app.showToast("error", `Save failed: ${String(e)}`);
+      app.showToast("error", `Save failed: ${asErError(e).message}`);
     }
   }
 
   async function copyReviewJson() {
     try {
-      const body = await invoke<string>("read_review_json", { revisionId: null });
+      const body = await readReviewJson();
       await copyToClipboard(body);
-      app.showToast("success", `Copied review.json (${body.length} bytes)`);
-    } catch {
-      app.showToast("error", "No review.json found for this review tab");
+      app.showToast("success", `Copied findings JSON (${body.length} bytes)`);
+    } catch (e) {
+      app.showToast("error", `Copy failed: ${asErError(e).message}`);
     }
   }
 
-  // The preview follows the options and the review itself: a comment added
-  // while this page is open shows up without touching a toggle.
   $effect(() => {
-    if (app.mainView !== "export-review") return;
     void exportOptions.current;
-    void app.snapshot?.ai;
-    void app.snapshot?.ui_annotations;
-    void app.snapshot?.active_tab;
+    void pageView.current?.ai;
+    void pageView.current?.browser_annotations;
+    void tabsResource.active;
     void refreshPreview();
   });
 
-  // The hint on Copy markdown. Bound here rather than globally: the shortcut
-  // belongs to this page, and outside it ⌘⇧C stays free.
   function onKeydown(e: KeyboardEvent) {
-    if (app.mainView !== "export-review") return;
     if (!(e.metaKey || e.ctrlKey) || !e.shiftKey || e.altKey || e.key.toLowerCase() !== "c") return;
-    // Ctrl+Shift+C is copy in a terminal and in text fields on Linux.
     const target = e.target as HTMLElement | null;
     if (target?.closest?.(".xterm, input, textarea, select, [contenteditable='true']")) return;
     e.preventDefault();
@@ -108,7 +110,7 @@
 
 <section class="ex flex-1 min-w-0 min-h-0 overflow-hidden" aria-label="Export review">
   <header class="ex-head">
-    <button type="button" class="ex-btn ghost" onclick={() => app.setMainView("diff")}>‹ Back</button>
+    <button type="button" class="ex-btn ghost" onclick={() => onBack?.()}>‹ Back</button>
     <div class="min-w-0">
       <h2>Export review</h2>
       <p class="dim">Markdown for a PR description, a handoff, or an agent prompt.</p>
@@ -116,6 +118,13 @@
     <span class="flex-1"></span>
     <span class="faint text-[12px]" aria-live="polite">{exportOptions.itemCount ?? "…"} items</span>
     <button type="button" class="ex-btn" onclick={saveToFile}>Save to file</button>
+    <button
+      type="button"
+      class="ex-btn"
+      disabled={exportOptions.pickedIds.length === 0}
+      title="Copy the picked comments, questions, notes and findings as one task for an agent"
+      onclick={() => void copyAsPrompt(exportOptions.pickedIds)}
+    >{COPY_AS_PROMPT}</button>
     <button type="button" class="ex-btn primary" onclick={() => void exportOptions.quickCopy()}>
       <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
         <path d="M5.5 5.5V3.25c0-.4.35-.75.75-.75h6.5c.4 0 .75.35.75.75v6.5c0 .4-.35.75-.75.75H10.5" />
@@ -197,7 +206,7 @@
       </p>
 
       <div class="ex-sec mt-3">Raw</div>
-      <button type="button" class="ex-btn ghost self-start" onclick={copyReviewJson}>Copy review.json</button>
+      <button type="button" class="ex-btn ghost self-start" onclick={copyReviewJson}>Copy findings JSON</button>
     </div>
 
     <div class="ex-prev">
@@ -208,7 +217,6 @@
       {#if error}
         <pre class="ex-md err">{error}</pre>
       {:else if preview}
-        <!-- highlightMarkdown escapes the source before adding its spans. -->
         <!-- eslint-disable-next-line svelte/no-at-html-tags -- escaped in highlightMarkdown -->
         <pre class="ex-md">{@html highlighted}</pre>
       {:else}
@@ -265,6 +273,10 @@
   }
   .ex-btn:hover {
     border-color: color-mix(in srgb, var(--color-fg) 25%, transparent);
+  }
+  .ex-btn:disabled {
+    opacity: 0.4;
+    pointer-events: none;
   }
   .ex-btn.primary {
     background: var(--color-accent);

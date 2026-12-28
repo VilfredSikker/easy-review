@@ -1,25 +1,25 @@
 <script lang="ts">
-  import { tick } from "svelte";
-  import type { PillarSnapshot, TourSnapshot } from "$lib/types";
+  import type { Pillar, TourView } from "$lib/pageTypes";
   import { app } from "$lib/stores/app.svelte";
-  import { reviewPage } from "$lib/stores/reviewPage.svelte";
-  import { diffNav } from "$lib/stores/diffNav.svelte";
+  import { pageView } from "$lib/stores/pageView.svelte";
+  import { tabsResource } from "$lib/stores/tabsResource.svelte";
+  import { getNavigator } from "$lib/nav/navigator";
+  import { isTabRoute } from "$lib/nav/routes";
   import { shortAge } from "$lib/relativeTime";
 
+  const nav = getNavigator();
+
   interface Props {
-    /** Defaults to the live snapshot's tour; stories pass one. */
-    tour?: TourSnapshot | null;
+    tour?: TourView | null;
+    onpillar?: (id: string) => void;
   }
 
-  const { tour: tourOverride }: Props = $props();
-  const tour = $derived(tourOverride !== undefined ? tourOverride : (app.snapshot?.tour ?? null));
+  const { tour: tourOverride, onpillar }: Props = $props();
+  const tour = $derived(tourOverride !== undefined ? tourOverride : (pageView.current?.tour ?? null));
   const pillars = $derived(tour?.available ? tour.pillars : []);
   const age = $derived(tour?.createdAt ? shortAge(tour.createdAt) : "");
 
-  /** One line for the list: the pillar's summary, or the first line of its
-   *  description on a tour written before pillars had one, with the inline
-   *  markdown marks dropped since the row truncates rather than renders. */
-  function summaryLine(p: PillarSnapshot): string {
+  function summaryLine(p: Pillar): string {
     const source = p.summaryMarkdown?.trim() || p.descriptionMarkdown;
     const first = source.split(/\n\s*\n/u)[0] ?? "";
     return first
@@ -29,26 +29,19 @@
       .trim();
   }
 
-  function progress(p: PillarSnapshot): number {
+  function progress(p: Pillar): number {
     return p.totalCount > 0 ? Math.min(1, p.reviewedCount / p.totalCount) : 0;
   }
 
-  const tourAvailable = $derived(reviewPage.available("tour"));
+  const tourAvailable = $derived(nav.pageAvailable("tour"));
+  const tab = $derived.by(() => {
+    const route = nav.current;
+    return route && isTabRoute(route) ? route.tab : tabsResource.activeKey;
+  });
 
-  /** The tour regroups and pads files by pillar, so a file's offset is only
-   *  right once the tour snapshot is in: scrolling before `set_mode` lands
-   *  computes a branch-layout offset that the mode-change restore then uses. */
-  async function openPillar(p: PillarSnapshot) {
-    if (!reviewPage.available("tour")) return;
-    app.setMainView("diff");
-    if (app.snapshot?.mode !== "tour") await app.cmd("set_mode", { mode: "tour" });
-    const first = p.files[0]?.path;
-    if (!first || app.snapshot?.mode !== "tour") return;
-    // One flush mounts the diff and runs its mode-change scroll restore; the
-    // second lets that restore's deferred write land before ours.
-    await tick();
-    await tick();
-    await diffNav.scrollToFile(first);
+  function tourHref(pillar?: string): string | undefined {
+    if (!tourAvailable || tab === null) return undefined;
+    return nav.href({ to: "tour", tab, ...(pillar ? { pillar } : {}) });
   }
 </script>
 
@@ -65,12 +58,11 @@
     {/if}
     <span class="flex-1"></span>
     {#if tour?.available}
-      <button
-        type="button"
-        class="inline-flex h-7 items-center gap-1.5 rounded-[7px] border border-border bg-surface px-2.5 text-[12.5px] font-medium text-fg hover:border-fg-3"
-        disabled={!tourAvailable}
-        onclick={() => reviewPage.show("tour")}
-      >Start tour <kbd class="mono text-[10px] text-fg-3">2</kbd></button>
+      <a
+        class="inline-flex h-7 items-center gap-1.5 rounded-[7px] border border-border bg-surface px-2.5 text-[12.5px] font-medium text-fg hover:border-fg-3 aria-disabled:opacity-60"
+        href={tourHref()}
+        aria-disabled={!tourAvailable}
+      >Start tour <kbd class="mono text-[10px] text-fg-3">2</kbd></a>
     {/if}
   </div>
 
@@ -86,12 +78,14 @@
   {:else}
     <div class="grid overflow-hidden rounded-[10px] border border-line bg-surface {tour?.fresh ? '' : 'opacity-[.72]'}">
       {#each pillars as pillar, i (pillar.id)}
-        <button
-          type="button"
-          class="grid grid-cols-[34px_minmax(0,1fr)_auto] items-center gap-3 border-t border-line px-4 py-3 text-left first:border-t-0 enabled:hover:bg-hover disabled:cursor-default"
+        <a
+          class="grid grid-cols-[34px_minmax(0,1fr)_auto] items-center gap-3 border-t border-line px-4 py-3 text-left first:border-t-0 [&[href]]:hover:bg-hover"
           data-testid="overview-tour-row"
-          disabled={!tourAvailable}
-          onclick={() => void openPillar(pillar)}
+          href={tourHref(pillar.id)}
+          aria-disabled={!tourAvailable}
+          onclick={(e) => {
+            if (tourAvailable && e.button === 0 && !(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)) onpillar?.(pillar.id);
+          }}
         >
           <span class="mono text-[11px] text-fg-3">{i + 1} / {pillars.length}</span>
           <span class="min-w-0">
@@ -104,7 +98,7 @@
               <i class="block h-full rounded-[inherit] bg-add-fg transition-[width] duration-200" style:width="{progress(pillar) * 100}%"></i>
             </span>
           </span>
-        </button>
+        </a>
       {/each}
     </div>
   {/if}

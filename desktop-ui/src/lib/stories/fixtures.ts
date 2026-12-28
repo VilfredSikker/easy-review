@@ -1,38 +1,36 @@
 import type {
-  AiSnapshot,
-  AppSnapshot,
-  ChecklistSnapshot,
+  Ai,
+  PageView,
+  ChecklistView,
   CommitSummary,
-  DiffStaleSnapshot,
-  FileSnapshot,
-  LocalBranchDivergenceSnapshot,
-  GithubStatusSnapshot,
-  HunkSnapshot,
-  OtherBucketSnapshot,
-  LineSnapshot,
+  DiffStale,
+  FileView,
+  LocalBranchDivergence,
+  GithubStatusRecord,
+  HunkView,
+  OtherBucketView,
+  Line,
   PrInfo,
-  PrSnapshot,
-  ProjectSnapshot,
-  SpanSnapshot,
+  Pr,
+  ProjectView,
+  SpanView,
   TabSummary,
-  ThreadSnapshot,
-  TriageSnapshot,
-  WorktreeSnapshot,
-  ReviewFlowSnapshot,
-} from "$lib/types";
+  ThreadView,
+  TriageView,
+  WorktreeRecord,
+  ReviewFlowRecord,
+} from "$lib/pageTypes";
 
-// ─── helpers ────────────────────────────────────────────────────────────────
+const span = (text: string, color = ""): SpanView => ({ text, color });
 
-const span = (text: string, color = ""): SpanSnapshot => ({ text, color });
-
-const ctx = (old_num: number, new_num: number, text: string, color = ""): LineSnapshot => ({
+const ctx = (old_num: number, new_num: number, text: string, color = ""): Line => ({
   old_num,
   new_num,
   kind: "context",
   text,
   spans: [span(text, color)],
 });
-const add = (new_num: number, text: string, color = ""): LineSnapshot => ({
+const add = (new_num: number, text: string, color = ""): Line => ({
   old_num: null,
   new_num,
   kind: "add",
@@ -40,16 +38,16 @@ const add = (new_num: number, text: string, color = ""): LineSnapshot => ({
   spans: [span(text, color)],
 });
 
-// ─── threads ────────────────────────────────────────────────────────────────
-
-export const commentThread: ThreadSnapshot = {
+export const commentThread: ThreadView = {
   id: "thread-comment-1",
   kind: "comment",
-  file: "packages/discovery-platform/src/lib/components/combobox/media/MediaCombobox.svelte",
+  file: "packages/ledger/src/lib/components/combobox/media/MediaCombobox.svelte",
   line: 38,
   source: "local",
-  synced: false,
   stale: false,
+  detached: false,
+  unverified: false,
+  changed_since: false,
   resolved: false,
   root: {
     id: "thread-comment-1",
@@ -79,14 +77,16 @@ export const commentThread: ThreadSnapshot = {
   promoted_to: null,
 };
 
-export const questionThread: ThreadSnapshot = {
+export const questionThread: ThreadView = {
   id: "thread-question-1",
   kind: "question",
-  file: "packages/discovery-platform/src/lib/components/combobox/media/MediaCombobox.svelte",
+  file: "packages/ledger/src/lib/components/combobox/media/MediaCombobox.svelte",
   line: 144,
   source: "local",
-  synced: false,
   stale: false,
+  detached: false,
+  unverified: false,
+  changed_since: false,
   resolved: false,
   root: {
     id: "thread-question-1",
@@ -110,9 +110,7 @@ export const questionThread: ThreadSnapshot = {
   promoted_to: null,
 };
 
-// ─── hunks ──────────────────────────────────────────────────────────────────
-
-const mediaComboboxHunk1: HunkSnapshot = {
+const mediaComboboxHunk1: HunkView = {
   header: "@@ -36,7 +36,11 @@ export type Props = {",
   old_start: 36,
   old_count: 7,
@@ -137,7 +135,7 @@ const mediaComboboxHunk1: HunkSnapshot = {
   threads: [commentThread, questionThread],
 };
 
-const mediaComboboxHunk2: HunkSnapshot = {
+const mediaComboboxHunk2: HunkView = {
   header: "@@ -137,3 +141,12 @@ function MediaCombobox() {",
   old_start: 137,
   old_count: 3,
@@ -157,9 +155,7 @@ const mediaComboboxHunk2: HunkSnapshot = {
   threads: [],
 };
 
-// ─── files ──────────────────────────────────────────────────────────────────
-
-const fileBase: Omit<FileSnapshot, "path" | "additions" | "deletions"> = {
+const fileBase: Omit<FileView, "path" | "additions" | "deletions"> = {
   status: "modified",
   kind: "production",
   reviewed: false,
@@ -175,9 +171,9 @@ const fileBase: Omit<FileSnapshot, "path" | "additions" | "deletions"> = {
   cache_key: "",
 };
 
-export const fileMediaCombobox: FileSnapshot = {
+export const fileMediaCombobox: FileView = {
   ...fileBase,
-  path: "packages/discovery-platform/src/lib/components/combobox/media/MediaCombobox.svelte",
+  path: "packages/ledger/src/lib/components/combobox/media/MediaCombobox.svelte",
   additions: 39,
   deletions: 0,
   risk: "med",
@@ -187,9 +183,9 @@ export const fileMediaCombobox: FileSnapshot = {
   hunks: [mediaComboboxHunk1, mediaComboboxHunk2],
 };
 
-export const fileVariantWarningCopy: FileSnapshot = {
+export const fileVariantWarningCopy: FileView = {
   ...fileBase,
-  path: "packages/discovery-platform/src/lib/variant-warning-copy.ts",
+  path: "packages/ledger/src/lib/variant-warning-copy.ts",
   additions: 8,
   deletions: 6,
   risk: "high",
@@ -198,26 +194,26 @@ export const fileVariantWarningCopy: FileSnapshot = {
   finding_count: 2,
 };
 
-export const fileVariantWarningTest: FileSnapshot = {
+export const fileVariantWarningTest: FileView = {
   ...fileBase,
-  path: "packages/discovery-platform/src/lib/variant-warning-copy.test.ts",
+  path: "packages/ledger/src/lib/variant-warning-copy.test.ts",
   kind: "test",
   additions: 2,
   deletions: 2,
 };
 
-export const fileExperimentTemplate: FileSnapshot = {
+export const fileExperimentTemplate: FileView = {
   ...fileBase,
-  path: "packages/discovery-platform/src/lib/experiment-template-resolution.ts",
+  path: "packages/ledger/src/lib/experiment-template-resolution.ts",
   additions: 4,
   deletions: 0,
   risk: "low",
   finding_count: 1,
 };
 
-export const filePageTest: FileSnapshot = {
+export const filePageTest: FileView = {
   ...fileBase,
-  path: "packages/discovery-platform/src/routes/page.test.ts",
+  path: "packages/ledger/src/routes/page.test.ts",
   kind: "test",
   risk_tier: "low",
   risk_rule: { key: "*.test.ts", label: null, source: "user" },
@@ -226,22 +222,16 @@ export const filePageTest: FileSnapshot = {
   reviewed: true,
 };
 
-/** Pure rename: no hunks, the source path and git's similarity carried explicitly. */
-export const fileRenamedPure: FileSnapshot = {
+export const fileRenamedPure: FileView = {
   ...fileBase,
-  path: "packages/discovery-platform/src/lib/components/qc/ReplicateDeviationSection.svelte",
+  path: "packages/ledger/src/lib/components/qc/ReplicateDeviationSection.svelte",
   status: "renamed",
-  old_path: "packages/discovery-platform/src/routes/quality-control/component/ReplicateDeviationSection.svelte",
+  old_path: "packages/ledger/src/routes/quality-control/component/ReplicateDeviationSection.svelte",
   similarity: 100,
   additions: 0,
   deletions: 0,
 };
 
-// ─── AI snapshots ───────────────────────────────────────────────────────────
-
-/** Mirrors `diagram_presets()` in er-engine for Storybook (no live snapshot).
- *  Production UI reads `ai.diagram_presets` from the snapshot wire contract;
- *  fixtures can't import the Rust catalog, so keep this list aligned manually. */
 export const diagramPresetsFixture = [
   {
     kind: "mental-model",
@@ -260,9 +250,7 @@ export const diagramPresetsFixture = [
   },
 ];
 
-/** Outcome-shaped checklist: the categories the generator prompt asks for, one
- *  per group, with a related file and finding for the card's jump links. */
-export const checklistFixture: ChecklistSnapshot = {
+export const checklistFixture: ChecklistView = {
   fresh: true,
   items: [
     {
@@ -271,7 +259,7 @@ export const checklistFixture: ChecklistSnapshot = {
       category: "schema",
       checked: true,
       related_findings: [],
-      related_files: ["packages/discovery-platform/src/lib/variant-warning-copy.ts"],
+      related_files: ["packages/ledger/src/lib/variant-warning-copy.ts"],
     },
     {
       id: "c-2",
@@ -287,7 +275,7 @@ export const checklistFixture: ChecklistSnapshot = {
       category: "api",
       checked: false,
       related_findings: ["finding-2"],
-      related_files: ["packages/discovery-platform/src/lib/experiment-template-resolution.ts"],
+      related_files: ["packages/ledger/src/lib/experiment-template-resolution.ts"],
     },
     {
       id: "c-4",
@@ -308,10 +296,7 @@ export const checklistFixture: ChecklistSnapshot = {
   ],
 };
 
-// ─── triage ─────────────────────────────────────────────────────────────────
-
-/** A feature built as new code behind a flag, wired in through one shared loader. */
-export const triageBroadGuarded: TriageSnapshot = {
+export const triageBroadGuarded: TriageView = {
   fresh: true,
   created_at: new Date(Date.now() - 2 * 60 * 1000).toISOString(),
   diff_hash: "3c9a1f7e5b2d8c40a6e1f9b37d2c5a81e4f06b9d2a7c3e518f0b6d4a92c7e1f3",
@@ -385,9 +370,14 @@ export const triageBroadGuarded: TriageSnapshot = {
   sensitive: [
     { kind: "authorization", evidence: "packages/db/pgschema/public/functions/reports/overview.sql", note: "SECURITY DEFINER data access" },
   ],
+  people_needed: {
+    level: "two",
+    reasons: ["medium risk", "bob is not a trusted author"],
+    paths_checked: true,
+  },
 };
 
-export const triageExpert: TriageSnapshot = {
+export const triageExpert: TriageView = {
   ...triageBroadGuarded,
   verdict_primary: "expert",
   experts: ["security", "reliability"],
@@ -396,7 +386,7 @@ export const triageExpert: TriageSnapshot = {
     "The grants and SECURITY DEFINER functions decide who can read whose data; that is a security read first. The layout loader change is a reliability question: one failing RPC now fails every app page.",
 };
 
-export const triageSkip: TriageSnapshot = {
+export const triageSkip: TriageView = {
   fresh: true,
   first_impression: "Renames one helper and updates its three callers. No behaviour change.",
   verdict_primary: "skip",
@@ -414,8 +404,7 @@ export const triageSkip: TriageSnapshot = {
   sensitive: [],
 };
 
-/** `triage.json` from before reach existed: no reach block, so no reach pill or row. */
-export const triageBeforeReach: TriageSnapshot = {
+export const triageBeforeReach: TriageView = {
   fresh: true,
   first_impression: "Adds retry with backoff to the upload client.",
   verdict_primary: "general",
@@ -435,8 +424,7 @@ export const triageBeforeReach: TriageSnapshot = {
   sensitive: [],
 };
 
-/** The quiet case: info risk, a guard the agent could not point at, and a known reach with nothing to say. */
-export const triageLowSignal: TriageSnapshot = {
+export const triageLowSignal: TriageView = {
   fresh: true,
   first_impression: "Bumps the copyright year in the footer.",
   verdict_primary: "skip",
@@ -454,7 +442,7 @@ export const triageLowSignal: TriageSnapshot = {
   sensitive: [{ kind: "authentication", evidence: "  ", note: "Unsubstantiated" }],
 };
 
-export const aiWithFindings: AiSnapshot = {
+export const aiWithFindings: Ai = {
   fresh: true,
   stale_reason: null,
   summary_markdown:
@@ -464,6 +452,8 @@ export const aiWithFindings: AiSnapshot = {
   arbiter_merged: 0,
   arbiter_unmatched: 0,
   arbiter_regraded: 0,
+  not_posted: 0,
+  recurring: 0,
   high: 2,
   med: 1,
   low: 1,
@@ -472,14 +462,16 @@ export const aiWithFindings: AiSnapshot = {
   comments: 1,
   questions: 1,
   notes: 0,
-  unpushed: 1,
   threads: [commentThread, questionThread],
   findings: [
     {
       id: "finding-1",
-      file: "packages/discovery-platform/src/lib/variant-warning-copy.ts",
+      file: "packages/ledger/src/lib/variant-warning-copy.ts",
       line: 42,
       hunk_index: 0,
+      place: "original",
+      original_line: 42,
+      earlier_review: false,
       severity: "high",
       confidence: "tentative",
       lens_category: "",
@@ -493,12 +485,17 @@ export const aiWithFindings: AiSnapshot = {
       raised_by: [],
       providers: [],
       security_stage: false,
+      pre_existing: false,
+      mark: "important",
     },
     {
       id: "finding-2",
-      file: "packages/discovery-platform/src/lib/variant-warning-copy.ts",
+      file: "packages/ledger/src/lib/variant-warning-copy.ts",
       line: 67,
       hunk_index: 0,
+      place: "original",
+      original_line: 67,
+      earlier_review: false,
       severity: "high",
       confidence: "tentative",
       lens_category: "",
@@ -512,12 +509,17 @@ export const aiWithFindings: AiSnapshot = {
       raised_by: [],
       providers: [],
       security_stage: false,
+      pre_existing: false,
+      mark: "important",
     },
     {
       id: "finding-medium-1",
-      file: "packages/discovery-platform/src/lib/components/combobox/media/MediaCombobox.svelte",
+      file: "packages/ledger/src/lib/components/combobox/media/MediaCombobox.svelte",
       line: 40,
       hunk_index: 0,
+      place: "original",
+      original_line: 40,
+      earlier_review: false,
       severity: "med",
       confidence: "tentative",
       lens_category: "",
@@ -528,16 +530,20 @@ export const aiWithFindings: AiSnapshot = {
       thread_id: null,
       expert_label: null,
       agent_label: "Security",
-      // Two lenses independently raised this, so the row says so.
       raised_by: ["reliability", "security"],
       providers: ["openai", "anthropic"],
       security_stage: true,
+      pre_existing: false,
+      mark: "important",
     },
     {
       id: "finding-4",
-      file: "packages/discovery-platform/src/lib/experiment-template-resolution.ts",
+      file: "packages/ledger/src/lib/experiment-template-resolution.ts",
       line: 18,
       hunk_index: 0,
+      place: "original",
+      original_line: 18,
+      earlier_review: false,
       severity: "low",
       confidence: "tentative",
       lens_category: "",
@@ -551,6 +557,8 @@ export const aiWithFindings: AiSnapshot = {
       raised_by: [],
       providers: [],
       security_stage: false,
+      pre_existing: true,
+      mark: "pre-existing",
     },
   ],
   file_risks: [],
@@ -561,6 +569,7 @@ export const aiWithFindings: AiSnapshot = {
   review_diff_hash: "3c9a1f7e5b2d8c40a6e1f9b37d2c5a81e4f06b9d2a7c3e518f0b6d4a92c7e1f3",
   has_review_json: true,
   eligible_comment_count: 0,
+  accepted_to_validate: 0,
   triage: null,
   checklist: checklistFixture,
   diagrams: [
@@ -584,9 +593,10 @@ export const aiWithFindings: AiSnapshot = {
     },
   ],
   diagram_presets: diagramPresetsFixture,
+  detached: [],
 };
 
-export const aiEmpty: AiSnapshot = {
+export const aiEmpty: Ai = {
   fresh: true,
   stale_reason: null,
   summary_markdown: null,
@@ -595,6 +605,8 @@ export const aiEmpty: AiSnapshot = {
   arbiter_merged: 0,
   arbiter_unmatched: 0,
   arbiter_regraded: 0,
+  not_posted: 0,
+  recurring: 0,
   high: 0,
   med: 0,
   low: 0,
@@ -603,7 +615,6 @@ export const aiEmpty: AiSnapshot = {
   comments: 0,
   questions: 0,
   notes: 0,
-  unpushed: 0,
   threads: [],
   findings: [],
   file_risks: [],
@@ -612,50 +623,50 @@ export const aiEmpty: AiSnapshot = {
   min_trust_default: "informational",
   has_review_json: false,
   eligible_comment_count: 0,
+  accepted_to_validate: 0,
   triage: null,
   checklist: null,
   diagrams: [],
   diagram_presets: diagramPresetsFixture,
+  detached: [],
 };
 
-/** Completed review that wrote summary.md but no findings. */
-export const aiEmptyWithSummary: AiSnapshot = {
+export const aiEmptyWithSummary: Ai = {
   ...aiEmpty,
   has_review_json: true,
   summary_markdown:
     "No actionable findings were identified. JSON files were validated successfully.\n\nThe plates page was removed and templates now live under Settings. Behavior matches the previous page for the cases covered by tests.",
 };
 
-/** Completed review with file risk assessments but no line findings. */
-export const aiFileRisksOnly: AiSnapshot = {
+export const aiFileRisksOnly: Ai = {
   ...aiEmpty,
   has_review_json: true,
   summary_markdown:
     "No correctness, security, or reliability findings were identified on changed lines. The checklist records the key manual verification points.",
   file_risks: [
     {
-      path: "packages/discovery-platform/src/lib/components/editor/embeddable/buildEmbedRef.ts",
+      path: "packages/ledger/src/lib/components/editor/embeddable/buildEmbedRef.ts",
       risk: "high",
       risk_reason:
         "Defines the persisted embed wire format and validates hrefs before they reach rendered links.",
       summary: "Adds safe relative source metadata to embed serialization and parsing.",
     },
     {
-      path: "packages/discovery-platform/src/lib/components/editor/extensions/ReportEmbed.svelte.ts",
+      path: "packages/ledger/src/lib/components/editor/extensions/ReportEmbed.svelte.ts",
       risk: "high",
       risk_reason:
         "Replaces the report node view and adds editor transactions for persisted title changes.",
       summary: "Uses the report card node view, persists titles, and handles input/link events.",
     },
     {
-      path: "packages/discovery-platform/src/lib/components/editor/ReportEmbedCard.svelte",
+      path: "packages/ledger/src/lib/components/editor/ReportEmbedCard.svelte",
       risk: "med",
       risk_reason:
         "Introduces persisted title editing and source-link rendering in the report node UI.",
       summary: "Renders report embeds in a card with fallback titles and a source link.",
     },
     {
-      path: "packages/discovery-platform/src/lib/components/editor/ReportEmbedCard.test.ts",
+      path: "packages/ledger/src/lib/components/editor/ReportEmbedCard.test.ts",
       risk: "low",
       risk_reason: "Adds focused component coverage for the new card interactions.",
       summary: "Tests source visibility, title editing, and renderer errors.",
@@ -663,12 +674,15 @@ export const aiFileRisksOnly: AiSnapshot = {
   ],
 };
 
-function professorFinding(id: string, file: string, line: number, title: string): AiSnapshot["findings"][0] {
+function professorFinding(id: string, file: string, line: number, title: string): Ai["findings"][0] {
   return {
     id,
     file,
     line,
     hunk_index: 0,
+    place: "original",
+    original_line: null,
+    earlier_review: false,
     severity: "low",
     confidence: "tentative",
     lens_category: "",
@@ -682,11 +696,12 @@ function professorFinding(id: string, file: string, line: number, title: string)
     raised_by: [],
     providers: [],
     security_stage: false,
+    pre_existing: false,
+    mark: null,
   };
 }
 
-/** Professor-only review (matches single-agent dropdown UX). */
-export const aiProfessorOnly: AiSnapshot = {
+export const aiProfessorOnly: Ai = {
   fresh: false,
   stale_reason: "Review was generated for an older diff. Re-run or validate the review.",
   summary_markdown: null,
@@ -694,6 +709,8 @@ export const aiProfessorOnly: AiSnapshot = {
   arbiter_merged: 0,
   arbiter_unmatched: 0,
   arbiter_regraded: 0,
+  not_posted: 0,
+  recurring: 0,
   agent_summaries: {
     Professor:
       "This branch adds replicate deviation APIs backed by a three-part hash and shared SQL CTEs.\n\nTests isolate pure helpers from DB/HTTP; the metric validation path still lacks 422 coverage.",
@@ -706,7 +723,6 @@ export const aiProfessorOnly: AiSnapshot = {
   comments: 0,
   questions: 0,
   notes: 0,
-  unpushed: 0,
   threads: [],
   findings: [
     professorFinding("prof-1", "test_replicates.py", 1, "Pure-function unit tests isolated from DB and HTTP"),
@@ -727,15 +743,15 @@ export const aiProfessorOnly: AiSnapshot = {
   min_trust_default: "informational",
   has_review_json: true,
   eligible_comment_count: 0,
+  accepted_to_validate: 0,
   triage: null,
-  // A professor pass writes no checklist — only the general review does.
   checklist: null,
   diagrams: [],
   diagram_presets: diagramPresetsFixture,
+  detached: [],
 };
 
-/** General + Professor + Security for multi-agent dropdown. */
-export const aiMultiAgent: AiSnapshot = {
+export const aiMultiAgent: Ai = {
   ...aiWithFindings,
   agent_summaries: {
     Security:
@@ -751,6 +767,9 @@ export const aiMultiAgent: AiSnapshot = {
       file: "src/auth.rs",
       line: 22,
       hunk_index: 0,
+      place: "original",
+      original_line: 22,
+      earlier_review: false,
       severity: "high",
       confidence: "tentative",
       lens_category: "",
@@ -764,6 +783,8 @@ export const aiMultiAgent: AiSnapshot = {
       raised_by: [],
       providers: [],
       security_stage: true,
+      pre_existing: false,
+      mark: "important",
     },
   ],
   high: 3,
@@ -771,37 +792,31 @@ export const aiMultiAgent: AiSnapshot = {
   low: 2,
 };
 
-// ─── PR snapshots ───────────────────────────────────────────────────────────
-
-export const prDraft: PrSnapshot = {
+export const prDraft: Pr = {
   number: 1090,
-  title: "DEV-5008 Show experiment params in selection dropdowns",
+  title: "LED-123 Show experiment params in selection dropdowns",
   state: "draft",
   base: "main",
   head: "show-experiment-params",
-  url: "https://github.com/reshape/easy-review/pull/1090",
-  author: "vilfred",
+  url: "https://github.com/northwind/ledger/pull/1090",
+  author: "dev",  checks_error: null,
 };
 
-// ─── worktrees + commits ────────────────────────────────────────────────────
-
-export const worktreesMulti: WorktreeSnapshot[] = [
-  { path: "/Users/vilfred/Projects/discovery-platform", branch: "show-experiment-params", is_current: true, is_pr: false, pr_number: null, is_merged: false, remote: "Vilfred/discovery-platform" },
-  { path: "/Users/vilfred/Projects/discovery-platform/.worktrees/fix-forward-button", branch: "fix-forward-button", is_current: false, is_pr: true, pr_number: 142, is_merged: false, remote: "Vilfred/discovery-platform" },
-  { path: "/Users/vilfred/Projects/.codex/worktrees/c175", branch: "c175", is_current: false, is_pr: false, pr_number: null, is_merged: true, remote: "Vilfred/discovery-platform" },
+export const worktreesMulti: WorktreeRecord[] = [
+  { path: "/Users/dev/Projects/ledger", branch: "show-experiment-params", is_current: true, is_pr: false, pr_number: null, is_merged: false, remote: "northwind/ledger" },
+  { path: "/Users/dev/Projects/ledger/.worktrees/fix-forward-button", branch: "fix-forward-button", is_current: false, is_pr: true, pr_number: 142, is_merged: false, remote: "northwind/ledger" },
+  { path: "/Users/dev/Projects/.worktrees/c175", branch: "c175", is_current: false, is_pr: false, pr_number: null, is_merged: true, remote: "northwind/ledger" },
 ];
 
 const isoAgo = (ms: number) => new Date(Date.now() - ms).toISOString();
 
 export const commitsRich: CommitSummary[] = [
-  { sha: "2afab9e0", title: "Fix lint errors in variant warning copy typings", author: "Vilfred", committed_at: isoAgo(45 * 60_000), additions: 6, deletions: 4, unpushed: true },
+  { sha: "2afab9e0", title: "Fix lint errors in variant warning copy typings", author: "dev", committed_at: isoAgo(45 * 60_000), additions: 6, deletions: 4, unpushed: true },
   { sha: "d1a60769", title: "Add experiment-option resolver to combobox", author: "Claude", committed_at: isoAgo(24 * 60 * 60_000), additions: 41, deletions: 2, unpushed: false },
-  { sha: "54a9a3d2", title: "Wire warning metadata through dropdowns", author: "Vilfred", committed_at: isoAgo(2 * 60 * 60_000), additions: 12, deletions: 6, unpushed: false },
-  // Merges carry no diffstat of their own.
-  { sha: "2356d55a", title: "Merge branch 'main' into show-experiment-params", author: "Vilfred", committed_at: isoAgo(60 * 60_000), additions: 0, deletions: 0, unpushed: false },
+  { sha: "54a9a3d2", title: "Wire warning metadata through dropdowns", author: "dev", committed_at: isoAgo(2 * 60 * 60_000), additions: 12, deletions: 6, unpushed: false },
+  { sha: "2356d55a", title: "Merge branch 'main' into show-experiment-params", author: "dev", committed_at: isoAgo(60 * 60_000), additions: 0, deletions: 0, unpushed: false },
 ];
 
-/** Active working-tree tab — ScopeSelector shows unstaged/staged/commits even when pr is set. */
 export const tabsWorkingActive: TabSummary[] = [
   {
     idx: 0,
@@ -809,17 +824,15 @@ export const tabsWorkingActive: TabSummary[] = [
     kind: "working",
     branch: "show-experiment-params",
     pr_number: 142,
-    remote: "Vilfred/discovery-platform",
-    repo_root: "/Users/vilfred/Projects/discovery-platform",
+    remote: "northwind/ledger",
+    repo_root: "/Users/dev/Projects/ledger",
     is_active: true,
     change_token: "",
     stale: false,
   },
 ];
 
-// ─── multi-folder files (for tree visualization) ────────────────────────────
-
-export const multiFolderFiles: FileSnapshot[] = [
+export const multiFolderFiles: FileView[] = [
   fileMediaCombobox,
   fileVariantWarningCopy,
   fileVariantWarningTest,
@@ -833,12 +846,10 @@ export const multiFolderFiles: FileSnapshot[] = [
   { ...fileBase, path: "README.md", additions: 1, deletions: 1 },
 ];
 
-// ─── snapshot builders ──────────────────────────────────────────────────────
-
 export function reviewFlowFixture(
-  state: ReviewFlowSnapshot["state"],
-  overrides: Partial<ReviewFlowSnapshot> = {},
-): ReviewFlowSnapshot {
+  state: ReviewFlowRecord["state"],
+  overrides: Partial<ReviewFlowRecord> = {},
+): ReviewFlowRecord {
   return {
     state,
     depth: state === "awaiting_confirmation" ? "deep" : "standard",
@@ -861,7 +872,7 @@ export function reviewFlowFixture(
   };
 }
 
-const baseSnapshot: AppSnapshot = {
+const baseSnapshot: PageView = {
   mode: "branch",
   branch: "show-experiment-params",
   base: "main",
@@ -901,7 +912,6 @@ const baseSnapshot: AppSnapshot = {
   notification: null,
   tabs: tabsWorkingActive,
   active_tab: 0,
-  bg_loading: { pr_list: false, gh_status: false, gh_comments: false },
   commits: commitsRich,
   unstaged_stat: { files: 1, additions: 3, deletions: 1 },
   staged_stat: { files: 0, additions: 0, deletions: 0 },
@@ -910,11 +920,9 @@ const baseSnapshot: AppSnapshot = {
   active_ai_model_label: "GPT-5.6 Luna",
 };
 
-/** Snapshot used for full-page mock recreation. */
-export const richSnapshot: AppSnapshot = { ...baseSnapshot };
+export const richSnapshot: PageView = { ...baseSnapshot };
 
-/** PR head moved on origin two commits past the diff on screen (stale banner, Stale pill). */
-export const diffStalePrHead: DiffStaleSnapshot = {
+export const diffStalePrHead: DiffStale = {
   kind: "pr_head",
   message: "PR head updated on origin — Sync to refresh",
   built_from_oid: "7be0d14c2a9f5e3b8d61f0a4c7e2b9d3a5f81c60",
@@ -922,14 +930,13 @@ export const diffStalePrHead: DiffStaleSnapshot = {
   commits_behind: 2,
 };
 
-export const staleSnapshot: AppSnapshot = {
+export const staleSnapshot: PageView = {
   ...baseSnapshot,
   mode: "pr",
   diff_stale: diffStalePrHead,
   tabs: tabsWorkingActive.map((t) => ({ ...t, stale: true })),
 };
 
-/** Inactive PR tabs whose dots differ: the second one's PR head moved. */
 export const tabsWithStalePr: TabSummary[] = [
   ...tabsWorkingActive,
   {
@@ -946,21 +953,19 @@ export const tabsWithStalePr: TabSummary[] = [
   },
 ];
 
-/** Local PR tab, local branch view: one unpushed commit and one unstaged file (info banner). */
-export const localBranchDivergence: LocalBranchDivergenceSnapshot = {
+export const localBranchDivergence: LocalBranchDivergence = {
   pr_head_oid: "7be0d14c2a9f5e3b8d61f0a4c7e2b9d3a5f81c60",
   ahead: 1,
   unstaged_files: 1,
 };
 
-export const localBranchBannerSnapshot: AppSnapshot = {
+export const localBranchBannerSnapshot: PageView = {
   ...baseSnapshot,
   mode: "branch",
   local_branch_divergence: localBranchDivergence,
 };
 
-/** The PR diff view of a local PR tab holds the artifacts; the diffs diverged. */
-export const otherBucketPr: OtherBucketSnapshot = {
+export const otherBucketPr: OtherBucketView = {
   view: "pr",
   has_triage: true,
   has_review: true,
@@ -970,20 +975,17 @@ export const otherBucketPr: OtherBucketSnapshot = {
   same_diff: false,
 };
 
-/** Local branch view with an empty bucket of its own, pointing at the PR view. */
-export const localBranchEmptyBucketSnapshot: AppSnapshot = {
+export const localBranchEmptyBucketSnapshot: PageView = {
   ...localBranchBannerSnapshot,
   other_bucket: otherBucketPr,
 };
 
-/** Same diff in both views: the PR view's tour is the one on screen (ADR 0025). */
-export const localBranchSharedTourSnapshot: AppSnapshot = {
+export const localBranchSharedTourSnapshot: PageView = {
   ...localBranchBannerSnapshot,
   other_bucket: { ...otherBucketPr, tour_shared: true, same_diff: true },
 };
 
-/** Open PR with reviewers, commit count, opening time and timed checks. */
-export const githubStatusOpen: GithubStatusSnapshot = {
+export const githubStatusOpen: GithubStatusRecord = {
   owner: "owner",
   repo: "repo",
   number: 123,
@@ -1053,7 +1055,7 @@ const remoteOnlyRecentPr: PrInfo = {
   updated_at: "2026-05-22T10:00:00Z",
 };
 
-export const remoteOnlyProject: ProjectSnapshot = {
+export const remoteOnlyProject: ProjectView = {
   id: "remote-owner-repo",
   name: "owner/repo",
   root_path: "",
@@ -1071,7 +1073,7 @@ export const remoteOnlyProject: ProjectSnapshot = {
   pr_cache_age_ms: 30_000,
 };
 
-export const remoteOnlyProjectSnapshot: AppSnapshot = {
+export const remoteOnlyProjectSnapshot: PageView = {
   ...baseSnapshot,
   branch: "PR #123",
   projects: [remoteOnlyProject],
@@ -1092,8 +1094,7 @@ export const remoteOnlyProjectSnapshot: AppSnapshot = {
   active_tab: 0,
 };
 
-/** Snapshot for the "empty / no AI data" scenario. */
-export const emptySnapshot: AppSnapshot = {
+export const emptySnapshot: PageView = {
   ...baseSnapshot,
   ai: aiEmpty,
   pr: null,
@@ -1103,19 +1104,17 @@ export const emptySnapshot: AppSnapshot = {
   commits: [],
 };
 
-/** Snapshot for the multi-folder file tree scenario. */
-export const multiFolderSnapshot: AppSnapshot = {
+export const multiFolderSnapshot: PageView = {
   ...baseSnapshot,
   files: multiFolderFiles,
   total_count: multiFolderFiles.length,
   reviewed_count: 1,
 };
 
-/** Classic file-tree mock: mixed git statuses, findings, deep folder breadcrumb. */
-export const classicTreeFiles: FileSnapshot[] = [
+export const classicTreeFiles: FileView[] = [
   {
     ...fileBase,
-    path: "packages/discovery-platform/src/lib/components/combobox/media/MediaCombobox.svelte",
+    path: "packages/ledger/src/lib/components/combobox/media/MediaCombobox.svelte",
     status: "modified",
     additions: 39,
     deletions: 0,
@@ -1127,7 +1126,7 @@ export const classicTreeFiles: FileSnapshot[] = [
   },
   {
     ...fileBase,
-    path: "packages/discovery-platform/src/lib/variant-warning-copy.ts",
+    path: "packages/ledger/src/lib/variant-warning-copy.ts",
     status: "added",
     additions: 8,
     deletions: 0,
@@ -1147,7 +1146,7 @@ export const classicTreeFiles: FileSnapshot[] = [
   },
   {
     ...fileBase,
-    path: "packages/discovery-platform/src/routes/page.test.ts",
+    path: "packages/ledger/src/routes/page.test.ts",
     status: "deleted",
     kind: "test",
     additions: 0,
@@ -1167,7 +1166,7 @@ export const classicTreeFiles: FileSnapshot[] = [
   },
 ];
 
-export const classicTreeSnapshot: AppSnapshot = {
+export const classicTreeSnapshot: PageView = {
   ...baseSnapshot,
   files: classicTreeFiles,
   selected_file: 0,

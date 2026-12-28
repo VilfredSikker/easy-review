@@ -16,17 +16,14 @@ describe("ChecklistCard", () => {
   });
 
   it("fires the toggle without waiting on the backend", () => {
-    // The optimistic op paints the checkbox; awaiting would put the round trip
-    // back in front of the click.
     expect(src).toContain('void app.cmd("toggle_checklist_item", { index });');
     expect(src).not.toContain('await app.cmd("toggle_checklist_item"');
-    // The address is the item's position in the flat list, not its row.
     expect(src).toContain("toggle(row.index)");
   });
 
   it("jumps to a related file and to a related finding", () => {
     expect(src).toContain('app.cmd("select_file", { idx: f.source_index })');
-    expect(src).toContain("navigateToFinding(finding)");
+    expect(src).toContain("navigateToFinding(finding, diffLists)");
     expect(src).toContain("{#each row.item.related_files as path (path)}");
     expect(src).toContain("{#each row.item.related_findings as findingId (findingId)}");
   });
@@ -39,6 +36,6 @@ describe("ChecklistCard", () => {
   it("points at the review action when the bucket has no checklist", () => {
     expect(src).toContain("{#if items.length === 0}");
     expect(src).toContain('app.cmd("run_ai_review", { scope: reviewScope })');
-    expect(src).toContain("reviewScopeFromMode(app.snapshot?.mode)");
+    expect(src).toContain("reviewScopeFromMode(pageView.current?.mode)");
   });
 });

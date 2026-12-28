@@ -1,21 +1,17 @@
 <script lang="ts">
   import { documentBlocks, documentMarkdownSegments, documentPreviewKind, documentTextBlocks, type DocumentPreviewState } from "$lib/documentPreview";
-  import type { FileSnapshot } from "$lib/types";
+  import type { FileView } from "$lib/pageTypes";
   import DocumentMarkdown from "./DocumentMarkdown.svelte";
   import DocumentPreviewBlocks from "./DocumentPreviewBlocks.svelte";
 
   interface Props {
     path: string;
     state: DocumentPreviewState;
-    /** The reviewed file. With it, highlighting a passage opens a composer
-     *  and saved questions, notes and comments show under their blocks. */
-    file?: FileSnapshot;
+    file?: FileView;
     onretry?: () => void;
   }
   const { path, state, file, onretry }: Props = $props();
   const kind = $derived(documentPreviewKind(path));
-  // Read as a boolean: every snapshot brings a new `file` object, and depending
-  // on it directly would re-parse the whole document each time.
   const annotatable = $derived(file !== undefined);
   const blocks = $derived.by(() => {
     if (state.status !== "ready" || !annotatable) return [];

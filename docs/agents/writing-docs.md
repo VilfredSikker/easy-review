@@ -51,37 +51,16 @@ reference doc that is generated from the code — never in prose an agent reads.
 
 ## Inline comments
 
-The code carries what and how, but the inline comment is the one place in the
-code where a why belongs — and it fails the same way a doc does, for the same
-reason: it is read by someone who was not there when it was written.
+Code carries no comments (ADR 0076). A comment that restates the code is noise,
+one that cites history cannot be resolved, and one that explains a shortcut
+lets the shortcut spread. When a reason is not visible in the code and a reader
+would get it wrong without it, it is a decision: put it in an ADR and, if the
+site needs a pointer, leave a bare `// ADR NNNN`. `just docs-check` resolves
+the number.
 
-**Comment the why, and only when a reader would otherwise get it wrong.** Code
-that already says what it does needs no comment. A reason that is not visible in
-the code is the one thing only a comment can carry.
-
-Write nothing a reader cannot resolve. Each of these is meaningful only at the
-moment of writing, and reads as noise from then on:
-
-- **A change reference.** `used to`, `previously`, `was removed for`, `no longer
-  X`, `this used to live here`. The diff said it once; the code does not need it
-  again.
-- **A tracker number.** `(issue #69)`, `PR #73`, `#227`. The reader has the code,
-  not the tracker.
-- **A review-finding code.** `(review-fix-loop F1)`, `(O4)`, `(J1)`. The review it
-  names is not in the repo.
-- **A plan step.** `(first-paint plan step 2)`, `Step A0 of .work/…`. The plan is
-  finished or abandoned; either way it is not the code's job to point at it.
-- **A merge or release event.** `Restored by the release/v0.4.19 merge`.
-
-When a past-looking shape is doing real work — the code is oddly shaped
-*because* something went wrong once — say the failure, not the history. "The
-ensure call must not sit inside the comments gate, or validate silently
-no-ops" is durable. "The ensure call previously sat inside the comments gate"
-is not.
-
-When the reasoning is longer than a comment should be, put it in an ADR and cite
-the number. `just docs-check` verifies every ADR reference resolves, so that
-citation cannot rot the way the ones above do.
+`just comment-gate` enforces this against `comment-budget.json`. Text a tool
+reads (`SAFETY:`, lint directives, `svelte-ignore`) is not counted. To clean up
+existing comments, run the `/delete-comments` skill.
 
 ## Adding an ADR
 
@@ -101,6 +80,18 @@ a title, one to three sentences of context/decision/why, and optional
 `## Considered Options` or `## Consequences` **only** when they carry something
 new. Most of ours are ten lines. A padded ADR is worse than a short one because
 it buries the reason.
+
+**Every ADR starts with a header block** directly under its title (ADR 0100):
+
+- One line, `_Area: <name>._`, where the name is one of `storage`, `git-github`,
+  `comments`, `findings`, `agents-jobs`, `service-state`, `desktop-protocol`,
+  `front-ends`, `tooling`. Pick the single area the ADR changes most.
+- Then status lines, only where the ADR is no longer fully in force:
+  `_Superseded by ADR NNNN._` and `_Supersedes ADRs …_` for a full replacement;
+  `_Amended by ADR NNNN: <what changed>._` on the older ADR and
+  `_Amends ADR NNNN._` on the later one when only part of a decision changed.
+  Write both ends. No status line means in force.
+- `docs/adr/README.md` is generated from these blocks; never edit it by hand.
 
 **The reason is the point.** If you cannot state why the decision was made, say
 so in the ADR rather than inventing a plausible-sounding rationale — an
@@ -139,7 +130,11 @@ It runs as part of `just lint` and `just ci`, and verifies:
 - every file and symbol cited by an agent-facing doc still resolves;
 - every relative markdown link resolves;
 - every `ADR NNNN` reference names an ADR that exists;
-- every link in `docs/guide/`, the landing page and `README.md` goes somewhere.
+- every link in `docs/guide/`, the landing page and `README.md` goes somewhere;
+- `Amends` and `Amended-by` marks agree at both ends;
+- each ADR has exactly one known area;
+- every ADR citation in code resolves to an existing ADR;
+- `docs/adr/README.md` matches the ADR headers.
 
 Run it after editing any doc. It is the mechanical half of this guide — it
 catches a citation that was true when written and quietly stopped being true,

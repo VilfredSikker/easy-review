@@ -1,24 +1,19 @@
 <script lang="ts">
   import { baseName, shortFileName } from "$lib/shortFileName";
   import { pad2, type RailFile, type RailPillar } from "$lib/tourModel";
-  import type { FileSnapshot, PillarSnapshot } from "$lib/types";
+  import type { FileView, Pillar } from "$lib/pageTypes";
   import TourRuler from "./TourRuler.svelte";
 
   interface Props {
     pillars: RailPillar[];
-    /** Expanded pillar: the one under the reading line. */
     activePillarId: string | null;
-    /** File under the reading line; gets the accent bar. */
     currentPath: string | null;
     onpillar: (pillarId: string) => void;
     onjump: (path: string) => void;
-    ontogglefile: (file: FileSnapshot) => void;
-    /** `allReviewed` true clears the pillar, false reviews every file in it. */
+    ontogglefile: (file: FileView) => void;
     onreviewpillar: (pillarId: string, allReviewed: boolean) => void;
-    /** The tour and the files the column draws, for the ruler beside the
-     *  rail; without them the rail stands alone (stories). */
-    rulerPillars?: readonly PillarSnapshot[];
-    rulerFiles?: readonly FileSnapshot[];
+    rulerPillars?: readonly Pillar[];
+    rulerFiles?: readonly FileView[];
   }
   const {
     pillars,
@@ -34,8 +29,6 @@
 
   let railEl: HTMLElement | null = $state(null);
 
-  // Scroll-spy moves the active pillar as the column scrolls; keep it in view
-  // when the accordion is taller than the rail.
   $effect(() => {
     const id = activePillarId;
     if (!railEl || id === null) return;
@@ -77,19 +70,13 @@
   {/each}
   <div class="rail-foot">
     <span><kbd>j</kbd> <kbd>k</kbd> next / previous file</span>
-    <span><kbd>]</kbd> next pillar</span>
     <span><kbd>r</kbd> mark reviewed</span>
   </div>
 </aside>
-<!-- A sibling, not a child: the rail scrolls and clips, and the ruler's
-     popover must open over the column. It takes its own strip between rail
-     and column, so its ticks never sit on the column's code. -->
 {#if rulerPillars && rulerFiles}
   <TourRuler pillars={rulerPillars} files={rulerFiles} {currentPath} onGoto={onjump} />
 {/if}
 
-<!-- Two sibling buttons, as in the file rail: the checkbox toggles reviewed,
-     the rest of the row jumps, and neither wraps the other. -->
 {#snippet fileRow(row: RailFile)}
   {@const f = row.file}
   {@const short = shortFileName(baseName(f.path))}

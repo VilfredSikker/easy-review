@@ -2,7 +2,7 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "Main Easy Review window",
-  "windows": ["main"],
+  "webviews": ["main"],
   "permissions": [
     "allow-app-commands",
     "allow-run-pr-triage",

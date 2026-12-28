@@ -1,11 +1,11 @@
 <script lang="ts">
   import ArenaOverlay from "$lib/components/arena/ArenaOverlay.svelte";
   import type { ArenaLayoutMode } from "$lib/components/arena/ArenaOverlay.svelte";
-  import type { ArenaRunSnapshot } from "$lib/types/arena";
-  import { MOCK_ARENA_SNAPSHOT } from "$lib/arena/mockRun";
+  import type { ArenaRunView } from "$lib/types/arena";
+  import { MOCK_ARENA_SNAPSHOT } from "$lib/stories/mockRun";
 
   interface Props {
-    snapshot?: ArenaRunSnapshot;
+    snapshot?: ArenaRunView;
     layoutMode?: ArenaLayoutMode;
   }
 
@@ -15,7 +15,6 @@
   }: Props = $props();
 
   let open = $state(true);
-  // Follows the story arg, but the overlay can still switch layouts locally.
   let layoutMode = $derived<ArenaLayoutMode>(initialLayout);
 </script>
 

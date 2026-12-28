@@ -1,27 +1,26 @@
 <script lang="ts">
+  import { getDiffList } from "$lib/diffList/diffListState";
   import { lineHasAnchorRangeHighlight, type AnnotationIndex } from "$lib/diffAnnotations";
   import type { CommentVisibility } from "$lib/diffAnnotations";
   import { diffBgKind } from "$lib/diffContrast";
-  import { diffSel } from "$lib/stores/diffSelection.svelte";
-  import { refHighlight } from "$lib/stores/referenceHighlight.svelte";
   import { caretTextOffset, identifierAt } from "$lib/referenceHighlight";
   import { wordDiff } from "$lib/wordDiff";
   import { hangingIndentStyle } from "$lib/lineWrap";
   import type { CrossFileFlatRow } from "$lib/diffRenderModel";
   import DiffLineContent from "./DiffLineContent.svelte";
-  import type { LineSnapshot } from "$lib/types";
+  import type { Line } from "$lib/pageTypes";
+
+  const { highlight: refHighlight, selection: diffSel } = getDiffList();
 
   interface Props {
     row: Extract<CrossFileFlatRow, { type: "content-unified" }>;
-    line: LineSnapshot;
-    partner: LineSnapshot | null;
+    line: Line;
+    partner: Line | null;
     filePath: string;
     rowIdx: number;
     annotationIndex: AnnotationIndex;
     commentVisibility: CommentVisibility;
-    /** Cell column capacity when word wrap is on; null = no wrap (in-panel pan). */
     wrapCols?: number | null;
-    /** Mark lines colour of the commit behind this line; null leaves the add/del bar. */
     commitColor?: string | null;
   }
   const {
@@ -66,14 +65,6 @@
       lineHasAnchorRangeHighlight(annotationIndex, filePath, ln, side, commentVisibility),
   );
 
-  /**
-   * Reference highlight: click an identifier to highlight all
-   * occurrences across the rendered diff; click it again (or a non-identifier
-   * spot, or press Escape) to clear. Skipped when the user is selecting text.
-   * Cmd+click (Ctrl+click on non-mac) also opens the usages popover at the
-   * click point. The code div renders a 1-char marker (+/-/nbsp) before the
-   * line text, so the caret offset is shifted by 1.
-   */
   function onCodeClick(e: MouseEvent) {
     const sel = window.getSelection();
     if (sel && !sel.isCollapsed) return;
@@ -100,8 +91,6 @@
     class="leading-6 text-right gutter {lineClass(line.kind)} {isSelected ? 'is-selected' : ''} {commitColor ? 'commit-mark' : ''}"
     style={commitColor ? `--cc:${commitColor}` : undefined}
   >
-    <!-- The number is the click target (prototype `lnCell`): no hover-only "+"
-         to aim for, and shift-click extends the range from the same cell. -->
     {#if ln !== null && line.kind !== "fold"}
       <button type="button"
         class="block w-full pr-2 text-right cursor-pointer {isSelected ? 'text-accent' : 'hover:text-accent'}"
@@ -123,6 +112,8 @@
       {/if}
       <DiffLineContent
         text={line.text}
+        lineKey={row.identity}
+        path={filePath}
         wordSpans={wdSpans}
         syntaxSpans={line.spans}
         changedBgClass={wdBg}
@@ -133,8 +124,6 @@
 </div>
 
 <style>
-  /* Mark lines: the gutter's add/del bar takes the colour of the commit that
-     introduced (or removed) the line. A selection keeps its own bar. */
   .diff-row:not(.is-selected) > .gutter.commit-mark {
     box-shadow: inset 3px 0 0 0 var(--cc);
   }

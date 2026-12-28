@@ -1,10 +1,7 @@
-/// What a keydown in the command palette asks for. Every intent but `none`
-/// means the palette consumed the key, so the caller prevents the default.
 export type PaletteKeyIntent =
   | "none"
   | "swallow"
   | "back"
-  /** Escape outside the search field: the palette backs out of a submenu or closes. */
   | "leave"
   | "clear-query"
   | "blur-search"
@@ -20,13 +17,10 @@ export type PaletteKeyIntent =
   | "reviewer-run";
 
 export interface PaletteKeyContext {
-  /** The reviewer picker owns the keyboard instead of the list. */
   reviewersView: boolean;
   searchFocused: boolean;
-  /** The search query has non-whitespace text. */
   hasQuery: boolean;
   inSubmenu: boolean;
-  /** `paletteQuickActionKey` for this key. */
   quickAction: "search" | "letter" | null;
 }
 
@@ -51,8 +45,6 @@ function escapeIntent(ctx: PaletteKeyContext): PaletteKeyIntent {
   return "leave";
 }
 
-/// Arrow keys that walk the submenu tree; they belong to the search field
-/// while it has focus.
 function treeIntent(e: PaletteKey, ctx: PaletteKeyContext): PaletteKeyIntent | null {
   if (ctx.searchFocused) return null;
   if (e.key === "ArrowLeft" && ctx.inSubmenu) return "back";
@@ -65,7 +57,6 @@ function quickIntent(e: PaletteKey, ctx: PaletteKeyContext): PaletteKeyIntent {
   if (action === "search") return "focus-search";
   if (action === "letter") return "letter";
   const unchorded = !e.metaKey && !e.ctrlKey && !e.altKey;
-  // Outside the search field, stray typing must not reach the page behind.
   if (!ctx.searchFocused && unchorded && (e.key.length === 1 || e.key === "Backspace")) {
     return "swallow";
   }
@@ -81,8 +72,6 @@ export function paletteKeyIntent(e: PaletteKey, ctx: PaletteKeyContext): Palette
   return quickIntent(e, ctx);
 }
 
-/// Single-letter keybinds for the items in view, lower-cased; a later item
-/// with the same letter wins.
 export function keybindIndex<T extends { kbd?: string }>(items: readonly T[]): Map<string, T> {
   const m = new Map<string, T>();
   for (const item of items) {
@@ -91,17 +80,41 @@ export function keybindIndex<T extends { kbd?: string }>(items: readonly T[]): M
   return m;
 }
 
-/// Description for the "Validate / re-anchor" entry: what it would re-anchor,
-/// or why it cannot run.
-export function validateDescription(opts: {
-  inScope: boolean;
-  scopeDescription: string;
+export interface ValidateInputs {
   hasReviewJson: boolean;
   eligibleCommentCount: number;
+  acceptedToValidate: number;
+}
+
+export function validateInputs(
+  ai: { has_review_json: boolean; eligible_comment_count: number; accepted_to_validate: number } | null | undefined,
+): ValidateInputs {
+  return {
+    hasReviewJson: ai?.has_review_json ?? false,
+    eligibleCommentCount: ai?.eligible_comment_count ?? 0,
+    acceptedToValidate: ai?.accepted_to_validate ?? 0,
+  };
+}
+
+export function hasValidateInputs(inputs: ValidateInputs): boolean {
+  return inputs.hasReviewJson || inputs.eligibleCommentCount > 0 || inputs.acceptedToValidate > 0;
+}
+
+export function validateDescription(opts: ValidateInputs & {
+  inScope: boolean;
+  scopeDescription: string;
 }): string {
-  const { inScope, scopeDescription, hasReviewJson, eligibleCommentCount } = opts;
+  const { inScope, scopeDescription, hasReviewJson, eligibleCommentCount, acceptedToValidate } = opts;
   if (!inScope) return scopeDescription;
   const hasComments = eligibleCommentCount > 0;
+  if (acceptedToValidate > 0) {
+    const parts = [
+      ...(hasReviewJson ? ["review"] : []),
+      `${acceptedToValidate} accepted finding(s)`,
+      ...(hasComments ? [`${eligibleCommentCount} comment(s)`] : []),
+    ];
+    return `Re-anchor ${parts.join(" + ")}`;
+  }
   if (!hasReviewJson && !hasComments) return "Run General review or add GitHub comments first";
   if (hasReviewJson && hasComments) return `Re-anchor review + ${eligibleCommentCount} comment(s)`;
   if (hasComments) return `Re-anchor ${eligibleCommentCount} GitHub comment(s)`;

@@ -1,5 +1,7 @@
 <script lang="ts">
-  import { diffSel } from "$lib/stores/diffSelection.svelte";
+  import { getDiffList } from "$lib/diffList/diffListState";
+  const { selection: diffSel } = getDiffList();
+
 
   interface Props {
     onGoBack: () => void;

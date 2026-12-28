@@ -8,7 +8,6 @@ const src = readFileSync(
   "utf8",
 );
 
-/** The source of one Disclosure row, from its label to its closing tag. */
 function row(label: string): string {
   const start = src.indexOf(`label="${label}"`);
   expect(start).toBeGreaterThan(-1);
@@ -39,7 +38,6 @@ describe("TriageCard", () => {
     expect(row("Verdict")).toContain("verdictSummary}");
     expect(row("Verdict")).toContain("{triage.rationale}");
     expect(row("Priority files")).toContain("navigateToPath(pf.path, e)");
-    // Each paragraph is rendered once, so "inside its row" is also "nowhere else".
     for (const marker of ["{triage.rationale}", "<MarkdownText"]) {
       expect(occurrences(marker)).toBe(1);
     }
@@ -47,19 +45,15 @@ describe("TriageCard", () => {
 
   it("gives each collapsed row a one-line teaser", () => {
     expect(src).toContain("preview={previewLine(triage.rationale) || verdictSummary}");
-    // `files` is triage's list as the review regraded it, when there is one.
     expect(src).toContain("const files = $derived(priorityFiles(triage));");
     expect(src).toContain("preview={filesPreview(files)}");
     expect(src).toContain("badge={files.length}");
   });
 
   it("jumps the diff to a priority file and names its risk without hiding the reason", () => {
-    // The Overview's shared jump: the diff on a click, the source on ⌘-click.
-    expect(src).toContain("openOverviewFile(path, e)");
+    expect(src).toContain("openOverviewFile(nav, diffLists, path, e)");
     expect(src).toContain("onclick={(e) => navigateToPath(pf.path, e)}");
     expect(src).toContain("{priorityDotClass(pf.risk)}");
-    // Screen readers get the risk as text; an aria-label would replace the
-    // path and reason as the button's name.
     expect(row("Priority files")).toContain('<span class="sr-only">{pf.risk} risk</span>');
     expect(row("Priority files")).not.toContain("aria-label=");
   });
@@ -80,7 +74,7 @@ describe("TriageCard", () => {
   });
 
   it("shows the fresh or stale built-from chip beside the label", () => {
-    expect(src).toContain("triageFreshness(triage, app.snapshot?.diff_stale)");
+    expect(src).toContain("triageFreshness(triage, pageView.current?.diff_stale)");
     expect(src).toContain("{freshness.text}");
   });
 

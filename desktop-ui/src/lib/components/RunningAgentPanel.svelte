@@ -1,41 +1,27 @@
 <script lang="ts">
-  import type { BackgroundTaskSnapshot, AgentLogEntry } from "$lib/types";
+  import { untrack } from "svelte";
+  import type { BackgroundTask, AgentLogEntry } from "$lib/pageTypes";
   import { sourceColor } from "$lib/utils/agentLog";
   import { copyToClipboard } from "$lib/clipboard";
-  import { invoke } from "@tauri-apps/api/core";
+  import { tasksAdapter } from "$lib/stores/tasksResource.svelte";
 
-  /** Live log tail of one background task, expanded inside a jobs-popover row. */
   interface Props {
     taskId: string;
-    /** The task's snapshot row; absent once the backend pruned it. */
-    task?: BackgroundTaskSnapshot | null;
+    task?: BackgroundTask | null;
   }
 
   const { taskId, task = null }: Props = $props();
 
-  // The snapshot tail is ~40 lines and only refreshes with the snapshot, so it
-  // seeds the view and the poll below keeps it live.
-  let logLines = $derived<AgentLogEntry[]>(task?.recent_log ?? []);
+  let read = $state<{ taskId: string; lines: AgentLogEntry[] }>({ taskId: "", lines: [] });
+  const logLines = $derived(read.taskId === taskId ? read.lines : []);
   let logContainer = $state<HTMLDivElement | null>(null);
   let stickToBottom = $state(true);
   const running = $derived(task?.status === "running");
 
   $effect(() => {
-    if (!running) return;
     const id = taskId;
-    let cancelled = false;
-    const handle = setInterval(async () => {
-      try {
-        const result = await invoke<AgentLogEntry[]>("get_background_task_log", { taskId: id });
-        if (!cancelled) logLines = result;
-      } catch {
-        // A pruned task stops answering; the snapshot tail stays on screen.
-      }
-    }, 1000);
-    return () => {
-      cancelled = true;
-      clearInterval(handle);
-    };
+    const live = running;
+    return untrack(() => tasksAdapter.follow(id, live, (lines) => (read = { taskId: id, lines })));
   });
 
   function handleScroll() {

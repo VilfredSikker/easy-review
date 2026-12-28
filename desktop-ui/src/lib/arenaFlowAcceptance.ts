@@ -9,7 +9,6 @@ export type ArenaAcceptanceRoute =
   | { kind: "flow"; erDir: string; runId: string; findingIds?: string[] }
   | { kind: "manual"; request: { run_id: string; finding_ids?: string[] } };
 
-/** Route acceptance from the run's captured origin, independent of active tab. */
 export function arenaAcceptanceRoute(
   origin: FlowAcceptanceOrigin | null,
   runId: string,
@@ -23,7 +22,7 @@ export function arenaAcceptanceRoute(
     return { kind: "flow", erDir: origin.erDir, runId, findingIds: findingIds ? [...new Set(findingIds)] : undefined };
   }
   if (runKind === "review_flow") {
-    throw new Error("This historical flow result is read only. Start a new Review to accept findings.");
+    throw new Error("er no longer knows the view this review ran for, so it is read only. Start a new Review to accept findings.");
   }
   return { kind: "manual", request: { run_id: runId, finding_ids: findingIds } };
 }
@@ -35,8 +34,6 @@ export interface FlowAcceptanceReceipt {
   };
 }
 
-/** Invoke a bucket-bound acceptance, then count only requested IDs recorded as
- * accepted in that same run's persisted receipt. */
 export async function acceptFlowFindings(
   origin: FlowAcceptanceOrigin,
   runId: string,

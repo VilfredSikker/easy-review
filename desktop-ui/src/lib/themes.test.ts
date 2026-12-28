@@ -20,7 +20,6 @@ describe("derived ground and line", () => {
       const dBorder = Math.abs(lum(t.border) - lum(t.bg));
       expect(dLine).toBeGreaterThan(0);
       expect(dLine).toBeLessThan(dBorder);
-      // contrast-dark's canvas is already black, so ground can't go deeper.
       expect(t.ground === t.bg ? t.bg === "#000000" : true).toBe(true);
     }
   });
@@ -47,6 +46,12 @@ describe("kind colours", () => {
       expect(v["--color-question"]).toBe(t.purple);
       expect(v["--color-note"]).toBe(t.yellow);
       expect(v["--color-finding"]).toBe(t.cyan);
+    }
+  });
+
+  it("draws pre-existing in the theme's purple", () => {
+    for (const t of APP_THEMES) {
+      expect(cssVarsFor(t)["--color-pre-existing"]).toBe(t.purple);
     }
   });
 });

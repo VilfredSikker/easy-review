@@ -18,10 +18,8 @@ export const Empty: Story = {
       local_comment_count: 0,
       github_comment_count: 0,
       comments: 0,
-      unpushed: 0,
       threads: [],
     },
-    active: true,
   },
 };
 
@@ -39,8 +37,10 @@ export const GithubOnlyOutdated: Story = {
           file: "src/main.rs",
           line: 42,
           source: "github",
-          synced: true,
           stale: true,
+          detached: true,
+          unverified: false,
+          changed_since: false,
           resolved: false,
           root: {
             id: "gh-thread-1",
@@ -48,6 +48,42 @@ export const GithubOnlyOutdated: Story = {
             kind: "human",
             timestamp: new Date().toISOString(),
             body_markdown: "This GitHub comment is outdated.",
+          },
+          replies: [],
+          promoted_to: null,
+        },
+      ],
+    },
+  },
+};
+
+export const VotedOwnComment: Story = {
+  args: {
+    ai: {
+      ...aiWithFindings,
+      local_comment_count: 0,
+      github_comment_count: 1,
+      comments: 1,
+      threads: [
+        {
+          id: "gh-1",
+          kind: "comment",
+          file: "src/main.rs",
+          line: 42,
+          source: "github",
+          stale: false,
+          detached: false,
+          unverified: false,
+          changed_since: false,
+          resolved: false,
+          root: {
+            id: "gh-1",
+            author: "You",
+            kind: "you",
+            timestamp: new Date().toISOString(),
+            body_markdown: "**Important** Unchecked total",
+            votes_up: 1,
+            votes_down: 3,
           },
           replies: [],
           promoted_to: null,

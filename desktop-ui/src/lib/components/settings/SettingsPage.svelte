@@ -1,48 +1,52 @@
 <script lang="ts">
+  // ADR 0185
   import { tick, untrack } from "svelte";
-  import { invoke } from "@tauri-apps/api/core";
   import { app } from "$lib/stores/app.svelte";
-  import type {
-    AiProviderInfo,
-    AppSnapshot,
-    ConfigFieldValue,
-    ConfigHubField,
-    GetConfigHubResponse,
-    ReviewModelGroups,
-    SettingsTab,
-  } from "$lib/types";
+  import { pageView } from "$lib/stores/pageView.svelte";
+  import { inboxResource } from "$lib/stores/inboxResource.svelte";
+  import { riskResource, settingsResource } from "$lib/stores/settingsResource.svelte";
+  import type { ReviewSettingsChange } from "$lib/stores/projectsAdapter";
+  import { projectsResource } from "$lib/stores/projectsResource.svelte";
+  import type { ConfigFieldValue, SettingsTab } from "$lib/pageTypes";
   import GeneralSettings from "./GeneralSettings.svelte";
   import AiSettings from "./AiSettings.svelte";
   import ReviewSettings from "./ReviewSettings.svelte";
   import ProjectsSettings from "./ProjectsSettings.svelte";
   import TerminalSettings from "./TerminalSettings.svelte";
   import { SETTINGS_TABS } from "./settingsModel";
-  import { settingsSectionDomId, type SettingsSectionId } from "$lib/settingsLink";
+  import { resolveSettingsTarget, settingsSectionDomId, type SettingsTarget } from "$lib/settingsLink";
+  import type { Attachment } from "svelte/attachments";
   import { buildSearchIndex, tabMatchCounts } from "./settingsSearch";
   import { provideSettingsQuery } from "./settingsContext";
   import {
     RISK_RULE_PATCH_KEY,
     type RiskFileRow,
     type RiskRuleRow,
-    type RiskSettingsPayload,
     type RiskTier,
   } from "./riskRules";
+  import { changedPaths, riskTarget } from "$lib/riskRequests";
 
   interface Props {
+    section?: string;
+    onSection: (tab: SettingsTab) => void;
     onBack: () => void;
   }
 
-  const { onBack }: Props = $props();
+  const { section, onSection, onBack }: Props = $props();
 
   let loading = $state(true);
-  let activeTab = $state<SettingsTab>("general");
+  const linked = $derived(resolveSettingsTarget(section));
+  const activeTab = $derived<SettingsTab>(linked?.tab ?? "general");
+  let main = $state<HTMLDivElement | null>(null);
+  let restoredScroll: number | null = null;
   let query = $state("");
-  let generalFields = $state<ConfigHubField[]>([]);
-  let terminalFields = $state<ConfigHubField[]>([]);
-  let providers = $state<AiProviderInfo[]>([]);
-  let reviewModels = $state<ReviewModelGroups>({ fast: [], standard: [], advanced: [] });
-  let familyOptions = $state<string[]>([]);
-  let activeEffort = $state("Auto");
+  const hub = $derived(settingsResource.read());
+  const generalFields = $derived(hub?.settings.general ?? []);
+  const terminalFields = $derived(hub?.settings.terminal ?? []);
+  const providers = $derived(hub?.providers ?? []);
+  const reviewModels = $derived(hub?.reviewModels ?? { fast: [], standard: [], advanced: [] });
+  const familyOptions = $derived(hub?.familyOptions ?? []);
+  const activeEffort = $derived(hub?.activeEffort ?? "Auto");
   let riskRepo = $state("");
   let riskRules = $state<RiskRuleRow[]>([]);
   let riskDefault = $state<RiskTier>("ai");
@@ -50,12 +54,11 @@
   const textWarnings = $state<Record<string, string | null>>({});
   let testBusy = $state(false);
   let focusUninstall = $state(false);
-  let pendingSection = $state<SettingsSectionId | null>(null);
 
   provideSettingsQuery(() => query);
 
   const tab = $derived(SETTINGS_TABS.find((t) => t.id === activeTab) ?? SETTINGS_TABS[0]);
-  const projects = $derived(app.snapshot?.projects ?? []);
+  const projects = $derived(projectsResource.projects);
   const searchIndex = $derived(
     buildSearchIndex({
       general: generalFields,
@@ -72,33 +75,45 @@
     query.trim() && matchCounts[activeTab] === 0 ? SETTINGS_TABS.filter((t) => matchCounts[t.id] > 0) : [],
   );
 
-  function applySettings(res: GetConfigHubResponse) {
-    const settings: GetConfigHubResponse["settings"] & RiskSettingsPayload = res.settings;
-    generalFields = settings.general;
-    terminalFields = settings.terminal;
-    providers = res.providers;
-    reviewModels = res.reviewModels;
-    familyOptions = res.familyOptions ?? [];
-    activeEffort = res.activeEffort ?? "Auto";
-    riskRepo = settings.riskRepo ?? "";
-    riskRules = settings.riskRules ?? [];
-    riskDefault = settings.riskDefault ?? "ai";
-    riskFiles = settings.riskFiles ?? [];
-    for (const w of res.warnings ?? []) {
-      app.showToast("info", w);
+  async function loadRisk(): Promise<RiskRuleRow[] | null> {
+    const { target, paths } = untrack(() => ({
+      target: riskTarget(pageView.current),
+      paths: changedPaths(pageView.current),
+    }));
+    if (!target) {
+      riskRepo = "";
+      riskRules = [];
+      riskFiles = [];
+      return [];
+    }
+    try {
+      const resolved = await riskResource.load(target, paths);
+      riskRepo = resolved.repo;
+      riskDefault = resolved.default;
+      riskRules = resolved.rules;
+      riskFiles = resolved.files;
+      return riskRules;
+    } catch (e) {
+      app.showToast("error", `get_risk_rules: ${e}`);
+      return null;
     }
   }
 
-  // `loading` starts true and is never set again: flipping it swaps the scroll
-  // container for the skeleton, and the new container mounts at the top, so
-  // every pick in the AI tab would scroll the page away from it.
   async function reload() {
     try {
-      applySettings(await invoke<GetConfigHubResponse>("get_config_hub", {}));
+      await Promise.all([settingsResource.open(), loadRisk()]);
     } catch (e) {
       app.showToast("error", `get_config_hub: ${e}`);
     } finally {
       loading = false;
+    }
+  }
+
+  async function refresh() {
+    try {
+      await loadRisk();
+    } catch (e) {
+      app.showToast("error", `get_config_hub: ${e}`);
     }
   }
 
@@ -113,15 +128,14 @@
     }
   }
 
-  async function send(key: string, value: ConfigFieldValue): Promise<GetConfigHubResponse | null> {
+  async function send(key: string, value: ConfigFieldValue): Promise<boolean> {
     validateText(key, value);
     try {
-      const res = await invoke<GetConfigHubResponse>("apply_config_patch", { patch: { key, value } });
-      applySettings(res);
-      return res;
+      await settingsResource.patch(key, value);
+      return true;
     } catch (e) {
       app.showToast("error", `apply_config_patch: ${e}`);
-      return null;
+      return false;
     }
   }
 
@@ -130,15 +144,10 @@
   }
 
   async function editRiskRule(edit: string): Promise<RiskRuleRow[] | null> {
-    const res = await send(RISK_RULE_PATCH_KEY, edit);
-    if (!res) return null;
-    return (res.settings as GetConfigHubResponse["settings"] & RiskSettingsPayload).riskRules ?? [];
+    if (!(await send(RISK_RULE_PATCH_KEY, edit))) return null;
+    return loadRisk();
   }
 
-  // Hands off to the agent and returns as soon as the task is queued — it reads
-  // the whole repo, so the table lands minutes later and the tabs pick it up
-  // through the task poll. `app.cmd` ingests the returned snapshot; a raw
-  // `invoke` would discard it and swallow any failure with it.
   async function proposeRiskRules() {
     await app.cmd("run_importance_agent");
   }
@@ -146,56 +155,53 @@
   async function sendTestNotification() {
     testBusy = true;
     try {
-      await invoke("test_native_notification");
+      await inboxResource.testNotification();
       app.showToast("info", "Test notification sent");
     } catch (e) {
-      app.showToast("error", `test_native_notification: ${e}`);
+      app.showToast("error", `test_native_notification: ${e instanceof Error ? e.message : String(e)}`);
     } finally {
       testBusy = false;
     }
   }
 
-  async function patchProject(projectId: string, changes: Record<string, unknown>) {
-    try {
-      const snap = await invoke<AppSnapshot>("patch_project_review_settings", { projectId, patch: changes });
-      app.ingestCommandSnapshot(snap);
-    } catch (e) {
-      app.showToast("error", `patch_project_review_settings: ${e}`);
-    }
+  function patchProject(projectId: string, change: ReviewSettingsChange): Promise<void> {
+    return projectsResource.patchReviewSettings(projectId, change);
   }
 
   function selectTab(id: SettingsTab) {
-    activeTab = id;
-    document.getElementById("settings-main")?.scrollTo({ top: 0 });
+    if (id === activeTab && !linked?.section) main?.scrollTo({ top: 0 });
+    else onSection(id);
+  }
+
+  export function scrollPosition(): number {
+    return main?.scrollTop ?? 0;
+  }
+
+  export function restoreScroll(top: number): void {
+    if (!loading && main) main.scrollTop = top;
+    else restoredScroll = top;
+  }
+
+  function landOn(at: SettingsTarget | null): Attachment {
+    return () => {
+      if (restoredScroll !== null) {
+        const top = restoredScroll;
+        restoredScroll = null;
+        if (main) main.scrollTop = top;
+        return;
+      }
+      const to = at?.section;
+      if (!to) {
+        main?.scrollTo({ top: 0 });
+        return;
+      }
+      if (to === "uninstall") focusUninstall = true;
+      void tick().then(() => document.getElementById(settingsSectionDomId(to))?.scrollIntoView({ block: "start" }));
+    };
   }
 
   $effect(() => {
     void reload();
-  });
-
-  // A deep link (`app.openSettings("risk-rules")`) can arrive on mount or
-  // while the page is already open; either way it is taken once and cleared.
-  $effect(() => {
-    const target = app.settingsTarget;
-    if (!target) return;
-    untrack(() => {
-      app.settingsTarget = null;
-      activeTab = target.tab;
-      if (target.section === "uninstall") focusUninstall = true;
-      pendingSection = target.section;
-      if (!target.section) document.getElementById("settings-main")?.scrollTo({ top: 0 });
-    });
-  });
-
-  // The sections render only once the config hub has loaded, so a link that
-  // lands on first mount scrolls when they exist rather than straight away.
-  $effect(() => {
-    const section = pendingSection;
-    if (!section || loading) return;
-    pendingSection = null;
-    void tick().then(() =>
-      document.getElementById(settingsSectionDomId(section))?.scrollIntoView({ block: "start" }),
-    );
   });
 </script>
 
@@ -257,7 +263,7 @@
     </div>
   </aside>
 
-  <div id="settings-main" class="overflow-auto min-h-0">
+  <div id="settings-main" class="overflow-auto min-h-0" bind:this={main}>
     {#if loading}
       <div class="max-w-[760px] mx-auto px-7 pt-7 space-y-4 animate-pulse" aria-label="Loading settings">
         <div class="h-6 w-40 bg-hover rounded"></div>
@@ -266,7 +272,7 @@
         <div class="h-40 bg-card border border-line rounded-[10px]"></div>
       </div>
     {:else}
-      <div class="max-w-[760px] mx-auto px-7 pt-7 pb-12" role="tabpanel" aria-label={tab.label}>
+      <div class="max-w-[760px] mx-auto px-7 pt-7 pb-12" role="tabpanel" aria-label={tab.label} {@attach landOn(linked)}>
         <h2 class="m-0 text-[22px] font-semibold tracking-[-.015em]">{tab.label}</h2>
         <p class="mt-1 mb-6 text-[13px] text-fg-3">{tab.blurb}</p>
 
@@ -300,9 +306,7 @@
             {activeEffort}
             warnings={textWarnings}
             onpatch={patch}
-            onreload={reload}
-            onUpdated={applySettings}
-            onProviders={(next) => (providers = next)}
+            onreload={refresh}
           />
         {:else if activeTab === "review"}
           <ReviewSettings
@@ -322,7 +326,7 @@
           <TerminalSettings fields={terminalFields} warnings={textWarnings} onpatch={patch} />
         {/if}
 
-        <p class="mt-2 text-center font-mono text-[11px] text-muted">Settings are saved automatically to managed app data.</p>
+        <p class="min-[880px]:hidden mt-2 text-[11px] text-muted">Settings are saved automatically to managed app data.</p>
       </div>
     {/if}
   </div>

@@ -21,6 +21,7 @@
   const props: Props = $props();
 
   let panelEl = $state<HTMLDivElement | null>(null);
+  let leased = $state(false);
 
   function dataModalValue(): string | true {
     return props.dataModal || true;
@@ -41,12 +42,10 @@
     props.onClose();
   }
 
-  // Track only `open`. Overlay acquire/register and keydown wiring run inside untrack
-  // so depth/stack updates cannot retrigger this effect (infinite loop + depth runaway).
   $effect(() => {
     if (!props.open) return;
 
-    const releaseOverlay = untrack(() => overlay.acquire());
+    const lease = untrack(() => overlay.acquire());
     const registration = untrack(() =>
       overlay.registerModal(() => props.onClose()),
     );
@@ -67,16 +66,23 @@
     }
 
     window.addEventListener("keydown", handleWindowKeydown, { capture: true });
-    void tick().then(() => {
-      if (!cancelled) focusModal();
-    });
+    void lease.ready
+      .then(() => {
+        if (cancelled) return;
+        leased = true;
+        return tick();
+      })
+      .then(() => {
+        if (!cancelled) focusModal();
+      });
 
     return () => {
       cancelled = true;
+      leased = false;
       window.removeEventListener("keydown", handleWindowKeydown, { capture: true });
       untrack(() => {
         registration.unregister();
-        releaseOverlay();
+        lease.release();
       });
       if (previousFocus?.isConnected) {
         queueMicrotask(() => previousFocus.focus({ preventScroll: true }));
@@ -110,6 +116,8 @@
     onpointerdown={(e) => e.stopPropagation()}
     onmousedown={(e) => e.stopPropagation()}
   >
-    {@render props.children()}
+    {#if leased}
+      {@render props.children()}
+    {/if}
   </div>
 {/if}

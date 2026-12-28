@@ -28,7 +28,6 @@ function lint(code: string, filename = "m.ts", options = { maxGroups: 1, minGrou
     .map((m) => m.message);
 }
 
-/** A function body `lines` long, so groups clear the size floor. */
 const body = (lines: number) =>
   Array.from({ length: lines }, (_, i) => `\tconst v${i} = ${i};`).join("\n");
 

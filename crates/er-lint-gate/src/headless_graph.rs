@@ -1,0 +1,105 @@
+use crate::diagnostics::Diagnostic;
+
+pub const CODE: &str = "er::headless_graph";
+
+pub const MANIFEST: &str = "crates/er-service/Cargo.toml";
+
+pub const LEAKS: &[(&str, &str)] = &[("notify", "er-service/watch")];
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Outcome {
+    Absent,
+    Present(String),
+    Failed(String),
+}
+
+pub fn classify(package: &str, success: bool, stdout: &str, stderr: &str) -> Outcome {
+    if success {
+        return if stdout.trim().is_empty() {
+            Outcome::Absent
+        } else {
+            Outcome::Present(stdout.trim().to_string())
+        };
+    }
+    if stderr.contains(&format!("`{package}` did not match any packages")) {
+        Outcome::Absent
+    } else {
+        Outcome::Failed(stderr.trim().to_string())
+    }
+}
+
+pub fn evaluate(outcomes: &[(&str, &str, Outcome)]) -> Vec<Diagnostic> {
+    let mut out = Vec::new();
+    for (package, feature, outcome) in outcomes {
+        let message = match outcome {
+            Outcome::Absent => continue,
+            Outcome::Present(tree) => format!(
+                "`{package}` is in er-service's normal dependencies, so something turns on \
+                 `{feature}` there; only a front end's own features may\n{tree}"
+            ),
+            Outcome::Failed(why) => {
+                format!("`cargo tree -p er-service -e normal -i {package}` failed: {why}")
+            }
+        };
+        out.push(Diagnostic {
+            level: "error".into(),
+            code: Some(CODE.into()),
+            file: Some(MANIFEST.into()),
+            line: 1,
+            column: 1,
+            rendered: format!("error[{CODE}]: {message}\n  --> {MANIFEST}:1\n\n"),
+        });
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_package_outside_the_graph_is_absent() {
+        let stderr = "error: package ID specification `notify` did not match any packages\n";
+        assert_eq!(classify("notify", false, "", stderr), Outcome::Absent);
+        assert_eq!(classify("notify", true, "\n", ""), Outcome::Absent);
+    }
+
+    #[test]
+    fn a_printed_tree_is_present() {
+        let found = classify("notify", true, "notify v8\n└── er-service\n", "");
+        assert!(matches!(found, Outcome::Present(ref t) if t.starts_with("notify")));
+    }
+
+    #[test]
+    fn another_failure_is_not_read_as_absent() {
+        for stderr in [
+            "error: no matching package named `x` found",
+            "error: package ID specification `syntect` did not match any packages",
+        ] {
+            assert!(matches!(
+                classify("notify", false, "", stderr),
+                Outcome::Failed(_)
+            ));
+        }
+    }
+
+    #[test]
+    fn a_present_or_failed_package_is_an_error() {
+        let diags = evaluate(&[
+            (
+                "notify",
+                "er-service/watch",
+                Outcome::Present("notify v8".into()),
+            ),
+            (
+                "syntect",
+                "er-service/highlight",
+                Outcome::Failed("boom".into()),
+            ),
+            ("other", "x", Outcome::Absent),
+        ]);
+        assert_eq!(diags.len(), 2);
+        assert!(diags.iter().all(|d| d.level == "error"));
+        assert!(diags[0].rendered.contains("er-service/watch"));
+    }
+}

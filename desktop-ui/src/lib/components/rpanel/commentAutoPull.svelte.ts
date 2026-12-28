@@ -1,39 +1,32 @@
+// ADR 0127
+import { untrack } from "svelte";
+import { SvelteMap } from "svelte/reactivity";
 import { app } from "$lib/stores/app.svelte";
+import { pageView } from "$lib/stores/pageView.svelte";
 import { commentAutoPullKey } from "$lib/prUrl";
+import { CommentPulls, type CommentPullStatus } from "./commentPulls";
+import { autoPullWhileMounted, followShownPr } from "./commentPullScope.svelte";
 
-// Keys already pulled this session. Module-level so remounting the panel (it
-// is keyed on the view identity) does not pull the same PR's comments again.
-// eslint-disable-next-line svelte/prefer-svelte-reactivity -- once-per-PR cache, never read reactively
-const pulledKeys = new Set<string>();
-const MAX_KEYS = 128;
+const pulls = new CommentPulls(new SvelteMap<string, CommentPullStatus>());
 
-function remember(key: string) {
-  pulledKeys.add(key);
-  if (pulledKeys.size > MAX_KEYS) {
-    const oldest = pulledKeys.values().next().value;
-    if (oldest) pulledKeys.delete(oldest);
-  }
+const currentKey = () => commentAutoPullKey(pageView.current);
+
+function pull(args?: { force: true }): Promise<void> {
+  return pulls.run(currentKey(), () => app.cmd("pull_github_comments", args, { throwOnError: true }), currentKey);
 }
 
-/**
- * Pull a PR's GitHub comments once, the first time the right panel shows it.
- * The panel owns this rather than one tab, so the Comments count in the tab
- * strip is right before the reader opens that tab. Call during component init.
- */
-export function useCommentAutoPull(): void {
-  let inFlight = $state<string | null>(null);
+export function pullCommentsNow(): Promise<void> {
+  return pull({ force: true });
+}
 
-  $effect(() => {
-    if (app.pendingTabSwitch) return;
-    const key = commentAutoPullKey(app.snapshot);
-    if (!key || inFlight === key || pulledKeys.has(key)) return;
-    inFlight = key;
-    void (async () => {
-      await app.cmd("pull_github_comments");
-      // A tab switch mid-pull means the result belongs to another view; leave
-      // the key unremembered so this PR pulls again when it comes back.
-      if (!app.pendingTabSwitch && commentAutoPullKey(app.snapshot) === key) remember(key);
-      if (inFlight === key) inFlight = null;
-    })();
-  });
+export function commentPullStatus(): CommentPullStatus | null {
+  return pulls.status(currentKey());
+}
+
+export function useShownPrForComments(): void {
+  followShownPr(pulls, currentKey);
+}
+
+export function useCommentAutoPull(): void {
+  autoPullWhileMounted(pulls, currentKey, () => untrack(() => void pull()));
 }

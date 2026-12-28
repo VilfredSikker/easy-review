@@ -1,8 +1,10 @@
 <script lang="ts">
-  import type { ThreadSnapshot } from "$lib/types";
-  import { app } from "$lib/stores/app.svelte";
+  import { getNavigator } from "$lib/nav/navigator";
+  import { showPage } from "$lib/nav/entryPoints";
+  import { getDiffLists } from "$lib/diffList/diffLists.svelte";
+  import type { ThreadView } from "$lib/pageTypes";
+  import { pageView } from "$lib/stores/pageView.svelte";
   import { pendingReview } from "$lib/stores/pendingReview.svelte";
-  import { reviewPage } from "$lib/stores/reviewPage.svelte";
   import { navigateToThread } from "$lib/dom";
   import { shortAge } from "$lib/relativeTime";
   import {
@@ -15,18 +17,17 @@
   } from "$lib/reviewSubmit";
   import ModalShell from "$lib/components/ui/ModalShell.svelte";
 
-  /**
-   * The Review button's popover: who asked for this review, the pending line
-   * comments, an optional summary, and the one decision they are posted with.
-   */
+  const nav = getNavigator();
+
+  const diffLists = getDiffLists();
+
   interface Props {
     prNumber: number;
-    /** The Review button, which the popover hangs under, right-aligned. */
     anchor: HTMLElement | null;
   }
   const { prNumber, anchor }: Props = $props();
 
-  const snapshot = $derived(app.snapshot);
+  const snapshot = $derived(pageView.current);
   const github = $derived(snapshot?.github ?? null);
   const review = $derived(pendingReview.review);
   const comments = $derived(review?.comments ?? []);
@@ -60,15 +61,12 @@
       .join("");
   }
 
-  // A pulled pending comment is drawn as `gh-<id>`; before the pull lands
-  // there is no thread yet, so the jump still opens the file.
   function jump(c: PendingReviewComment) {
     pendingReview.open = false;
     const id = c.database_id != null ? `gh-${c.database_id}` : c.id;
     const drawn = snapshot?.ai?.threads.find((t) => t.id === id);
-    const target = drawn ?? ({ id, file: c.path, line: c.line ?? 0 } as ThreadSnapshot);
-    reviewPage.show("diff");
-    void navigateToThread(target);
+    const target = drawn ?? ({ id, file: c.path, line: c.line ?? 0 } as ThreadView);
+    void showPage(nav, "diff").then(() => navigateToThread(target, diffLists));
   }
 </script>
 

@@ -1,33 +1,27 @@
-import type { GhCommentSummary } from "./types";
+import type { GhCommentSummary } from "./pageTypes";
+import { trimSlashes, trimUrlTail } from "./textTrim";
 
-/** A PR or issue on GitHub, as a `#123` or URL in a PR body names it. */
 export interface GithubRef {
   owner: string;
   repo: string;
   number: number;
-  /** `pull` and `issue` come from a URL; a bare `#123` could be either. */
   kind: "pull" | "issue" | "unknown";
 }
 
 export type PrLinkKind = "preview" | "linear" | "pull" | "issue" | "ref" | "actions" | "sentry" | "generic";
 
-/** What a row's buttons do. The first one is the row's main button. */
 export type PrLinkAction = "browser-split" | "open-issue" | "open-tab" | "view-log" | "open" | "copy";
 
-/** A deploy preview's state, as the bot comment that posted it reports it. */
 export type DeployStatus = "ready" | "building" | "failed" | "canceled" | "ignored";
 
 export interface PrLink {
-  /** Normalised URL: one row per link however often it is repeated. */
   key: string;
   kind: PrLinkKind;
   url: string;
   title: string;
   detail: string;
-  /** Short tag at the row's end: the status for a preview, else the link's type. */
   chip: string;
   status: DeployStatus | null;
-  /** Where the link was found; the description outranks a bot. */
   source: "description" | "bot";
   ref: GithubRef | null;
   actions: PrLinkAction[];
@@ -36,7 +30,6 @@ export interface PrLink {
 export interface PrLinkSources {
   body: string;
   comments?: readonly GhCommentSummary[];
-  /** The PR being reviewed: links back to itself are not listed. */
   owner?: string;
   repo?: string;
   number?: number;
@@ -53,7 +46,6 @@ function parseUrl(raw: string): URL | null {
   }
 }
 
-/** `owner/repo#12`, `#12` (resolved against the PR's repo) or a GitHub pull/issue URL. */
 export function parseGithubRef(text: string, base?: { owner?: string; repo?: string }): GithubRef | null {
   const short = /^(?:([\w.-]+)\/([\w.-]+))?#(\d+)$/.exec(text.trim());
   if (short) {
@@ -71,75 +63,65 @@ export function parseGithubRef(text: string, base?: { owner?: string; repo?: str
   return null;
 }
 
-/** `https://github.com/o/r/issues/12` redirects to the PR when 12 is one, so it suits a bare `#12`. */
 export function githubRefUrl(ref: GithubRef): string {
   return `https://${GITHUB_HOST}/${ref.owner}/${ref.repo}/${ref.kind === "pull" ? "pull" : "issues"}/${ref.number}`;
 }
 
-/** How a ref is opened: as a review tab, or on GitHub in the system browser. */
 export interface RefOpeners {
-  /** Opens the PR as a review tab; rejects when it cannot (an issue, no access). */
   openPr: (ref: GithubRef) => Promise<void>;
   openUrl: (url: string) => Promise<void>;
 }
 
-/**
- * Open a PR in a review tab, or its page on GitHub when it is not one. An issue
- * goes straight to the browser: `open_remote_pr` only caches PRs. A bare `#12`
- * may be either, so it tries the tab and falls back to the GitHub page.
- */
 export async function openGithubRef(
   ref: GithubRef,
   openers: RefOpeners,
   url: string = githubRefUrl(ref),
 ): Promise<"tab" | "browser"> {
   if (ref.kind !== "issue") {
-    try {
-      await openers.openPr(ref);
-      return "tab";
-    } catch {
-      // Not a PR this app can open; GitHub can still show it.
-    }
+    const openedAsTab = await openers.openPr(ref).then(
+      () => true,
+      () => false,
+    );
+    if (openedAsTab) return "tab";
   }
   await openers.openUrl(url);
   return "browser";
 }
 
-/** A bot's login: GitHub apps end in `[bot]`; some post as plain users. */
 export function isBotAuthor(author: string): boolean {
   const login = author.toLowerCase();
   return login.endsWith("[bot]") || /^(vercel|netlify|linear|sentry-io|codecov|github-actions)$/.test(login);
 }
 
-// Text a link inside never navigates anywhere on GitHub: code, and the HTML
-// comments PR templates leave behind.
+function stripHtmlComments(md: string): string {
+  let out = "";
+  let from = 0;
+  for (;;) {
+    const open = md.indexOf("<!--", from);
+    const close = open < 0 ? -1 : md.indexOf("-->", open + 4);
+    if (close < 0) return out + md.slice(from);
+    out += `${md.slice(from, open)} `;
+    from = close + 3;
+  }
+}
+
 function stripNonProse(md: string): string {
-  return md
-    .replace(/<!--[\s\S]*?-->/g, " ")
-    .replace(/(^|\n)(`{3,}|~{3,})[^\n]*\n[\s\S]*?(\n\2[^\n]*|$)/g, "$1")
+  return stripHtmlComments(md)
+    .replace(/(^|\n)(`{3,}(?!`)|~{3,}(?!~))[^\n]*\n[\s\S]*?(\n\2[^\n]*|$)/g, "$1")
     .replace(/`[^`\n]+`/g, " ");
 }
 
 interface Found {
   url: string;
   label: string | null;
-  /** The source line, for a bot's status column. */
   line: string;
-  /** Inside `![…](…)` or an `<img>`: a picture, not a link. */
   image: boolean;
 }
 
 const URL_RE = /https?:\/\/[^\s<>"'`|\]]+/g;
-const MD_LINK_RE = /(!?)\[([^\]\n]*)\]\((https?:\/\/[^\s)]+)(?:\s+"[^"]*")?\)/g;
+const MD_LINK_RE = /(!?)\[([^[\]\n]*)\]\((https?:\/\/[^\s)]{1,2000})(?:\s+"[^"]*")?\)/g;
 
-function trimUrl(url: string): string {
-  // Sentence punctuation and an unbalanced closing paren are not part of the URL.
-  let out = url.replace(/[.,;:!?*_]+$/, "");
-  while (out.endsWith(")") && (out.match(/\(/g)?.length ?? 0) < (out.match(/\)/g)?.length ?? 0)) {
-    out = out.slice(0, -1);
-  }
-  return out;
-}
+const URL_PUNCTUATION = ".,;:!?*_";
 
 function findUrls(md: string): Found[] {
   const found: Found[] = [];
@@ -148,9 +130,9 @@ function findUrls(md: string): Found[] {
     for (const m of line.matchAll(MD_LINK_RE)) {
       labelled.set(m[3], { label: m[2].replace(/[*_`]/g, "").trim(), image: m[1] === "!" });
     }
-    const images = new Set([...line.matchAll(/<img[^>]*\ssrc=["']([^"']+)["']/gi)].map((m) => m[1]));
+    const images = new Set([...line.matchAll(/<img(?:(?!<img)[^>])*\ssrc=["']([^"']+)["']/gi)].map((m) => m[1]));
     for (const m of line.matchAll(URL_RE)) {
-      const url = trimUrl(m[0]);
+      const url = trimUrlTail(m[0], URL_PUNCTUATION);
       const link = labelled.get(url);
       found.push({
         url,
@@ -171,12 +153,19 @@ const STATUS_WORDS: [RegExp, DeployStatus][] = [
   [/\b(ready|deployed|ready!|succeeded)\b|✅/i, "ready"],
 ];
 
-/** The status a bot reports next to a preview: its table row first, then the comment's headline. */
+function lastStatus(): (text: string) => DeployStatus | null {
+  let last: { text: string; status: DeployStatus | null } | null = null;
+  return (text) => {
+    if (last?.text !== text) last = { text, status: STATUS_WORDS.find(([re]) => re.test(text))?.[1] ?? null };
+    return last.status;
+  };
+}
+
+const lineStatus = lastStatus();
+const commentStatus = lastStatus();
+
 export function deployStatus(line: string, comment: string): DeployStatus | null {
-  for (const text of [line, comment]) {
-    for (const [re, status] of STATUS_WORDS) if (re.test(text)) return status;
-  }
-  return null;
+  return lineStatus(line) ?? commentStatus(comment);
 }
 
 const STATUS_CHIP: Record<DeployStatus, string> = {
@@ -187,13 +176,20 @@ const STATUS_CHIP: Record<DeployStatus, string> = {
   ignored: "Ignored",
 };
 
+function decodedSlug(slug: string): string {
+  try {
+    return decodeURIComponent(slug);
+  } catch {
+    return slug;
+  }
+}
+
 function slugTitle(slug: string | undefined): string {
   if (!slug) return "";
-  const words = decodeURIComponent(slug).replace(/-/g, " ").trim();
+  const words = decodedSlug(slug).replace(/-/g, " ").trim();
   return words ? words[0].toUpperCase() + words.slice(1) : "";
 }
 
-// Hosts a link points at only to draw something: badges, avatars, the image CDN.
 const NOISE_HOSTS = /(^|\.)(shields\.io|githubusercontent\.com|camo\.githubusercontent\.com|vercel\.live|vercel\.com|netlify\.com|app\.netlify\.com|codecov\.io)$/;
 
 function isNoise(url: URL): boolean {
@@ -205,17 +201,13 @@ function isNoise(url: URL): boolean {
 
 interface ClassifyOpts {
   label?: string | null;
-  /** The source line, for a bot's status column. */
   line?: string;
-  /** The whole bot comment, for a status only its headline states. */
   comment?: string;
   source: "description" | "bot";
   self?: PrLinkSources;
 }
 
-/** What every row shares; each classifier fills in the rest. */
 type LinkBase = Pick<PrLink, "key" | "url" | "status" | "source" | "ref">;
-/** A row, `null` to drop the link outright, or `undefined` when not this kind. */
 type Classifier = (url: URL, base: LinkBase, opts: ClassifyOpts) => PrLink | null | undefined;
 
 const previewLink: Classifier = (url, base, opts) => {
@@ -223,7 +215,6 @@ const previewLink: Classifier = (url, base, opts) => {
   const vercel = host.endsWith(".vercel.app");
   if (!vercel && !host.endsWith(".netlify.app")) return undefined;
   const sub = host.split(".")[0];
-  // Vercel names the project in bold in its table; the subdomain is the fallback.
   const project = vercel
     ? (/\*\*([^*]+)\*\*/.exec(opts.line ?? "")?.[1] ?? sub.split("-git-")[0])
     : (sub.split("--")[1] ?? sub);
@@ -307,13 +298,12 @@ const sentryLink: Classifier = (url, base, opts) => {
   };
 };
 
-// Bots only add links of a known kind: their footers are full of docs and settings links.
 const genericLink: Classifier = (url, base, opts) => {
   if (opts.source === "bot") return null;
   return {
     ...base,
     kind: "generic",
-    title: opts.label ?? `${url.hostname}${url.pathname.replace(/\/+$/, "")}`,
+    title: opts.label ?? `${url.hostname}${trimSlashes(url.pathname)}`,
     detail: url.hostname,
     chip: "Link",
     actions: ["open", "copy"],
@@ -322,12 +312,11 @@ const genericLink: Classifier = (url, base, opts) => {
 
 const CLASSIFIERS: readonly Classifier[] = [previewLink, linearLink, githubRefLink, actionsLink, sentryLink, genericLink];
 
-/** One row for a URL, or null when it is not worth a row. The first classifier that knows the URL decides. */
 export function classifyLink(raw: string, opts: ClassifyOpts): PrLink | null {
   const url = parseUrl(raw);
   if (!url || isNoise(url)) return null;
   const base: LinkBase = {
-    key: `${url.origin}${url.pathname.replace(/\/+$/, "")}${url.search}`,
+    key: `${url.origin}${trimSlashes(url.pathname)}${url.search}`,
     url: raw,
     status: null,
     source: opts.source,
@@ -340,10 +329,8 @@ export function classifyLink(raw: string, opts: ClassifyOpts): PrLink | null {
   return null;
 }
 
-// Linear's magic words: a bare key only links an issue after one of these.
-const LINEAR_KEY_RE = /\b(?:fix(?:es|ed)?|close[sd]?|resolve[sd]?|refs?|part of|related to|contributes to)\s*:?\s+([A-Z][A-Z0-9]{1,9}-\d+)\b/gi;
+const LINEAR_KEY_RE = /\b(?:fix(?:es|ed)?|close[sd]?|resolve[sd]?|refs?|part of|related to|contributes to)(?:\s*:)?\s+([A-Z][A-Z0-9]{1,9}-\d+)\b/gi;
 
-/** Bare `DEV-298` keys after a magic word, upper-cased and de-duplicated. */
 export function linearKeys(md: string): string[] {
   const keys = new Set<string>();
   for (const m of stripNonProse(md).matchAll(LINEAR_KEY_RE)) {
@@ -354,7 +341,6 @@ export function linearKeys(md: string): string[] {
 
 const REF_RE = /(^|[\s(,;])(?:([\w.-]+)\/([\w.-]+))?#(\d+)\b/g;
 
-/** `#12` and `owner/repo#12` in prose, skipping headings' `#`, code and HTML entities. */
 export function bareRefs(md: string, base: { owner?: string; repo?: string }): GithubRef[] {
   const refs: GithubRef[] = [];
   for (const m of stripNonProse(md).replace(URL_RE, " ").matchAll(REF_RE)) {
@@ -368,11 +354,6 @@ const KIND_ORDER: Record<PrLinkKind, number> = {
   preview: 0, linear: 1, pull: 2, issue: 3, ref: 4, actions: 5, sentry: 6, generic: 7,
 };
 
-/**
- * The Links section: every link in the description, plus the typed links bots
- * comment (deploy previews with their status, Linear issues, CI runs, Sentry).
- * A link both mention keeps the description's label and the bot's status.
- */
 export function extractPrLinks(src: PrLinkSources): PrLink[] {
   const rows = new Map<string, PrLink>();
   const add = (link: PrLink | null) => {
@@ -440,7 +421,6 @@ export function extractPrLinks(src: PrLinkSources): PrLink[] {
     .map(({ link }) => link);
 }
 
-/** Label for an action button. */
 export const ACTION_LABEL: Record<PrLinkAction, string> = {
   "browser-split": "Open in browser split",
   "open-issue": "Open issue",

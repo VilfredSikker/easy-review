@@ -1,0 +1,15 @@
+# ADR 0146
+[profile.default]
+test-threads = 12
+fail-fast = false
+status-level = "fail"
+final-status-level = "fail"
+
+[[profile.default.overrides]]
+filter = 'binary(arena_timing)'
+priority = 99
+
+[[profile.default.overrides]]
+filter = 'test(/_takes_under_/)'
+priority = 100
+threads-required = "num-test-threads"

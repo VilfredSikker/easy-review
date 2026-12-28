@@ -152,7 +152,7 @@ function isInteractive(options = {}) {
   if (process.env.CI === "true" || process.env.CI === "1") {
     return false;
   }
-  // bunx often leaves stdin.isTTY false while stdout is a real terminal.
+  // ADR 0096
   return Boolean(process.stdout.isTTY);
 }
 
@@ -381,7 +381,6 @@ async function runInstall(options = {}) {
   return { bundleDir, installed, skipped, skills: selectedSkills };
 }
 
-/** Non-interactive install for tests and scripted use. */
 function install(options = {}) {
   const bundleDir = ensureBundle();
   const global = options.global !== false;

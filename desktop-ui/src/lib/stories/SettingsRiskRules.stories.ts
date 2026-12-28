@@ -20,12 +20,11 @@ const rules: RiskRuleRow[] = [
 ];
 
 const noop = () => {
-  /* storybook stub */
 };
 
 export const Declared: Story = {
   args: {
-    repo: "discovery",
+    repo: "ledger",
     rules,
     defaultTier: "ai",
     files: [

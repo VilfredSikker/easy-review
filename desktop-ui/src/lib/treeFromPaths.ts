@@ -1,15 +1,11 @@
-import type { FileSnapshot } from "$lib/types";
+import type { FileView } from "$lib/pageTypes";
 
-/**
- * Renderable tree node. Folders carry no `file` reference; files do.
- * `depth` is the indentation level (0 = top-level row).
- */
 export interface TreeNode {
   name: string;
   fullPath: string;
   depth: number;
   kind: "folder" | "file";
-  file?: FileSnapshot;
+  file?: FileView;
   children?: TreeNode[];
 }
 
@@ -21,7 +17,7 @@ interface MutableFolder {
 interface MutableFile {
   name: string;
   fullPath: string;
-  file: FileSnapshot;
+  file: FileView;
 }
 
 function isFolder(n: MutableFolder | MutableFile): n is MutableFolder {
@@ -30,23 +26,13 @@ function isFolder(n: MutableFolder | MutableFile): n is MutableFolder {
 
 const FOLDER_SEP = " › ";
 
-/** Display label for a collapsed single-child folder chain. */
 export function formatFolderLabel(parts: string[]): string {
   if (parts.length === 0) return "";
   if (parts.length < 4) return parts.join(FOLDER_SEP);
   return `${parts[0]}${FOLDER_SEP}…${FOLDER_SEP}${parts[parts.length - 1]}`;
 }
 
-/**
- * Build a folder tree from a flat list of files. VS Code-style collapsing:
- * single-child folder chains get joined into one row
- * (e.g. `packages/discovery-platform` instead of two nested rows).
- *
- * Returns a pre-order flat array of `TreeNode`s in render order, with `depth`
- * set so the caller can apply `pl-{depth*4}` (or similar) indentation.
- */
-function _buildTree(files: FileSnapshot[]): TreeNode[] {
-  // 1. Build a nested map of folders + files.
+function _buildTree(files: FileView[]): TreeNode[] {
   const root: MutableFolder = { name: "", fullPath: "", children: new Map() };
 
   for (const file of files) {
@@ -71,11 +57,9 @@ function _buildTree(files: FileSnapshot[]): TreeNode[] {
     });
   }
 
-  // 2. Walk the tree in pre-order, collapsing single-child folder chains.
   const out: TreeNode[] = [];
 
   const walk = (folder: MutableFolder, depth: number) => {
-    // Sort: folders before files, then alphabetically.
     const entries = [...folder.children.values()].sort((a, b) => {
       const aFolder = isFolder(a);
       const bFolder = isFolder(b);
@@ -85,7 +69,6 @@ function _buildTree(files: FileSnapshot[]): TreeNode[] {
 
     for (const entry of entries) {
       if (isFolder(entry)) {
-        // Collapse single-child folder chains.
         const parts: string[] = [entry.name];
         let cur: MutableFolder = entry;
         while (cur.children.size === 1) {
@@ -120,7 +103,7 @@ function _buildTree(files: FileSnapshot[]): TreeNode[] {
 let _memoKey = "";
 let _memoResult: TreeNode[] = [];
 
-export function buildTree(files: FileSnapshot[]): TreeNode[] {
+export function buildTree(files: FileView[]): TreeNode[] {
   const key = files.map((f) => f.path).join("\0");
   if (key === _memoKey) return _memoResult;
   _memoKey = key;
@@ -128,18 +111,6 @@ export function buildTree(files: FileSnapshot[]): TreeNode[] {
   return _memoResult;
 }
 
-/**
- * Returns leaf file paths in visual (depth-first, render) order — the same
- * order `FileTree.svelte` displays. Subfolders come before files within each
- * directory (alphabetical), matching `buildTree`'s sort.
- *
- * Used by keyboard navigation so `j`/`k` step through files in the order the
- * user sees them, not the path-sorted backend order.
- */
-/**
- * Hide file rows under collapsed folders. Folder rows stay visible.
- * `collapsedPaths` uses folder `fullPath` keys from `buildTree`.
- */
 export function visibleTree(
   tree: TreeNode[],
   collapsedPaths: ReadonlySet<string>,
@@ -169,18 +140,14 @@ export function flattenForNav(
   return out;
 }
 
-/**
- * Current `FileSnapshot` for a tree row. `buildTree` memoizes shape by path only;
- * always resolve through the latest `files` list (or map) before rendering metadata.
- */
 export function resolveTreeFile(
-  filesByPath: Map<string, FileSnapshot>,
+  filesByPath: Map<string, FileView>,
   node: TreeNode,
-): FileSnapshot | undefined {
+): FileView | undefined {
   if (node.kind !== "file") return undefined;
   return filesByPath.get(node.fullPath) ?? node.file;
 }
 
-export function filesByPathMap(files: FileSnapshot[]): Map<string, FileSnapshot> {
+export function filesByPathMap(files: FileView[]): Map<string, FileView> {
   return new Map(files.map((f) => [f.path, f]));
 }

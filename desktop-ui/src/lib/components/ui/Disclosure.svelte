@@ -1,16 +1,10 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
 
-  /**
-   * A collapsible row inside a card. Collapsed, the header carries a one-line
-   * teaser of the body, so a reader can scan every row without opening any.
-   */
   interface Props {
     children: Snippet;
     label: string;
-    /** Shown in place of the body while collapsed, truncated to the row. */
     preview?: string;
-    /** A count after the label, e.g. how many rows the body holds. */
     badge?: number | string | null;
     open?: boolean;
   }
@@ -49,8 +43,6 @@
       <span class="shrink-0 text-[10px] tabular-nums text-fg-3">{badge}</span>
     {/if}
     {#if !open && preview}
-      <!-- A glance aid for sighted readers; in the button's name it would
-           read the whole first line after the label. -->
       <span
         class="min-w-0 flex-1 truncate text-[11px] normal-case tracking-normal text-fg-3"
         aria-hidden="true"

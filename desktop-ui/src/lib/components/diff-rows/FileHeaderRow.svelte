@@ -5,7 +5,6 @@
 
   interface Props {
     row: Extract<CrossFileFlatRow, { type: "file-header" }>;
-    /** When the global sticky header overlay is active, ignore in-flow header clicks. */
     pointerEventsNone?: boolean;
     previewPaths?: ReadonlySet<string>;
     sidePaths?: ReadonlySet<string>;

@@ -1,10 +1,10 @@
 <script lang="ts">
-  import { app } from "$lib/stores/app.svelte";
+  import { pageView } from "$lib/stores/pageView.svelte";
   import LeftSidebar from "$lib/components/LeftSidebar.svelte";
   import FileTree from "$lib/components/FileTree.svelte";
   import DiffView from "$lib/components/DiffView.svelte";
   import RightPanel from "$lib/components/RightPanel.svelte";
-  import type { AppSnapshot } from "$lib/types";
+  import type { PageView } from "$lib/pageTypes";
 
   interface PinnedItem {
     id: string;
@@ -27,21 +27,15 @@
   }
 
   interface Props {
-    snapshot: AppSnapshot;
+    snapshot: PageView;
     pinned?: PinnedItem[];
     projects?: ProjectGroup[];
-    /** The label shown after "Review" in the titlebar chip — mock uses the project name, not the branch. */
     titlebarSubtitle?: string;
   }
   const { snapshot, pinned, projects: _projects, titlebarSubtitle }: Props = $props();
 
-  /**
-   * Seed the global app store with the story's fixture so child components
-   * (which all read from `app.snapshot`) render correctly. This is how we
-   * recreate the full Tauri app without the Tauri shell.
-   */
   $effect(() => {
-    app.snapshot = snapshot;
+    pageView.current = snapshot;
   });
 
   const panels = $derived(snapshot.panels);

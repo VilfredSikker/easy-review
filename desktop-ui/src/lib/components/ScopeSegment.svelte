@@ -1,10 +1,11 @@
 <script lang="ts">
   import { app } from "$lib/stores/app.svelte";
+  import { diffResource } from "$lib/stores/diffResource.svelte";
   import { railView } from "$lib/stores/railView.svelte";
   import { pressedScope, type LocalScope } from "$lib/scopeRail";
 
   const view = railView();
-  const snapshot = $derived(app.snapshot);
+  const diff = $derived(diffResource.read());
 
   const LABELS: Record<LocalScope, string> = {
     branch: "Branch",
@@ -12,14 +13,13 @@
     staged: "Staged",
   };
 
-  // One option is no choice, and the PR diff view has no working tree to scope.
   const visible = $derived(view.scopes.length > 1 && !view.isPr);
 
   const pressed = $derived(pressedScope(view.mode));
 
   function fileCount(scope: LocalScope): number | null {
-    if (scope === "unstaged") return snapshot?.unstaged_stat?.files ?? null;
-    if (scope === "staged") return snapshot?.staged_stat?.files ?? null;
+    if (scope === "unstaged") return diff.unstaged_stat?.files ?? null;
+    if (scope === "staged") return diff.staged_stat?.files ?? null;
     return null;
   }
 

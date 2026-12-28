@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { orderPrsByStack } from "./prStacks";
-import type { PrInfo } from "./types";
+import type { PrInfo } from "./pageTypes";
 
 function pr(number: number, head_ref: string, base_ref = "main"): PrInfo {
   return {
@@ -26,7 +26,6 @@ const layout = (prs: PrInfo[]) => orderPrsByStack(prs).map((r) => `${"  ".repeat
 
 describe("orderPrsByStack", () => {
   it("groups a stack bottom-first, indenting each layer under its base", () => {
-    // gh lists newest first, so the stack arrives top-first and interleaved.
     const prs = [
       pr(1573, "data-export"),
       pr(1512, "plate-designer", "dev-7332"),

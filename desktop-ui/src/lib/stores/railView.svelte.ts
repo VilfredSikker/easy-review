@@ -1,17 +1,10 @@
-import { app } from "./app.svelte";
+// ADR 0072
+import { pageView } from "./pageView.svelte";
+import { tabsResource } from "./tabsResource.svelte";
+import { sessionResource } from "./sessionResource.svelte";
 import { localScopes, viewIsPr, type LocalScope } from "$lib/scopeRail";
-import type { TabSummary } from "$lib/types";
+import type { TabSummary } from "$lib/pageTypes";
 
-const DEFAULT_FEATURES = { viewBranch: true, viewUnstaged: true, viewStaged: true };
-
-/**
- * Per tab, whether the last view seen outside History was the PR diff view.
- *
- * The engine returns History to the view it was entered from
- * (`history_return_mode`) but does not send which. The rail needs it to label
- * "All changes" and to keep the local scope segment off a PR commit. Module
- * scope, so it survives the rail unmounting while the Overview is shown.
- */
 const lastSourceWasPr = $state<Record<string, boolean>>({});
 
 function tabKey(tab: TabSummary | null): string {
@@ -19,12 +12,10 @@ function tabKey(tab: TabSummary | null): string {
   return `${tab.idx}:${tab.repo_root}:${tab.branch ?? ""}:${tab.pr_number ?? ""}`;
 }
 
-/** Shared view facts for the scope segment and the commits section. Call
- *  during component init: it registers the effect that records the source. */
 export function railView() {
-  const snapshot = $derived(app.snapshot);
+  const snapshot = $derived(pageView.current);
   const mode = $derived(snapshot?.mode ?? "branch");
-  const activeTab = $derived(snapshot?.tabs?.find((t) => t.is_active) ?? null);
+  const activeTab = $derived(tabsResource.activeTab);
   const key = $derived(tabKey(activeTab));
   const remote = $derived(activeTab?.kind === "remote_pr");
   const readOnly = $derived(
@@ -33,7 +24,7 @@ export function railView() {
   const tourScope = $derived(snapshot?.tour?.scope);
   const isPr = $derived(viewIsPr(mode, tourScope, remote, lastSourceWasPr[key] ?? false));
   const scopes = $derived<LocalScope[]>(
-    localScopes({ remote, readOnly, features: snapshot?.features ?? DEFAULT_FEATURES }),
+    localScopes({ remote, readOnly, features: sessionResource.features }),
   );
 
   $effect(() => {

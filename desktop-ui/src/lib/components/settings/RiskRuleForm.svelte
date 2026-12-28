@@ -7,12 +7,10 @@
 
   interface Props {
     initial?: Partial<RiskRuleDraft>;
-    /** Offer the project/yours choice; an edit keeps the rule in its table. */
     chooseSource?: boolean;
     projectAllowed: boolean;
     submitLabel: string;
     busy?: boolean;
-    /** Returns why the draft was refused, or null once it landed. */
     onsubmit: (draft: RiskRuleDraft) => Promise<string | null>;
     oncancel?: () => void;
   }

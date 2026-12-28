@@ -1,12 +1,7 @@
-import type { AiSnapshot, AppSnapshot, TabSummary } from "./types";
+import { asErError } from "./protocol/client";
+import { browserCommentCount, sectionStart } from "./annotationCopy";
+import type { Ai, PageView, TabSummary } from "./pageTypes";
 
-/**
- * The one TS mirror of the desktop `ExportOpts` in
- * `crates/er-desktop/src/export.rs` (camelCase over IPC): the engine's options
- * plus per-category exclusions. The `include*Ids` arrays are the engine's
- * allow-lists (undefined exports the whole category); the `exclude*Ids` arrays
- * drop single items and leave everything else alone.
- */
 export type ExportOpts = {
   includeComments: boolean;
   includeQuestions: boolean;
@@ -26,8 +21,6 @@ export type ExportOpts = {
 };
 
 export type ExportCategory = "comments" | "questions" | "notes" | "findings" | "annotations" | "checklist";
-/** The categories whose items can be left out one by one. Annotations and the
- *  checklist have no per-item allow-list in the engine. */
 export type PickableCategory = "comments" | "questions" | "notes" | "findings";
 
 export const EXPORT_CATEGORIES: readonly { key: ExportCategory; label: string }[] = [
@@ -35,7 +28,7 @@ export const EXPORT_CATEGORIES: readonly { key: ExportCategory; label: string }[
   { key: "questions", label: "Questions" },
   { key: "notes", label: "Notes" },
   { key: "findings", label: "AI findings" },
-  { key: "annotations", label: "UI annotations" },
+  { key: "annotations", label: "Browser annotations" },
   { key: "checklist", label: "Review checklist" },
 ];
 
@@ -55,8 +48,6 @@ export const DEFAULT_EXPORT_PREFS: ExportPrefs = {
   onlyUnresolved: false,
 };
 
-/** Reads stored prefs, keeping defaults for anything missing or malformed so a
- *  pref written by an older build never blanks a category. */
 export function parseExportPrefs(raw: string | null): ExportPrefs {
   const prefs: ExportPrefs = { include: { ...DEFAULT_EXPORT_PREFS.include }, onlyUnresolved: false };
   if (!raw) return prefs;
@@ -83,14 +74,7 @@ function oneLine(text: string): string {
   return text.replace(/\s+/g, " ").trim();
 }
 
-/**
- * The items the snapshot lists, per pickable category — what the view can
- * offer to leave out. Not everything the engine exports: the snapshot skips
- * resolved questions and notes and arbiter-graded duplicate findings. That is
- * why exclusions, never allow-lists, go over IPC, and why the item count comes
- * from the rendered markdown.
- */
-export function collectExportItems(ai: AiSnapshot | null | undefined): ExportItems {
+export function collectExportItems(ai: Ai | null | undefined): ExportItems {
   const threads = ai?.threads ?? [];
   const thread = (kind: "comment" | "question" | "note") =>
     threads
@@ -108,8 +92,6 @@ export function collectExportItems(ai: AiSnapshot | null | undefined): ExportIte
   return { comments: thread("comment"), questions: thread("question"), notes: thread("note"), findings };
 }
 
-/** The items a category row lists: resolved ones vanish under Only unresolved,
- *  matching what the engine leaves out. */
 export function visibleItems(items: ExportItem[], onlyUnresolved: boolean): ExportItem[] {
   return onlyUnresolved ? items.filter((i) => !i.resolved) : items;
 }
@@ -135,33 +117,35 @@ export function buildExportOpts(prefs: ExportPrefs, items: ExportItems, excluded
   };
 }
 
-// Item headings and UI annotation pins as `render_markdown` writes them in
-// `crates/er-engine/src/export.rs`. Item bodies are blockquoted and titles are
-// bold, so neither can start a line that matches.
-const ITEM_HEADING = /^### .* — (Question|Note|Comment|AI finding) \(/;
-const ANNOTATION_PIN = /^- \*\*Pin #\d+\*\*/;
+export function pickedItemIds(prefs: ExportPrefs, items: ExportItems, excluded: ReadonlySet<string>): string[] {
+  return PICKABLE_CATEGORIES.filter((key) => prefs.include[key]).flatMap((key) =>
+    visibleItems(items[key], prefs.onlyUnresolved)
+      .filter((item) => !excluded.has(item.id))
+      .map((item) => item.id),
+  );
+}
 
-/**
- * Items an export carries, counted from the markdown the engine rendered: the
- * snapshot does not list every exported item, so a count from it would come up
- * short. The checklist is a summary of the review, not an item, so it adds
- * nothing.
- */
+const ITEM_HEADING = /^### .* — (Question|Note|Comment|AI finding) \(/;
+
+// ADR 0179
 export function countExportedItems(md: string): number {
-  let n = 0;
-  for (const line of md.split("\n")) {
-    if (ITEM_HEADING.test(line) || ANNOTATION_PIN.test(line)) n++;
+  let n = browserCommentCount(md);
+  const browser = sectionStart(md);
+  for (const line of (browser < 0 ? md : md.slice(0, browser)).split("\n")) {
+    if (ITEM_HEADING.test(line)) n++;
   }
   return n;
 }
 
-/** Item ids are only unique within one review, so exclusions are kept per tab.
- *  `idx` is not identity: closing a tab compacts the indices. */
-export function exportTabKey(snapshot: AppSnapshot | null | undefined): string {
+export function exportTabKey(snapshot: PageView | null | undefined): string {
   const tab: TabSummary | undefined =
     snapshot?.tabs.find((t) => t.is_active) ?? snapshot?.tabs.find((t) => t.idx === snapshot.active_tab);
   if (!tab) return "";
   return JSON.stringify([tab.repo_root, tab.remote, tab.kind, tab.pr_number == null ? tab.branch : null, tab.pr_number]);
+}
+
+export function exportFailedText(e: unknown): string {
+  return `Export failed: ${asErError(e).message}`;
 }
 
 export function markdownLineCount(md: string): number {
@@ -177,11 +161,6 @@ function escapeHtml(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
-/**
- * Lightweight highlight of the raw export source: headings, quotes, checked
- * checklist items, inline code and bold. The text is escaped first, so the
- * result is safe for `{@html}` whatever the annotations contain.
- */
 export function highlightMarkdown(md: string): string {
   return escapeHtml(md)
     .split("\n")
@@ -196,7 +175,6 @@ export function highlightMarkdown(md: string): string {
     .replace(/\*\*([^*\n]+)\*\*/g, "<b>**$1**</b>");
 }
 
-/** `name:line` for an item row, with long basenames cut so the label keeps room. */
 export function itemLocation(item: ExportItem): string {
   const name = item.file.split("/").pop() ?? item.file;
   const short = name.length > 16 ? `${name.slice(0, 14)}…` : name;

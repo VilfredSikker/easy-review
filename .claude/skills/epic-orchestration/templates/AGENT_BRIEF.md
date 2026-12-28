@@ -23,7 +23,7 @@ Your prompt starts with a line `run: <run id>`. Leave it there: it is how the or
 ## Verification before you push
 
 - `just test` while working.
-- `just ci` before the PR (format, clippy, UI lint, docs check, comments check, tests, headless engine build). CI runs it again on the PR.
+- `just ci` before the PR (format, clippy, UI lint, docs check, comments check, tests, headless service build). CI runs it again on the PR.
 
 Fix failures; never skip, disable or quarantine a test to get green. If a failure already exists on `<release>` and is unrelated, show that it fails there too and note it in the report.
 

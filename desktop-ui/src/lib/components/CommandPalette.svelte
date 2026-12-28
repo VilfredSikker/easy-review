@@ -1,50 +1,66 @@
 <script lang="ts">
+  // ADR 0184
+  import { getDiffLists } from "$lib/diffList/diffLists.svelte";
   import { untrack } from "svelte";
-  import { invoke } from "@tauri-apps/api/core";
   import { app } from "$lib/stores/app.svelte";
+  import { pageView } from "$lib/stores/pageView.svelte";
+  import { exportReviewToFile } from "$lib/stores/quickExport";
   import { commandPalette } from "$lib/stores/commandPalette.svelte";
+  import { sessionResource } from "$lib/stores/sessionResource.svelte";
   import { showDiagrams } from "$lib/components/overview/overviewNav";
+  import { getNavigator } from "$lib/nav/navigator";
+  import { showPage } from "$lib/nav/entryPoints";
+  import { tabsResource } from "$lib/stores/tabsResource.svelte";
   import { arena } from "$lib/stores/arena.svelte";
   import ModalShell from "$lib/components/ui/ModalShell.svelte";
   import { reviewScopeFromMode, scopeDescriptionFromMode } from "$lib/reviewScope";
   import { openAiReviewFilesModal } from "$lib/components/AiReviewFilesModal.svelte";
   import { openProfessorFocusModal } from "$lib/components/ProfessorFocusModal.svelte";
   import ReviewerPickerList from "$lib/components/ReviewerPickerList.svelte";
-  import type { AiModelInfo, AiProviderInfo, AppSnapshot } from "$lib/types";
+  import type { AiModelInfo, AiProviderInfo, PageView } from "$lib/pageTypes";
   import type { ReviewScope } from "$lib/reviewScope";
   import {
     effortChoicesForModel,
     selectedModelDescription,
   } from "$lib/arena/effort";
   import { isPaletteSearchFocused, paletteQuickActionKey } from "$lib/commandPaletteKeys";
-  import { keybindIndex, paletteKeyIntent, providerDescription, validateDescription, type PaletteKeyIntent } from "$lib/commandPaletteModel";
-  import { AI_ADVANCED_GROUP, AI_GROUP_ORDER, AI_MENU_ACTION_ORDER, REVIEW_FLOW_ACTION_ID, reviewFlowControls, reviewFlowEstimate, reviewFlowStage } from "$lib/reviewFlow";
+  import { keybindIndex, paletteKeyIntent, providerDescription, validateDescription, validateInputs, hasValidateInputs, type PaletteKeyIntent } from "$lib/commandPaletteModel";
+  import { AI_ADVANCED_GROUP, AI_GROUP_ORDER, AI_MENU_ACTION_ORDER, REVIEW_EVERYTHING_AGAIN_ACTION_ID, REVIEW_FLOW_ACTION_ID, canReviewEverythingAgain, reviewFlowControls, reviewFlowEstimate, reviewFlowStage } from "$lib/reviewFlow";
   import { actionsMenu, filesMenu, navigateMenu, prMenu, viewMenu, type CommandItem, type PaletteRunners } from "$lib/commandPaletteMenus";
   import { RUN_FLASH_MS, fileDir, groupByMenu, isRowKey, isSingleKey, paletteFooterContext, paletteGlyph, palettePlaceholder } from "$lib/commandPaletteView";
   import { resolveContextTitle } from "$lib/contextIdentity";
   import { baseName } from "$lib/shortFileName";
+  import { setupRowDescription } from "$lib/repoSetup";
+  import { activeRepoSetup } from "$lib/stores/activeRepoSetup";
+  import { getRepoSetupPanel } from "$lib/repoSetupPanel.svelte";
+
+  const repoSetupPanel = getRepoSetupPanel();
+  const repoSetup = activeRepoSetup();
+
+  function openRepoSetup() {
+    repoSetupPanel.open = true;
+    void repoSetup.recheck();
+  }
+
+  const diffLists = getDiffLists();
+  const nav = getNavigator();
 
   let query = $state("");
   let selectedIdx = $state(0);
   let inputEl = $state<HTMLInputElement | null>(null);
   let listEl = $state<HTMLDivElement | null>(null);
 
-  /** Stack of submenu entries — the top entry is the currently-open submenu.
-   *  Each entry remembers the selected index + query of the view it was opened
-   *  from, so ← returns to the same active item. */
   let submenuStack = $state<{ item: CommandItem; selectedIdx: number; query: string }[]>([]);
 
-  // ── AI submenu state ─────────────────────────────────────────────────────
   let aiProviders = $state<AiProviderInfo[]>([]);
   let reviewerSelection = $state<Set<string>>(new Set());
   let reviewerHighlight = $state(0);
   let reviewerPickerRef = $state<{ moveHighlight: (d: number) => void; toggleHighlighted: () => void } | null>(null);
 
-  /** The row showing the run flash; its action fires when the flash ends. */
   let flashId = $state<string | null>(null);
   let flashTimer: ReturnType<typeof setTimeout> | null = null;
 
-  const snapshot = $derived(app.snapshot);
+  const snapshot = $derived(pageView.current);
 
   function cancelFlash() {
     if (flashTimer !== null) clearTimeout(flashTimer);
@@ -52,7 +68,6 @@
     flashId = null;
   }
 
-  /** Also clears the submenu stack, so the next open lands at the root. */
   function close() {
     cancelFlash();
     commandPalette.close();
@@ -62,7 +77,6 @@
     reviewerSelection = new Set();
   }
 
-  /** Close the palette, let it paint, then run a heavy (IPC / snapshot) action. */
   async function dismissAndRun(fn: () => unknown) {
     close();
     await Promise.resolve();
@@ -72,33 +86,31 @@
     await fn();
   }
 
-  /** Instant local UI — no IPC. Close immediately and run. */
   function dismissLocal(fn: () => void) {
     close();
     fn();
   }
 
   const runners: PaletteRunners = {
+    nav,
     dismissAndRun: (fn) => { void dismissAndRun(fn); },
     dismissLocal,
+    activeDiff: () => diffLists.activeDiff(),
   };
 
-  // ── AI actions ───────────────────────────────────────────────────────────
   function buildAiItems(): CommandItem[] {
     const mode = snapshot?.mode;
     const reviewScope = reviewScopeFromMode(mode);
     const scopeDescription = scopeDescriptionFromMode(mode);
-    const hasReviewJson = snapshot?.ai?.has_review_json ?? false;
-    const eligibleCommentCount = snapshot?.ai?.eligible_comment_count ?? 0;
-    const validateAvailable = hasReviewJson || eligibleCommentCount > 0;
+    const toValidate = validateInputs(snapshot?.ai);
+    const validateAvailable = hasValidateInputs(toValidate);
     const tourAvailable = snapshot?.tour?.available ?? false;
     const runningCommands = (snapshot?.agent_commands ?? []).filter((c) => c.status === "running");
-    const activeAiLabel = snapshot?.active_ai_label ?? "";
+    const activeAiLabel = sessionResource.activeAiLabel;
     const validateHint = validateDescription({
       inScope: !!reviewScope,
       scopeDescription,
-      hasReviewJson,
-      eligibleCommentCount,
+      ...toValidate,
     });
 
     const guard = (fn: () => void) => () => { if (!reviewScope) return; fn(); };
@@ -157,7 +169,7 @@
         kbd: "d",
         run: guard(() => {
           close();
-          showDiagrams();
+          showDiagrams(nav, () => tabsResource.activeKey);
         }),
       },
       {
@@ -187,7 +199,7 @@
           : "View the agent log from the last run",
         group: "AI" as const,
         kbd: "o",
-        run: () => { dismissLocal(() => { app.setMainView("agent-output"); }); },
+        run: () => { dismissLocal(() => { void showPage(nav, "agent-output"); }); },
       },
       {
         id: "ai-copy-context",
@@ -195,7 +207,7 @@
         description: "Export current diff context to clipboard",
         group: "AI" as const,
         kbd: "c",
-        run: () => { void dismissAndRun(() => app.cmd("export_to_agent")); },
+        run: () => { void dismissAndRun(exportReviewToFile); },
       },
       {
         id: "ai-provider-model",
@@ -205,6 +217,14 @@
         kbd: "m",
         run: () => { void openProviderPicker(); },
       },
+      {
+        id: "ai-repo-setup",
+        label: "Repo setup",
+        description: setupRowDescription(repoSetup.setup),
+        group: "AI" as const,
+        kbd: "u",
+        run: () => { dismissLocal(openRepoSetup); },
+      },
     ];
     return buildReviewFlowItems(items, reviewScope, snapshot);
   }
@@ -212,7 +232,7 @@
   function buildReviewFlowItems(
     items: CommandItem[],
     reviewScope: ReviewScope | null,
-    flowSnapshot: AppSnapshot | null,
+    flowSnapshot: PageView | null,
   ): CommandItem[] {
     const flow = flowSnapshot?.review_flow;
     const controls = reviewFlowControls(flow);
@@ -226,6 +246,9 @@
     const visibleItems = items.filter((item) => !advancedIds.has(item.id));
     const triageItem = visibleItems.find((item) => item.id === AI_MENU_ACTION_ORDER[1]);
     const result: CommandItem[] = [flowAction];
+    if (reviewScope && canReviewEverythingAgain(flow, flowSnapshot?.ai.round)) {
+      result.push(reviewEverythingAgainItem(reviewScope, flowSnapshot));
+    }
     if (controls.decline) result.push(declineReviewFlowItem(flowSnapshot));
     if (triageItem) result.push(triageItem);
     result.push(advancedMenuItem(advancedItems));
@@ -234,10 +257,10 @@
   }
 
   function reviewFlowAction(
-    flow: AppSnapshot["review_flow"],
+    flow: PageView["review_flow"],
     controls: ReturnType<typeof reviewFlowControls>,
     reviewScope: ReviewScope | null,
-    flowSnapshot: AppSnapshot | null,
+    flowSnapshot: PageView | null,
   ): CommandItem {
     let label = "Review";
     if (controls.confirm) label = "Confirm Deep review";
@@ -265,7 +288,20 @@
     };
   }
 
-  function declineReviewFlowItem(flowSnapshot: AppSnapshot | null): CommandItem {
+  function reviewEverythingAgainItem(reviewScope: ReviewScope, flowSnapshot: PageView | null): CommandItem {
+    return {
+      id: REVIEW_EVERYTHING_AGAIN_ACTION_ID,
+      label: "Review everything again",
+      description: "Review every file of this diff again, past the round cap",
+      group: AI_GROUP_ORDER[0],
+      run: () => {
+        const erDir = flowSnapshot?.review_bucket_er_dir;
+        if (erDir) void dismissAndRun(() => app.cmd("start_review_flow", { scope: reviewScope, erDir, full: true }));
+      },
+    };
+  }
+
+  function declineReviewFlowItem(flowSnapshot: PageView | null): CommandItem {
     return {
       id: "ai-review-flow-decline",
       label: "Decline Deep review",
@@ -299,9 +335,14 @@
     };
   }
 
-  // ── Provider / model / effort nested picker ──────────────────────────────
+  function pickAi(providerId: string, modelId: string | null, effort?: string): Promise<void> {
+    return sessionResource
+      .setAiSelection(providerId, modelId, effort)
+      .catch((e) => app.showToast("error", `set_ai_selection: ${e}`));
+  }
+
   function providerItems(): CommandItem[] {
-    const currentEffort = snapshot?.active_ai_effort ?? null;
+    const currentEffort = sessionResource.activeAiEffort;
     return aiProviders.map((p) => ({
       id: `provider-${p.id}`,
       label: p.label,
@@ -309,9 +350,7 @@
       group: "AI" as const,
       run: () => {
         if (p.models.length === 0) {
-          void dismissAndRun(() =>
-            app.cmd("set_ai_selection", { providerId: p.id, modelId: null, persist: true }),
-          );
+          void dismissAndRun(() => pickAi(p.id, null));
         }
       },
       submenuItems: p.models.length > 0
@@ -333,9 +372,7 @@
       group: "AI" as const,
       run: () => {
         if (choices.length === 0) {
-          void dismissAndRun(() =>
-            app.cmd("set_ai_selection", { providerId, modelId: m.id, persist: true }),
-          );
+          void dismissAndRun(() => pickAi(providerId, m.id));
         }
       },
       submenuItems: choices.length > 0
@@ -345,14 +382,7 @@
             description: choice.selected ? "currently selected" : "",
             group: "AI" as const,
             run: () => {
-              void dismissAndRun(() =>
-                app.cmd("set_ai_selection", {
-                  providerId,
-                  modelId: m.id,
-                  effort: choice.id,
-                  persist: true,
-                }),
-              );
+              void dismissAndRun(() => pickAi(providerId, m.id, choice.id));
             },
           }))
         : undefined,
@@ -361,7 +391,7 @@
 
   async function openProviderPicker() {
     try {
-      const list = await invoke<AiProviderInfo[]>("list_ai_providers");
+      const list = await sessionResource.providers();
       aiProviders = list;
       if (list.length === 0) {
         app.showToast("error", "No [ai_hub] providers configured — add one in Settings → AI Hub");
@@ -398,10 +428,9 @@
     );
   }
 
-  // ── Root menu containers ──────────────────────────────────────────────────
   function buildItems(): CommandItem[] {
     const reviewScope = reviewScopeFromMode(snapshot?.mode);
-    const activeAiLabel = snapshot?.active_ai_label ?? "";
+    const activeAiLabel = sessionResource.activeAiLabel;
     const aiDescription = reviewScope
       ? "Reviews, triage, Professor, model"
       : "Model picker available; reviews need a diff view";
@@ -411,7 +440,6 @@
       { id: "menu-actions", label: "Actions", description: "Export, settings, logs", group: "Actions", kbd: "s", run: () => {}, submenuItems: actionsMenu(snapshot, runners) },
       { id: "menu-navigate", label: "Navigate", description: "Refresh, terminal, agent output", group: "Navigate", kbd: "n", run: () => {}, submenuItems: navigateMenu(snapshot, runners) },
       { id: "menu-view", label: "View & Layout", description: "Diff mode, browser, panels", group: "View & Layout", kbd: "v", run: () => {}, submenuItems: viewMenu(snapshot, runners) },
-      // The active provider/model rides on the AI row: the top bar no longer shows it.
       { id: "menu-ai", label: "AI", description: activeAiLabel ? `${aiDescription} · ${activeAiLabel}` : aiDescription, group: "AI", kbd: "a", run: () => {}, submenuItems: buildAiItems() },
       { id: "menu-pr", label: "PR", description: "Open by URL, arena", group: "PR", kbd: "p", run: () => {}, submenuItems: prMenu(snapshot, runners) },
       ...(fileItems.length > 0
@@ -422,8 +450,6 @@
     return containers;
   }
 
-  /** Every item below the root menus, for search. Nested menus (AI · Advanced)
-   *  are listed themselves and through their items. */
   function flattenLeaves(items: CommandItem[]): CommandItem[] {
     const out: CommandItem[] = [];
     for (const item of items) {
@@ -433,7 +459,6 @@
     return out;
   }
 
-  /** Fuzzy match: query characters must appear in order, not necessarily contiguous. */
   function matches(label: string, q: string): boolean {
     if (!q) return true;
     const lower = label.toLowerCase();
@@ -445,10 +470,6 @@
     return qi === lowerQ.length;
   }
 
-  /** Push a submenu (a parent entry) onto the stack and reset nav.
-   *  Records the current view's selected index + query so ← restores them.
-   *  Search stays focused only if it already was — letter jumps do not steal
-   *  the filter, and opening a menu does not auto-focus the field. */
   function pushSubmenu(parent: CommandItem) {
     const keepSearchFocus = document.activeElement === inputEl;
     submenuStack = [...submenuStack, { item: parent, selectedIdx, query }];
@@ -462,8 +483,6 @@
     return typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
   }
 
-  /** Flash the row, then run it. The flash confirms which row a letter hit
-   *  before the palette disappears; closing the palette meanwhile cancels it. */
   function runWithFlash(item: CommandItem) {
     if (flashTimer !== null) return;
     if (prefersReducedMotion()) {
@@ -478,14 +497,11 @@
     }, RUN_FLASH_MS);
   }
 
-  /** Open a list item: push a submenu if it has one, otherwise run it. */
   function openItem(item: CommandItem) {
     if (item.submenuItems || item.view) pushSubmenu(item);
     else runWithFlash(item);
   }
 
-  /** Pop the current submenu (Esc or ←). Restores the position (selected item
-   *  + filter) of the view we came from, at any nesting level. */
   function goBack() {
     const prev = submenuStack[submenuStack.length - 1];
     submenuStack = submenuStack.slice(0, -1);
@@ -495,40 +511,31 @@
     if (keepSearchFocus) queueMicrotask(() => inputEl?.focus());
   }
 
-  /** The top item of the submenu stack, or null when showing the root list. */
   const activeSubmenu = $derived(submenuStack[submenuStack.length - 1]?.item ?? null);
 
-  /** Root items: the menu containers (Actions / Navigate / … / Files).
-   *  Only build while open — when closed, `$effect`s below still subscribe to
-   *  `navList`, and rebuilding the full file list on every poll snapshot was
-   *  free work that amplified ⌘K action jank. */
   const allRootItems = $derived(commandPalette.open ? buildItems() : []);
 
   const searchableItems = $derived(
     commandPalette.open ? flattenLeaves(allRootItems.flatMap((menu) => menu.submenuItems ?? [])) : [],
   );
 
-  /** Root search: every menu's matches, each menu's together under its name. */
   const searchRows = $derived(
     query.trim() === ""
       ? []
       : groupByMenu(searchableItems.filter((item) => matches(item.label, query))),
   );
 
-  /** Items shown in a submenu (filtered by the query). */
   const filtered = $derived(
     activeSubmenu
       ? (activeSubmenu.submenuItems ?? []).filter((item) => matches(item.label, query))
       : [],
   );
 
-  /** The list navigated by arrows/Enter in the current view, in render order. */
   const navList = $derived.by(() => {
     if (activeSubmenu) return filtered;
     return query.trim() !== "" ? searchRows.map((row) => row.item) : allRootItems;
   });
 
-  /** Group header to draw above each row; only root search has them. */
   const rowHeaders = $derived(
     !activeSubmenu && query.trim() !== "" ? searchRows.map((row) => row.header) : [],
   );
@@ -536,17 +543,13 @@
   const crumb = $derived(submenuStack.map((entry) => entry.item.label).join(" › "));
   const footerContext = $derived(paletteFooterContext(resolveContextTitle(snapshot)));
 
-  /** Single-letter keybinds for the current view's items (root containers or
-   *  the active submenu's actions), e.g. a → AI, t → Triage, r → Run review. */
   const viewKeybinds = $derived(keybindIndex(navList));
 
   $effect(() => {
     if (!commandPalette.open) return;
-    // Reset selection when filter narrows past current index.
     if (selectedIdx >= navList.length) selectedIdx = 0;
   });
 
-  /** Keep the active row in view when keyboard-navigating. */
   $effect(() => {
     if (!commandPalette.open) return;
     void selectedIdx;
@@ -574,7 +577,6 @@
     return active ? "bg-[color-mix(in_srgb,var(--color-accent)_12%,var(--color-hover))]" : "";
   }
 
-  /** A single key runs the row, so it is filled; a chord only documents a global shortcut. */
   function keyTone(single: boolean, active: boolean): string {
     if (!single) return "text-muted border-border";
     if (active) return "bg-hover font-medium text-accent border-[color-mix(in_srgb,var(--color-accent)_60%,transparent)]";
@@ -674,8 +676,6 @@
     });
   });
 
-  // The store can be closed from outside (another modal, a view switch); a
-  // pending run must not fire into whatever comes next.
   $effect(() => {
     if (!commandPalette.open) untrack(cancelFlash);
   });
@@ -718,7 +718,6 @@
   </button>
 {/snippet}
 
-<!-- Prototype .palette: --bg1 → card, --bg2 → hover, --line → line, --line2 → border, --tx3 → muted (ADR 0030). -->
 <ModalShell
   open={commandPalette.open}
   ariaLabel="Command palette"
