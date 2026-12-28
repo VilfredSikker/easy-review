@@ -34,6 +34,7 @@ const EMPTY_MODEL: &[u8] = b"{}";
 
 pub type Wake = Arc<dyn Fn() + Send + Sync>;
 pub type OverlayKey = (String, String, u64);
+pub type PartKey = (String, String, String);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PartDoc {
@@ -184,7 +185,7 @@ pub fn inside_in(store: &ArtifactStore, remote: &str, root: &str, part: &str) ->
     };
     found.commit = Some(commit);
     let facts = match facts {
-        Ok(facts) => facts,
+        Ok(facts) => facts_with_marks(facts, Path::new(root)),
         Err(error) => {
             found.error = Some(format!("The stored map can't be read: {error}"));
             return found;
@@ -511,6 +512,7 @@ struct Held {
     overlays: BTreeMap<OverlayKey, OverlayEntry>,
     heads: BTreeMap<String, HeadsSeen>,
     compares: BTreeMap<String, compare::CompareState>,
+    parts: BTreeSet<PartKey>,
 }
 
 impl Held {
@@ -574,6 +576,7 @@ pub struct ArchResources {
     store: Option<ArtifactStore>,
     held: Mutex<Held>,
     bases: Mutex<Vec<change::HeldBase>>,
+    marking: Mutex<()>,
 }
 
 impl ArchResources {
@@ -583,6 +586,7 @@ impl ArchResources {
             store: None,
             held: Mutex::default(),
             bases: Mutex::default(),
+            marking: Mutex::default(),
         }
     }
 
@@ -592,6 +596,7 @@ impl ArchResources {
             store: Some(store),
             held: Mutex::default(),
             bases: Mutex::default(),
+            marking: Mutex::default(),
         }
     }
 
@@ -611,6 +616,16 @@ impl ArchResources {
         self.held()
             .roots
             .insert(root.to_string(), remote.to_string());
+    }
+
+    pub fn hold_part(&self, remote: &str, root: &str, part: &str) {
+        self.held()
+            .parts
+            .insert((remote.to_string(), root.to_string(), part.to_string()));
+    }
+
+    pub fn held_parts(&self) -> Vec<PartKey> {
+        self.held().parts.iter().cloned().collect()
     }
 
     pub fn remote_of(&self, root: &str) -> Option<String> {
@@ -721,7 +736,7 @@ impl ArchResources {
         Ok(stored.missed)
     }
 
-    pub fn mark_on_purpose(
+    pub fn mark_on_purpose_in(
         &self,
         store: &ArtifactStore,
         remote: &str,
@@ -729,6 +744,7 @@ impl ArchResources {
         from: &str,
         to: &str,
     ) -> Result<Marked, MarkError> {
+        let _one_at_a_time = self.marking.lock().unwrap_or_else(PoisonError::into_inner);
         let facts = match stored_facts(store, remote) {
             Some((_, Ok(facts))) => facts,
             Some((_, Err(error))) => return Err(MarkError::Unreadable(error)),
@@ -739,14 +755,14 @@ impl ArchResources {
         Ok(marked)
     }
 
-    pub fn mark(
+    pub fn mark_on_purpose(
         &self,
         remote: &str,
         root: &str,
         from: &str,
         to: &str,
     ) -> Result<Marked, MarkError> {
-        self.mark_on_purpose(&er_store::layout::store(), remote, root, from, to)
+        self.mark_on_purpose_in(&er_store::layout::store(), remote, root, from, to)
     }
 
     pub fn heads_here(&self, git: &dyn Git, root: &str, heads: &[&str]) -> Vec<bool> {

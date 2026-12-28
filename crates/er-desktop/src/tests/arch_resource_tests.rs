@@ -296,6 +296,50 @@ fn inside_a_part_reads_the_stored_map_and_moves_with_it() {
 }
 
 #[test]
+fn an_opened_part_is_pushed_when_the_stored_map_moves_or_a_call_is_marked() {
+    let ledger = ledger();
+    in_storage(&ledger, |state| {
+        let key = ResourceKey::ArchPart {
+            remote: REMOTE.into(),
+            root: ledger.root.clone(),
+            part: "web".into(),
+        };
+        assert_eq!(watched_at(state, &key), None);
+        fetch_map(state, &ledger.root);
+        let opened = resources::fetch(state, key.clone()).unwrap().version.0;
+        assert_eq!(watched_at(state, &key), Some(opened));
+
+        resources::send(
+            state,
+            Command::ImportArch {
+                root: ledger.root.clone(),
+                json: DECLARED.into(),
+            },
+        )
+        .unwrap();
+        let imported = watched_at(state, &key).unwrap();
+        assert!(imported > opened);
+        assert_eq!(resources::version(state, key.clone()).unwrap().0, imported);
+
+        resources::send(
+            state,
+            Command::MarkArchException {
+                root: ledger.root.clone(),
+                from: "web".into(),
+                to: "x-svc-stripe".into(),
+            },
+        )
+        .unwrap();
+        let marked = watched_at(state, &key).unwrap();
+        assert!(marked > imported);
+        assert_eq!(
+            resources::fetch(state, key.clone()).unwrap().version.0,
+            marked
+        );
+    });
+}
+
+#[test]
 fn marking_a_call_on_purpose_writes_architecture_json_and_moves_the_map() {
     let ledger = ledger();
     in_storage(&ledger, |state| {

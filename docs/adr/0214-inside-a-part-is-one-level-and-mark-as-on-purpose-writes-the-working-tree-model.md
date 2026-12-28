@@ -41,18 +41,22 @@ as parts do.
 **"Mark as on purpose" is a service command that edits the working tree's
 model.** `mark_arch_exception` names the call by its map ids; the service maps
 them to the names `architecture.json` uses (`service:stripe`, `disk`, part
-ids) and appends `{from, to, why}` to `rules.exceptions` in `architecture.json`,
+ids), refuses a pair with no call between them, and appends `{from, to, why}` to `rules.exceptions` in `architecture.json`,
 or `.architecture.json` if that is the file the repo has, creating
 `architecture.json` when there is neither. An exception already there adds
 nothing. The edit inserts text at the end of the list rather than rewriting
 the file, so its order, comments and formatting stay. A file over 1 MB, or one
 whose `rules` or `exceptions` is not the expected shape, is refused rather
-than rewritten.
+than rewritten, and so is an edit whose result does not read as JSON once
+comments and trailing commas are dropped. Marks run one at a time, so two sent
+close together do not each read the old file and lose the other's exception.
 
-**The map reads the working tree's exceptions at read time.** The map resource
-merges the exceptions in the working tree's model into the stored facts before
-it builds the view, so the call stops being flagged as soon as the write lands
-and the map's version moves. The PR and release overlays, the prompt section
+**The map reads the working tree's exceptions at read time.** The map and
+inside-a-part resources merge the exceptions in the working tree's model into
+the stored facts before they build the view, so the call stops being flagged
+as soon as the write lands and their versions move. An opened part is held
+like the map's root, so its version is pushed when the stored map moves or a
+call is marked (ADR 0072). The PR and release overlays, the prompt section
 and the compare read the extractor's facts only, so they see the exception
 once it is committed and the map is extracted again.
 

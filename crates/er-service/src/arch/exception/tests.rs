@@ -129,3 +129,43 @@ fn a_model_over_the_size_cap_is_refused_and_left_as_it_was() {
     );
     assert_eq!(std::fs::read_to_string(&path).unwrap(), big);
 }
+
+#[test]
+fn a_trailing_comma_before_a_comment_is_dropped_so_the_marks_still_read() {
+    let text = "{\n  \"rules\": {\n    \"exceptions\": [\n      { \"from\": \"cli\", \"to\": \"disk\" }, // cache\n      /* none yet */\n    ],\n  },\n}\n";
+    assert_eq!(exceptions(text).len(), 1);
+    let next = with_exception(text, &names("web", "api")).unwrap().unwrap();
+    let held = exceptions(&next);
+    assert_eq!(held.len(), 2);
+    assert_eq!(held[1]["from"], "web");
+    assert_eq!(
+        scan::without_comments("{ \"why\": \"a, ]\" }"),
+        "{ \"why\": \"a, ]\" }"
+    );
+}
+
+#[test]
+fn a_new_entry_takes_the_indent_of_the_entry_before_it() {
+    let four = "{\n    \"rules\": {\n        \"exceptions\": [\n            { \"from\": \"cli\", \"to\": \"disk\" }\n        ]\n    }\n}\n";
+    let next = with_exception(four, &names("web", "api")).unwrap().unwrap();
+    assert!(next.contains("\"disk\" },\n            { \"from\": \"web\""));
+
+    let tabs = "{\n\t\"rules\": {\n\t\t\"ports\": {}\n\t}\n}\n";
+    let next = with_exception(tabs, &names("web", "api")).unwrap().unwrap();
+    assert!(next.contains("{},\n\t\t\"exceptions\": [\n\t\t\t{ \"from\": \"web\""));
+    assert_eq!(exceptions(&next).len(), 1);
+}
+
+#[test]
+fn a_file_with_barewords_that_are_not_json_is_refused() {
+    for broken in [
+        "{ \"rules\": foo }",
+        "{ \"layers\": NaN, \"rules\": {} }",
+        "{ \"strict\": True }",
+    ] {
+        assert!(matches!(
+            with_exception(broken, &names("web", "api")),
+            Err(MarkError::Shape(_))
+        ));
+    }
+}

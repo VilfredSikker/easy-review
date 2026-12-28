@@ -10,10 +10,34 @@ pub struct ExceptionNames {
 #[must_use]
 pub fn exception_names(facts: &ArchFacts, from: &str, to: &str) -> Option<ExceptionNames> {
     let graph = Graph::new(facts);
+    if !a_call(&graph, facts, from, to) {
+        return None;
+    }
     Some(ExceptionNames {
         from: model_name(&graph, from)?,
         to: model_name(&graph, to)?,
     })
+}
+
+fn a_call(graph: &Graph, facts: &ArchFacts, from: &str, to: &str) -> bool {
+    if graph
+        .part_edges
+        .iter()
+        .any(|edge| edge.from == from && edge.to == to)
+    {
+        return true;
+    }
+    [from, to]
+        .into_iter()
+        .find(|id| id.contains('/'))
+        .and_then(|id| id.split('/').next())
+        .and_then(|part| super::inside::inside(facts, part))
+        .is_some_and(|inside| {
+            inside
+                .links
+                .iter()
+                .any(|link| link.from == from && link.to == to)
+        })
 }
 
 fn model_name(graph: &Graph, id: &str) -> Option<String> {

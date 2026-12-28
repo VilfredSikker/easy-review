@@ -608,6 +608,8 @@ fn an_exception_names_parts_by_their_model_id_and_outside_systems_by_their_kind(
     let names = exception_names(&facts, "ledger", "x-disk").unwrap();
     assert_eq!(names.to, "disk");
     assert!(exception_names(&facts, "nowhere", "x-disk").is_none());
+    assert!(exception_names(&facts, "web", "x-disk").is_none());
+    assert!(exception_names(&facts, "x-svc-stripe", "web").is_none());
 }
 
 #[test]

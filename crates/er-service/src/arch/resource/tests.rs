@@ -833,7 +833,7 @@ fn marking_a_call_on_purpose_writes_the_model_and_moves_the_map() {
     let root_text = root.path().to_string_lossy().into_owned();
     let resources = ArchResources::in_store(no_runtime(&world), world.store.clone());
     assert!(matches!(
-        resources.mark_on_purpose(&world.store, REMOTE, &root_text, "web", "x-svc-stripe"),
+        resources.mark_on_purpose_in(&world.store, REMOTE, &root_text, "web", "x-svc-stripe"),
         Err(crate::arch::exception::MarkError::NoMap)
     ));
     import_arch(&world.store, REMOTE, DECLARED).unwrap();
@@ -847,7 +847,7 @@ fn marking_a_call_on_purpose_writes_the_model_and_moves_the_map() {
     let before = resources.map_version(REMOTE);
 
     let marked = resources
-        .mark_on_purpose(&world.store, REMOTE, &root_text, "web", "x-svc-stripe")
+        .mark_on_purpose_in(&world.store, REMOTE, &root_text, "web", "x-svc-stripe")
         .unwrap();
 
     assert!(marked.added);

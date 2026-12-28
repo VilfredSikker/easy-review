@@ -15,8 +15,9 @@
     onopenpr?: (pr: number, file?: string) => void;
     onmark?: ((from: string, to: string) => void) | null;
     marked?: boolean;
+    goto?: (id: string) => Patch;
   }
-  const { call, map, change, onchange, onopenpr = () => {}, onmark = null, marked = false }: Props = $props();
+  const { call, map, change, onchange, onopenpr = () => {}, onmark = null, marked = false, goto = select }: Props = $props();
 
   const from = $derived(nameOf(call.from, map));
   const to = $derived(nameOf(call.to, map));
@@ -93,8 +94,8 @@
       {@const pr = change.pr}
       <button type="button" class={BUTTON} onclick={() => onopenpr(pr, call.sites[0]?.path)} data-testid="arch-call-open-diff">Open in the PR's diff</button>
     {/if}
-    <button type="button" class={BUTTON} onclick={() => onchange(select(call.from))}>Go to {from}</button>
-    <button type="button" class={BUTTON} onclick={() => onchange(select(call.to))}>Go to {to}</button>
+    <button type="button" class={BUTTON} onclick={() => onchange(goto(call.from))}>Go to {from}</button>
+    <button type="button" class={BUTTON} onclick={() => onchange(goto(call.to))}>Go to {to}</button>
   </div>
 
   {#if marked}

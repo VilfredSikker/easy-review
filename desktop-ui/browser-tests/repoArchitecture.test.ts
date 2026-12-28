@@ -596,6 +596,17 @@ describe("repo architecture page", () => {
     expect(app.errors).toEqual([]);
   }, 60_000);
 
+  it("leaves to the whole map from a call's Go to on a door, as a click on the door does", async () => {
+    const inside = { "ledger-core": ledgerInside };
+    await open(ledgerMap, { arch: { map: ledgerMap, overlays: {}, inside } }, "/repo/ledger/architecture?edge=payments%3Eledger-core%2Fposting&open=ledger-core");
+    await page.getByRole("button", { name: "Go to posting" }).waitFor();
+    await page.getByRole("button", { name: "Go to payments" }).click();
+    await page.waitForURL(server.url("/repo/ledger/architecture/payments"));
+    expect(await page.getByTestId("arch-crumbs").count()).toBe(0);
+    expect(await page.getByTestId("arch-part-panel").getAttribute("data-part")).toBe("payments");
+    expect(app.errors).toEqual([]);
+  }, 60_000);
+
   it("says when a part's inside is still being read, and goes back to all parts", async () => {
     await open(ledgerMap, {}, "/repo/ledger/architecture?open=payments", "arch-inside-state");
     expect(await page.getByTestId("arch-inside-state").getAttribute("data-state")).toBe("loading");

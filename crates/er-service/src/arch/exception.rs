@@ -112,28 +112,39 @@ fn fresh_model(names: &ExceptionNames) -> String {
 }
 
 pub fn with_exception(text: &str, names: &ExceptionNames) -> Result<Option<String>, MarkError> {
+    let next = edited(text, names)?;
+    if let Some(next) = &next {
+        serde_json::from_str::<serde_json::Value>(&scan::without_comments(next))
+            .map_err(|_| MarkError::Shape("it does not read as JSON".into()))?;
+    }
+    Ok(next)
+}
+
+fn edited(text: &str, names: &ExceptionNames) -> Result<Option<String>, MarkError> {
     let root = scan::document(text).map_err(MarkError::Shape)?;
     let scan::Node::Object(top) = &root else {
         return Err(MarkError::Shape("it does not hold a JSON object".into()));
     };
     let base = indent_at(text, top.open);
     let Some(rules) = top.member("rules") else {
+        let unit = unit_of(text, top, &base);
         let rules = format!(
-            "\"rules\": {{\n{base}{UNIT}{UNIT}\"exceptions\": [\n{base}{UNIT}{UNIT}{UNIT}{}\n{base}{UNIT}{UNIT}]\n{base}{UNIT}}}",
+            "\"rules\": {{\n{base}{unit}{unit}\"exceptions\": [\n{base}{unit}{unit}{unit}{}\n{base}{unit}{unit}]\n{base}{unit}}}",
             entry(names)
         );
-        return Ok(Some(append(text, top, &base, &rules)));
+        return Ok(Some(append(text, top, &base, &unit, &rules)));
     };
     let scan::Node::Object(rules) = rules else {
         return Err(MarkError::Shape("its rules is not an object".into()));
     };
     let inner = indent_at(text, rules.open);
     let Some(exceptions) = rules.member("exceptions") else {
+        let unit = unit_of(text, rules, &inner);
         let list = format!(
-            "\"exceptions\": [\n{inner}{UNIT}{UNIT}{}\n{inner}{UNIT}]",
+            "\"exceptions\": [\n{inner}{unit}{unit}{}\n{inner}{unit}]",
             entry(names)
         );
-        return Ok(Some(append(text, rules, &inner, &list)));
+        return Ok(Some(append(text, rules, &inner, &unit, &list)));
     };
     let scan::Node::Array(list) = exceptions else {
         return Err(MarkError::Shape(
@@ -153,7 +164,8 @@ pub fn with_exception(text: &str, names: &ExceptionNames) -> Result<Option<Strin
         return Ok(None);
     }
     let base = indent_at(text, list.open);
-    Ok(Some(append(text, list, &base, &entry(names))))
+    let unit = unit_of(text, list, &base);
+    Ok(Some(append(text, list, &base, &unit, &entry(names))))
 }
 
 fn indent_at(text: &str, at: usize) -> String {
@@ -167,12 +179,31 @@ fn indent_at(text: &str, at: usize) -> String {
         .collect()
 }
 
-fn append(text: &str, container: &impl scan::Container, base: &str, item: &str) -> String {
+fn unit_of(text: &str, container: &impl scan::Container, base: &str) -> String {
+    container
+        .last_end()
+        .map(|end| indent_at(text, end))
+        .and_then(|sibling| {
+            sibling
+                .strip_prefix(base)
+                .filter(|unit| !unit.is_empty())
+                .map(str::to_string)
+        })
+        .unwrap_or_else(|| UNIT.to_string())
+}
+
+fn append(
+    text: &str,
+    container: &impl scan::Container,
+    base: &str,
+    unit: &str,
+    item: &str,
+) -> String {
     let (at, piece) = match container.last_end() {
-        Some(end) => (end, format!(",\n{base}{UNIT}{item}")),
+        Some(end) => (end, format!(",\n{base}{unit}{item}")),
         None => (
             container.open() + 1,
-            format!("\n{base}{UNIT}{item}\n{base}"),
+            format!("\n{base}{unit}{item}\n{base}"),
         ),
     };
     let mut out = String::with_capacity(text.len() + piece.len());

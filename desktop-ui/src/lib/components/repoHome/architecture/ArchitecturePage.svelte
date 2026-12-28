@@ -170,10 +170,11 @@
     onchange({ ...CLEAR, pr: value === "" ? null : Number(value) });
   }
 
+  const goto = (id: string): Patch => (opened?.doors.has(id) ? leavePart(id) : select(id));
+
   function selected(target: MapTarget) {
     if (target === null) onchange(CLEAR);
-    else if ("part" in target && opened?.doors.has(target.part)) onchange(leavePart(target.part));
-    else if ("part" in target) onchange(select(target.part));
+    else if ("part" in target) onchange(goto(target.part));
     else onchange(selectEdge(target.edge));
   }
 
@@ -531,6 +532,7 @@
             {onopenpr}
             onmark={change === null && at.open === null ? (from, to) => view.markOnPurpose(from, to) : null}
             marked={view.marked === `${selectedCall.from}>${selectedCall.to}`}
+            {goto}
           />
         {:else if selectedPart !== null && layout}
           <PartPanel

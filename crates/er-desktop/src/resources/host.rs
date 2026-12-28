@@ -197,9 +197,11 @@ pub fn version(desktop: &DesktopState, key: ResourceKey) -> Result<ResourceVersi
         ResourceKey::ArchOverlay { remote, root, pr } => {
             super::arch::overlay_version(desktop, remote, root, *pr)
         }
-        ResourceKey::ArchFiles { remote, root, .. }
-        | ResourceKey::ArchPart { remote, root, .. } => {
+        ResourceKey::ArchFiles { remote, root, .. } => {
             super::arch::files_version(desktop, remote, root)
+        }
+        ResourceKey::ArchPart { remote, root, .. } => {
+            super::arch::part_version(desktop, remote, root)
         }
         ResourceKey::RepoFindings { remote } => super::repo_findings::version(desktop, remote),
         ResourceKey::RepoHead { root } => super::repo_head::version(desktop, root),

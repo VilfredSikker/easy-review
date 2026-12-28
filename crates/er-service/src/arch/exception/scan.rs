@@ -245,14 +245,13 @@ pub fn without_comments(text: &str) -> String {
                     .and_then(|rest| rest.find("*/"))
                     .map_or(bytes.len(), |end| at + end + 4);
             }
-            (b',', _) => {
-                let next = bytes[at + 1..]
-                    .iter()
-                    .find(|c| !c.is_ascii_whitespace())
-                    .copied();
-                if !matches!(next, Some(b'}' | b']')) {
-                    out.push(b',');
+            (close @ (b'}' | b']'), _) => {
+                if let Some(last) = out.iter().rposition(|c| !c.is_ascii_whitespace()) {
+                    if out[last] == b',' {
+                        out.remove(last);
+                    }
                 }
+                out.push(close);
                 at += 1;
             }
             (c, _) => {
