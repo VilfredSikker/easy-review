@@ -14,15 +14,17 @@ use er_store::ArtifactStore;
 
 use super::{import_arch, ArchError, ArchRunner, ChangeAt, Extracted};
 
+mod change;
 mod compare;
 
+pub use change::{MapAt, MAX_BASES, MAX_CHANGED_PATHS, MAX_UNOWNED, MERGE_BASE};
 pub use compare::{
     compare_of, newest_release, release_here, CompareError, ReleaseAt, NO_MAIN_MAP, RELEASES,
 };
 
 pub const FETCH_IT: &str = "Open the PR to fetch it";
 pub const NOT_LISTED: &str = "This pull request is not in the list";
-pub const NO_RUNTIME: &str = "er Map needs node 18 or later, or bun, on PATH";
+pub const NO_RUNTIME: &str = "er Map needs Node 18 or later, or Bun, on PATH";
 pub const MAX_FILE_HITS: usize = 20;
 const MODELS: [&str; 2] = ["architecture.json", ".architecture.json"];
 const MAX_MODEL_BYTES: usize = 1_000_000;
@@ -347,6 +349,18 @@ pub fn overlay_target(git: &dyn Git, root: &str, tip: Option<PrTip<'_>>) -> Over
 }
 
 pub fn overlay_of(text: &str, at: &OverlayAt) -> Result<wire::ArchOverlay, String> {
+    read_overlay(text, at).map(|(_, overlay)| overlay)
+}
+
+fn no_change(facts: &ArchFacts) -> Option<String> {
+    facts
+        .warnings
+        .iter()
+        .find(|warning| warning.starts_with("--base"))
+        .cloned()
+}
+
+fn read_overlay(text: &str, at: &OverlayAt) -> Result<(ArchFacts, wire::ArchOverlay), String> {
     let facts =
         ArchFacts::parse(text).map_err(|error| format!("The overlay was not read: {error}"))?;
     if facts.commit != at.head {
@@ -356,15 +370,14 @@ pub fn overlay_of(text: &str, at: &OverlayAt) -> Result<wire::ArchOverlay, Strin
             shown(&at.head)
         ));
     }
-    let change = arch::pr_change(&facts).ok_or_else(|| {
-        let mut why = "No change was computed for this PR".to_string();
-        if let Some(warning) = facts.warnings.first() {
-            why.push_str(": ");
-            why.push_str(warning);
-        }
-        why
-    })?;
-    Ok(wire::ArchOverlay {
+    let change = match arch::pr_change(&facts) {
+        Some(change) => change,
+        None => match no_change(&facts) {
+            Some(warning) => return Err(format!("No change was computed for this PR: {warning}")),
+            None => arch::PrChange::default(),
+        },
+    };
+    let overlay = wire::ArchOverlay {
         available: true,
         head: Some(at.head.clone()),
         merge_base: Some(at.merge_base.clone()),
@@ -372,8 +385,10 @@ pub fn overlay_of(text: &str, at: &OverlayAt) -> Result<wire::ArchOverlay, Strin
         importing: change.importing,
         new_edges: change.new_links.into_iter().map(edge).collect(),
         new_bypasses: change.new_bypasses.into_iter().map(edge).collect(),
+        changed: change::changed_parts(change.changed),
         ..wire::ArchOverlay::default()
-    })
+    };
+    Ok((facts, overlay))
 }
 
 #[derive(Default)]
@@ -471,19 +486,36 @@ pub struct MapHeld {
 
 pub struct ArchResources {
     runner: ArchRunner,
+    store: Option<ArtifactStore>,
     held: Mutex<Held>,
+    bases: Mutex<Vec<change::HeldBase>>,
 }
 
 impl ArchResources {
     pub fn new(runner: ArchRunner) -> Self {
         Self {
             runner,
+            store: None,
             held: Mutex::default(),
+            bases: Mutex::default(),
+        }
+    }
+
+    pub fn in_store(runner: ArchRunner, store: ArtifactStore) -> Self {
+        Self {
+            runner,
+            store: Some(store),
+            held: Mutex::default(),
+            bases: Mutex::default(),
         }
     }
 
     pub fn for_app() -> Self {
         Self::new(ArchRunner::new())
+    }
+
+    fn store(&self) -> ArtifactStore {
+        self.store.clone().unwrap_or_else(er_store::layout::store)
     }
 
     fn held(&self) -> MutexGuard<'_, Held> {
@@ -659,6 +691,7 @@ impl ArchResources {
 
     pub fn overlay(
         self: &Arc<Self>,
+        git: Arc<dyn Git>,
         key: &OverlayKey,
         target: OverlayTarget,
         wake: Wake,
@@ -700,7 +733,7 @@ impl ArchResources {
                 if entry.running.as_ref() != Some(&point) {
                     entry.running = Some(point);
                     drop(held);
-                    self.spawn_overlay(key.clone(), at, base, wake);
+                    self.spawn_overlay(git, key.clone(), at, base, wake);
                 }
                 (version, value)
             }
@@ -765,8 +798,87 @@ impl ArchResources {
         self.overlay_versions()
     }
 
+    fn base_facts(
+        &self,
+        remote: &str,
+        root: &str,
+        merge_base: &str,
+    ) -> Result<Arc<ArchFacts>, String> {
+        let held = self
+            .bases
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .find(|(at_root, commit, _)| at_root == root && commit == merge_base)
+            .map(|(.., facts)| Arc::clone(facts));
+        if let Some(facts) = held {
+            return Ok(facts);
+        }
+        let facts = match change::stored_at(&self.store(), remote, merge_base) {
+            Some(facts) => facts,
+            None => match self.runner.extract_unstored(root, merge_base) {
+                Ok(Some(text)) => change::read_base(&text, merge_base)?,
+                Ok(None) => return Err(NO_RUNTIME.to_string()),
+                Err(error) => return Err(error.to_string()),
+            },
+        };
+        let facts = Arc::new(facts);
+        let mut bases = self.bases.lock().unwrap_or_else(PoisonError::into_inner);
+        bases.retain(|(at_root, commit, _)| !(at_root == root && commit == merge_base));
+        bases.insert(
+            0,
+            (root.to_string(), merge_base.to_string(), Arc::clone(&facts)),
+        );
+        bases.truncate(MAX_BASES);
+        Ok(facts)
+    }
+
+    fn build_overlay(
+        &self,
+        git: &dyn Git,
+        key: &OverlayKey,
+        at: &OverlayAt,
+    ) -> Result<wire::ArchOverlay, String> {
+        let main = change::main_commit(&self.store(), &key.0);
+        let change = ChangeAt {
+            head: &at.head,
+            merge_base: &at.merge_base,
+            model: &at.model,
+        };
+        let (head, base) = std::thread::scope(|scope| {
+            let base = scope.spawn(|| self.base_facts(&key.0, &key.1, &at.merge_base));
+            let head = self.runner.extract_change(&key.1, change);
+            let base = base
+                .join()
+                .unwrap_or_else(|_| Err("The base map could not be read".to_string()));
+            (head, base)
+        });
+        let text = match head {
+            Ok(Some(text)) => text,
+            Ok(None) => return Err(NO_RUNTIME.to_string()),
+            Err(error) => return Err(error.to_string()),
+        };
+        let (facts, overlay) = read_overlay(&text, at)?;
+        let paths = change::changed_paths(git, &key.1, at);
+        let map = MapAt {
+            behind: main
+                .as_deref()
+                .and_then(|commit| change::map_behind(git, &key.1, commit, &at.merge_base)),
+            commit: main,
+        };
+        Ok(change::with_change(
+            overlay,
+            &facts,
+            base.as_deref().map_err(Clone::clone),
+            at,
+            paths.as_deref(),
+            map,
+        ))
+    }
+
     fn spawn_overlay(
         self: &Arc<Self>,
+        git: Arc<dyn Git>,
         key: OverlayKey,
         at: OverlayAt,
         base: wire::ArchOverlay,
@@ -774,16 +886,7 @@ impl ArchResources {
     ) {
         let this = Arc::clone(self);
         std::thread::spawn(move || {
-            let change = ChangeAt {
-                head: &at.head,
-                merge_base: &at.merge_base,
-                model: &at.model,
-            };
-            let built = match this.runner.extract_change(&key.1, change) {
-                Ok(Some(text)) => overlay_of(&text, &at),
-                Ok(None) => Err(NO_RUNTIME.to_string()),
-                Err(error) => Err(error.to_string()),
-            };
+            let built = this.build_overlay(&*git, &key, &at);
             let failed = built.is_err();
             let value = match built {
                 Ok(value) => wire::ArchOverlay {

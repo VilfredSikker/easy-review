@@ -51,6 +51,7 @@ pub struct PrChange {
     pub importing: Vec<String>,
     pub new_links: Vec<PartLink>,
     pub new_bypasses: Vec<PartLink>,
+    pub changed: BTreeMap<String, Vec<String>>,
 }
 
 #[must_use]
@@ -206,10 +207,9 @@ pub(super) fn dependents(links: &[PartLink], touched: &BTreeSet<String>) -> BTre
 pub fn pr_change(facts: &ArchFacts) -> Option<PrChange> {
     let change = facts.change.as_ref()?;
     let graph = Graph::new(facts);
-    let touched: BTreeSet<String> = change
-        .files
-        .iter()
-        .filter_map(|file| match file.file {
+    let mut changed: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for file in &change.files {
+        let part = match file.file {
             Some(i) => graph.part_of_file(i),
             None => facts.owner_of(&file.path).map(|id| {
                 graph
@@ -218,8 +218,16 @@ pub fn pr_change(facts: &ArchFacts) -> Option<PrChange> {
                     .cloned()
                     .unwrap_or_else(|| id.to_string())
             }),
-        })
-        .collect();
+        };
+        if let Some(part) = part {
+            changed.entry(part).or_default().push(file.path.clone());
+        }
+    }
+    for paths in changed.values_mut() {
+        paths.sort();
+        paths.dedup();
+    }
+    let touched: BTreeSet<String> = changed.keys().cloned().collect();
     let links = links_of(&graph);
     let importing = dependents(&links, &touched);
     let mut delta: BTreeMap<(String, String), i64> = BTreeMap::new();
@@ -261,6 +269,7 @@ pub fn pr_change(facts: &ArchFacts) -> Option<PrChange> {
         importing: importing.into_iter().collect(),
         new_links,
         new_bypasses,
+        changed,
     })
 }
 

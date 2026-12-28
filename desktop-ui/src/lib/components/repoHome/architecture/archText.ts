@@ -1,4 +1,5 @@
 import type { ArchCompare } from "$lib/protocol/generated/ArchCompare";
+import type { ArchEdge } from "$lib/protocol/generated/ArchEdge";
 import type { ArchFinding } from "$lib/protocol/generated/ArchFinding";
 import type { ArchFindingKind } from "$lib/protocol/generated/ArchFindingKind";
 import type { ArchMap } from "$lib/protocol/generated/ArchMap";
@@ -6,6 +7,7 @@ import type { ArchPart } from "$lib/protocol/generated/ArchPart";
 import type { ArchOverlay } from "$lib/protocol/generated/ArchOverlay";
 import type { Freshness } from "$lib/protocol/generated/Freshness";
 import type { PillTone } from "$lib/pillTone";
+import type { MapChange, PartMark } from "./archChange";
 import { outsideLabel, type TileModel, type Upward } from "./archLayout";
 import type { MapLens } from "./archState";
 
@@ -16,9 +18,8 @@ export interface Badge {
 }
 
 export interface Overlays {
-  overlay: ArchOverlay | null;
+  change: MapChange | null;
   docs: boolean;
-  compare: ArchCompare | null;
 }
 
 const FRESHNESS: Readonly<Record<Freshness, Badge>> = {
@@ -46,26 +47,41 @@ export function filesText(files: number): string {
   return files === 1 ? "1 file" : `${files} files`;
 }
 
-function overlayBadges(tile: TileModel, overlay: ArchOverlay | null): Badge[] {
-  if (!overlay?.available) return [];
-  if (overlay.touched.includes(tile.id)) {
-    const text = `changed in PR #${overlay.pr}`;
-    return [{ text, short: text, tone: "risk-med" }];
-  }
-  if (overlay.importing.includes(tile.id)) return [{ text: "imports a changed part", short: "imports a change", tone: "info" }];
-  return [];
+export function releaseName(ref: string): string {
+  const at = ref.lastIndexOf("release/");
+  return at >= 0 ? ref.slice(at + "release/".length) : ref;
 }
 
-function compareBadges(tile: TileModel, compare: ArchCompare | null): Badge[] {
-  if (!compare || compare.extracting || compare.error) return [];
-  if (compare.partsAdded.includes(tile.id)) return [{ text: `new since ${compare.otherRef}`, short: "new part", tone: "info" }];
-  const moved = compare.layerMoves.find((move) => move.part === tile.id);
-  return moved ? [{ text: `was ${moved.from} in ${compare.otherRef}`, short: `was ${moved.from}`, tone: "warning" }] : [];
+function changeBadges(tile: TileModel, change: MapChange | null): Badge[] {
+  const mark = change?.marks.get(tile.id);
+  if (!change || !mark) return [];
+  const pr = change.pr === null ? null : `#${change.pr}`;
+  switch (mark) {
+    case "new": {
+      const text = pr ? `new in ${pr}${tile.files === null ? "" : `, ${filesText(tile.files)}`}` : `new since ${releaseName(change.ref)}`;
+      return [{ text, short: text, tone: "success" }];
+    }
+    case "gone": {
+      const text = pr ? `removed in ${pr}` : `gone since ${change.ref}`;
+      return [{ text, short: pr ? text : `gone since ${releaseName(change.ref)}`, tone: "neutral" }];
+    }
+    case "changed": {
+      const files = change.files.get(tile.id)?.files;
+      const text = files === undefined ? `changed in ${change.ref}` : `changed, ${filesText(files)}`;
+      return [{ text, short: text, tone: "risk-med" }];
+    }
+    case "moved": {
+      const from = change.moves.find((move) => move.part === tile.id)?.from ?? "";
+      return [{ text: `was in ${from} at ${change.ref}`, short: `was in ${from}`, tone: "warning" }];
+    }
+    case "importing":
+      return [{ text: "imports a changed part", short: "imports a change", tone: "info" }];
+  }
 }
 
 export function tileBadges(tile: TileModel, overlays: Overlays): Badge[] {
   if (tile.outside) return [];
-  const badges = [...overlayBadges(tile, overlays.overlay), ...compareBadges(tile, overlays.compare)];
+  const badges = changeBadges(tile, overlays.change);
   if (overlays.docs) badges.push(tile.freshness ? FRESHNESS[tile.freshness] : NO_DOC);
   return badges;
 }
@@ -91,19 +107,15 @@ export function tileMeta(tile: TileModel, overlays: Overlays): TileMeta {
 }
 
 export function metaRowCount(overlays: Overlays): number {
-  const overlay = overlays.overlay?.available ? 1 : 0;
-  const compare = overlays.compare && !overlays.compare.extracting && !overlays.compare.error ? 1 : 0;
-  return Math.max(1, overlay + compare + (overlays.docs ? 1 : 0));
+  return Math.max(1, (overlays.change ? 1 : 0) + (overlays.docs ? 1 : 0));
 }
 
 export function clipText(text: string, max: number): string {
   return text.length > max ? `${text.slice(0, Math.max(1, max - 1))}…` : text;
 }
 
-export function tileTone(tile: TileModel, overlay: ArchOverlay | null): "changed" | "importing" | "plain" {
-  if (!overlay?.available) return "plain";
-  if (overlay.touched.includes(tile.id)) return "changed";
-  return overlay.importing.includes(tile.id) ? "importing" : "plain";
+export function tileTone(tile: TileModel, change: MapChange | null): PartMark | "plain" {
+  return change?.marks.get(tile.id) ?? "plain";
 }
 
 export function mapStatus(map: ArchMap): string {
@@ -113,7 +125,7 @@ export function mapStatus(map: ArchMap): string {
 }
 
 export function runtimeHint(map: ArchMap): string | null {
-  return map.runtime === "missing" ? "er Map runs on node 18 or later, or bun. Install one and put it on your PATH, then extract again." : null;
+  return map.runtime === "missing" ? "er Map runs on Node 18 or later, or Bun. Install one and put it on your PATH, then extract again." : null;
 }
 
 export function labelsOf(ids: readonly string[], map: Pick<ArchMap, "parts">): string[] {
@@ -125,11 +137,28 @@ export function joinNames(names: readonly string[]): string {
   return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 }
 
+const short = (sha: string | null) => (sha ? sha.slice(0, 7) : "");
+
 export function overlayNote(overlay: ArchOverlay | null): string | null {
   if (!overlay) return null;
   if (!overlay.available) return overlay.unavailableReason ?? `PR #${overlay.pr} is not available here. Open the PR to fetch it.`;
-  if (overlay.extracting) return `Extracting PR #${overlay.pr}…`;
-  return overlay.error;
+  if (overlay.extracting) {
+    return overlay.head && overlay.mergeBase
+      ? `Reading PR #${overlay.pr} at ${short(overlay.head)} against its base ${short(overlay.mergeBase)}. This takes up to a minute.`
+      : `Reading PR #${overlay.pr}…`;
+  }
+  if (overlay.error) return overlay.error;
+  const failed = overlay.change?.error;
+  return failed ? `The PR's base was not read, so only the calls it adds are drawn: ${failed}` : null;
+}
+
+export function staleText(pr: number, map: string, base: string, behind: number): string {
+  const commits = behind === 1 ? "1 commit" : `${behind} commits`;
+  return `It was drawn at ${short(map)}, and PR #${pr} branched from ${short(base)}, ${commits} later. The PR's changes are read against its base, but parts the base added since ${short(map)} have no tile here, so some of its calls may point at nothing on this map.`;
+}
+
+export function callText(edge: Pick<ArchEdge, "from" | "to">, map: Pick<ArchMap, "parts">): string {
+  return `${nameOf(edge.from, map)} → ${nameOf(edge.to, map)}`;
 }
 
 export function compareNote(compare: ArchCompare | null, release: string, asked: boolean): string | null {
@@ -261,30 +290,38 @@ export const FRESHNESS_BAR: Readonly<Record<Freshness, string>> = {
   unknown: "var(--color-border)",
 };
 
+const SUCCESS = "var(--color-success)";
+const ERROR = "var(--color-error)";
+const IMPORTING = "color-mix(in srgb, var(--color-info) 45%, transparent)";
+
 export function legendItems(lens: MapLens, upward: Upward | null = null): LegendItem[] {
   switch (lens) {
     case "pr":
       return [
+        { mark: "box", color: SUCCESS, text: "New in the PR" },
         { mark: "box", color: "var(--color-emphasis)", text: "Changed by the PR" },
-        { mark: "box", color: "color-mix(in srgb, var(--color-info) 45%, transparent)", text: "Imports a changed part" },
-        { mark: "line", color: "var(--color-success)", text: "New call" },
-        { mark: "dash", color: "var(--color-error)", text: "Skips a declared port" },
+        { mark: "box", color: IMPORTING, text: "Imports a changed part" },
+        { mark: "line", color: SUCCESS, text: "New call" },
+        { mark: "line", color: ERROR, text: "New call that breaks a rule" },
+        { mark: "dash", color: "var(--color-muted)", text: "Removed call" },
       ];
     case "release":
       return [
-        { mark: "box", color: "var(--color-info)", text: "New since the release" },
+        { mark: "box", color: SUCCESS, text: "New since the release" },
         { mark: "box", color: "var(--color-warning)", text: "Moved layer" },
-        { mark: "dash", color: "var(--color-error)", text: "Skips a declared port" },
+        { mark: "box", color: "var(--color-muted)", text: "Gone" },
+        { mark: "line", color: SUCCESS, text: "New call" },
+        { mark: "dash", color: ERROR, text: "Skips a declared port" },
       ];
     case "docs":
       return [
-        { mark: "box", color: "var(--color-success)", text: "Doc current" },
+        { mark: "box", color: SUCCESS, text: "Doc current" },
         { mark: "box", color: "var(--color-warning)", text: "Doc aging" },
-        { mark: "box", color: "var(--color-error)", text: "Doc out of date" },
+        { mark: "box", color: ERROR, text: "Doc out of date" },
       ];
     default:
       return [
-        { mark: "dash", color: "var(--color-error)", text: "Skips a declared port" },
+        { mark: "dash", color: ERROR, text: "Skips a declared port" },
         ...(upward ? [{ mark: "line" as const, color: UPWARD[upward].color, text: UPWARD[upward].chip }] : []),
         { mark: "line", color: "var(--color-muted)", text: "Calls, thicker for more references" },
       ];

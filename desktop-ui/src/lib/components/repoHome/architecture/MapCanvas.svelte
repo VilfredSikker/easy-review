@@ -120,8 +120,9 @@
     ].join(" ");
 
   const callClass = (line: LineModel) => {
+    const unchanged = overlays.change && !line.added && !line.gone && !line.bypass && line.upward === null ? " base" : "";
     if (line.key === edgeId) return "call sel";
-    if (!focus) return "call";
+    if (!focus) return `call${unchanged}`;
     return focus.edges.has(line.key) ? "call hot" : "call dim";
   };
   const wheel: Attachment<HTMLDivElement> = (el) => {
@@ -176,6 +177,7 @@
   }
 
   const lineStroke = (line: LineModel) => {
+    if (line.gone) return "gone";
     if (line.bypass) return "bad";
     if (line.upward === "breaks") return "up";
     if (line.upward === "points") return "warn";
@@ -216,7 +218,7 @@
 >
   <svg class="absolute inset-0 h-full w-full {layout.big ? 'big' : ''}" role="img" aria-label="How the parts call each other" data-testid="arch-svg">
     <defs>
-      {#each [["plain", "var(--color-muted)"], ["bad", "var(--color-error)"], ["warn", "var(--color-warning)"], ["add", "var(--color-success)"], ["hot", "var(--color-fg-3)"], ["sel", "var(--color-fg)"]] as [name, fill] (name)}
+      {#each [["plain", "var(--color-muted)"], ["bad", "var(--color-error)"], ["warn", "var(--color-warning)"], ["add", "var(--color-success)"], ["gone", "var(--color-muted)"], ["hot", "var(--color-fg-3)"], ["sel", "var(--color-fg)"]] as [name, fill] (name)}
         <marker id="{uid}-{name}" viewBox="0 0 8 8" refX="7" refY="4" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="9" orient="auto-start-reverse">
           <path d="M0 0 L8 4 L0 8 Z" {fill} />
         </marker>
@@ -253,13 +255,23 @@
             data-kind={line.kind}
             data-bypass={line.bypass ? "true" : "false"}
             data-added={line.added ? "true" : "false"}
+            data-gone={line.gone ? "true" : "false"}
             data-upward={line.upward ?? "none"}
           />
           <path class="hit" d={line.path}><title>{line.label}</title></path>
+          {#if line.gone}
+            <text class="gone-label" x={line.mid.x + 7} y={line.mid.y} data-testid="arch-edge-removed">removed</text>
+          {/if}
+          {#if line.added && (line.bypass || line.upward !== null)}
+            <g transform="translate({line.mid.x} {line.mid.y})" data-testid="arch-edge-breaks">
+              <circle r="8" fill={line.upward === "points" ? "var(--color-warning)" : "var(--color-error)"} />
+              <text class="breaks-mark" y="4" text-anchor="middle">!</text>
+            </g>
+          {/if}
         </g>
       {/each}
       {#each tiles as tile (tile.id)}
-        {@const tone = tileTone(tile, overlays.overlay)}
+        {@const tone = tileTone(tile, overlays.change)}
         {@const meta = tileMeta(tile, overlays)}
         <g
           class={tileClass(tile, tone)}
@@ -286,7 +298,13 @@
               data-freshness={tile.freshness ?? "none"}
             />
           {/if}
-          {#if tile.flag}
+          {#if tone === "new" && overlays.change?.lens === "pr"}
+            <g transform="translate({tile.w - 30} -8)" data-testid="arch-tile-new">
+              <rect class="new-badge" width="30" height="15" rx="4" />
+              <text class="new-mark" x="15" y="11" text-anchor="middle">new</text>
+            </g>
+          {/if}
+          {#if tile.flag && tone !== "gone"}
             <circle cx={tile.w - 8} cy="8" r="3.5" fill={UPWARD[tile.flag].color} data-testid="arch-tile-flag" data-flag={tile.flag} />
           {/if}
           <text class="tile-label" x={tile.w / 2} y={labelY(tile)} text-anchor="middle">{clipText(tile.label, labelMax(tile))}</text>
@@ -373,6 +391,35 @@
     stroke: var(--color-warning);
     stroke-opacity: 1;
   }
+  .edge.gone {
+    stroke: var(--color-muted);
+    stroke-opacity: 1;
+    stroke-dasharray: 3 4;
+  }
+  .call.base {
+    opacity: 0.45;
+  }
+  .gone-label {
+    fill: var(--color-fg-3);
+    font: 11px var(--font-sans);
+  }
+  .breaks-mark {
+    fill: var(--color-bg);
+    font: 700 11px var(--font-sans);
+  }
+  .tile.new rect.new-badge,
+  .tile.new:hover rect.new-badge,
+  .tile.new.sel rect.new-badge,
+  .tile.new.sel:hover rect.new-badge,
+  .tile.new.hit rect.new-badge,
+  .tile.new:focus-visible rect.new-badge {
+    fill: var(--color-success);
+    stroke: none;
+  }
+  .new-mark {
+    fill: var(--color-bg);
+    font: 700 10px var(--font-sans);
+  }
   .fresh-bar {
     stroke-width: 3;
     stroke-linecap: round;
@@ -410,6 +457,24 @@
     fill: color-mix(in srgb, var(--color-emphasis) 7%, var(--color-surface));
     stroke: var(--color-emphasis);
     stroke-width: 1.6;
+  }
+  .tile.new rect {
+    fill: color-mix(in srgb, var(--color-success) 7%, var(--color-surface));
+    stroke: var(--color-success);
+    stroke-width: 1.6;
+  }
+  .tile.gone rect {
+    fill: none;
+    stroke: var(--color-muted);
+    stroke-dasharray: 4 3;
+  }
+  .tile.gone .tile-label {
+    fill: var(--color-muted);
+    text-decoration: line-through;
+  }
+  .tile.moved rect {
+    stroke: var(--color-warning);
+    stroke-width: 1.4;
   }
   .tile.importing rect {
     stroke: color-mix(in srgb, var(--color-info) 45%, transparent);

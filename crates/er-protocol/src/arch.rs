@@ -83,6 +83,21 @@ pub struct ArchCompare {
     pub gone_edges: Vec<ArchEdge>,
     pub new_bypasses: Vec<ArchEdge>,
     pub gone_bypasses: Vec<ArchEdge>,
+    pub new_parts: Vec<ArchPart>,
+    pub gone_parts: Vec<ArchPart>,
+    pub new_upward: Vec<ArchEdge>,
+    pub gone_upward: Vec<ArchEdge>,
+    pub new_sideways: Vec<ArchEdge>,
+    pub new_unreferenced: Vec<ArchFinding>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ArchChangedPart {
+    pub part: String,
+    #[ts(type = "number")]
+    pub files: u64,
+    pub paths: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -180,4 +195,12 @@ pub struct ArchOverlay {
     pub importing: Vec<String>,
     pub new_edges: Vec<ArchEdge>,
     pub new_bypasses: Vec<ArchEdge>,
+    pub change: Option<ArchCompare>,
+    pub changed: Vec<ArchChangedPart>,
+    pub unowned: Vec<String>,
+    #[ts(type = "number")]
+    pub unowned_more: u64,
+    pub map_commit: Option<String>,
+    #[ts(type = "number | null")]
+    pub map_behind: Option<u64>,
 }

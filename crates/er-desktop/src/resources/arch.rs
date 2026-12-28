@@ -137,10 +137,12 @@ fn overlay_key(remote: &str, root: &str, pr: u64) -> OverlayKey {
 pub fn overlay(desktop: &DesktopState, remote: &str, root: &str, pr: u64) -> (u64, Resource) {
     let tip = tip_of(&open_prs(desktop, remote), pr);
     let target = overlay_target(&*desktop.ports.git, root, borrowed(tip.as_ref()));
-    let (version, value) =
-        desktop
-            .arch
-            .overlay(&overlay_key(remote, root, pr), target, wake(desktop));
+    let (version, value) = desktop.arch.overlay(
+        Arc::clone(&desktop.ports.git),
+        &overlay_key(remote, root, pr),
+        target,
+        wake(desktop),
+    );
     (version, Resource::ArchOverlay(Box::new(value)))
 }
 

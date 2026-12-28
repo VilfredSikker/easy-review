@@ -13,7 +13,7 @@ mod view;
 mod tests;
 
 pub use central::CentralPart;
-pub use compare::{compare, Comparison, LayerMove};
+pub use compare::{compare, Comparison, LayerMove, NewUnreferenced};
 pub use facts::{ArchError, ArchFacts, FORMAT};
 pub use graph::Direction;
 pub use layering::{Layering, LayeringStatus};

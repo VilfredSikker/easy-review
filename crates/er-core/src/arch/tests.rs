@@ -314,6 +314,10 @@ fn a_change_block_names_touched_and_importing_parts_and_new_links() {
     assert_eq!(bare(&change.new_links), [link("ledger", "x-disk", 1)]);
     assert_eq!(bare(&change.new_bypasses), [link("ledger", "x-disk", 1)]);
     assert_eq!(change.merge_base.len(), 40);
+    let parts: Vec<&str> = change.changed.keys().map(String::as_str).collect();
+    assert_eq!(parts, change.touched);
+    assert!(change.changed.values().all(|paths| !paths.is_empty()));
+    assert!(change.changed["ledger"].contains(&"src/ledger/post.ts".to_string()));
 }
 
 fn paths(list: &[&str]) -> Vec<String> {
@@ -421,4 +425,62 @@ fn a_map_compared_with_itself_has_no_differences() {
     let reversed = compare(&parsed(MAIN), &parsed(RELEASE));
     assert_eq!(reversed.parts_added, ["reports"]);
     assert_eq!(reversed.parts_removed, ["audit"]);
+}
+
+#[test]
+fn a_compare_keeps_the_new_and_gone_parts_with_their_layers() {
+    let found = compare(&parsed(RELEASE), &parsed(MAIN));
+    let seen = |list: &[PartView]| -> Vec<(String, String, String)> {
+        list.iter()
+            .map(|part| (part.id.clone(), part.name.clone(), part.layer.clone()))
+            .collect()
+    };
+    assert_eq!(
+        seen(&found.new_parts),
+        [("audit".into(), "audit".into(), "Service".into())]
+    );
+    assert_eq!(
+        seen(&found.gone_parts),
+        [("reports".into(), "reports".into(), "Service".into())]
+    );
+    assert_eq!(found.gone_parts[0].paths, ["src/reports/**"]);
+    assert_eq!(
+        found
+            .new_sideways
+            .iter()
+            .map(|l| (l.from.as_str(), l.to.as_str()))
+            .collect::<Vec<_>>(),
+        [("store", "core")]
+    );
+    assert!(found.new_upward.is_empty() && found.gone_upward.is_empty());
+}
+
+#[test]
+fn a_call_that_goes_up_only_at_the_head_is_new_and_only_at_the_base_is_gone() {
+    let ends = |list: &[PartLink]| -> Vec<(String, String)> {
+        list.iter()
+            .map(|l| (l.from.clone(), l.to.clone()))
+            .collect()
+    };
+    let up = compare(&parsed(MAIN), &parsed(DECLARED));
+    assert_eq!(ends(&up.new_upward), [("core".into(), "web".into())]);
+    assert!(up.gone_upward.is_empty());
+    let down = compare(&parsed(DECLARED), &parsed(MAIN));
+    assert_eq!(ends(&down.gone_upward), [("core".into(), "web".into())]);
+    assert!(down.new_upward.is_empty());
+}
+
+#[test]
+fn a_folder_nothing_reaches_at_the_head_alone_is_newly_unreferenced() {
+    let found = compare(&parsed(MAIN), &parsed(DECLARED));
+    let folders: Vec<(&str, bool)> = found
+        .new_unreferenced
+        .iter()
+        .map(|held| (held.folder.folder.as_str(), held.check_first))
+        .collect();
+    assert!(folders.contains(&("src/ledger", false)), "{folders:?}");
+    assert!(folders.contains(&("src/web/legacy", true)), "{folders:?}");
+    assert!(compare(&parsed(DECLARED), &parsed(DECLARED))
+        .new_unreferenced
+        .is_empty());
 }

@@ -54,6 +54,7 @@ export interface CallModel {
   bypass: boolean;
   port: string | null;
   added: boolean;
+  gone: boolean;
   upward: Upward | null;
   sites: ArchSite[];
 }
@@ -62,6 +63,7 @@ export interface LineModel extends RoutedLine {
   references: number;
   bypass: boolean;
   added: boolean;
+  gone: boolean;
   upward: Upward | null;
   weight: number;
   label: string;
@@ -85,6 +87,7 @@ export interface LayoutInput {
   findings: readonly ArchFinding[];
   addedEdges?: readonly ArchEdge[];
   addedBypasses?: readonly ArchEdge[];
+  goneEdges?: readonly ArchEdge[];
   metaRows?: number;
   hide?: readonly string[];
   layersDeclared?: boolean;
@@ -238,12 +241,28 @@ function placeBands(bands: readonly Band[], parts: readonly ArchPart[], metrics:
   return { bands: placed, width: LABEL_W + 2 * PAD_X + inner, height: y - metrics.bandGap + BAND_INSET + PAD_Y };
 }
 
-function mergedEdges(input: LayoutInput): { edge: ArchEdge; added: boolean }[] {
-  const out = new Map<string, { edge: ArchEdge; added: boolean }>();
-  for (const edge of input.edges) out.set(lineKey(edge.from, edge.to), { edge, added: false });
+function changeText(held: Merged | undefined): string {
+  if (held?.gone) return ", removed";
+  return held?.added ? ", new" : "";
+}
+
+interface Merged {
+  edge: ArchEdge;
+  added: boolean;
+  gone: boolean;
+}
+
+function mergedEdges(input: LayoutInput): Merged[] {
+  const out = new Map<string, Merged>();
+  for (const edge of input.edges) out.set(lineKey(edge.from, edge.to), { edge, added: false, gone: false });
   for (const edge of [...(input.addedEdges ?? []), ...(input.addedBypasses ?? [])]) {
     const key = lineKey(edge.from, edge.to);
-    out.set(key, { edge: out.get(key)?.edge ?? edge, added: true });
+    out.set(key, { edge: out.get(key)?.edge ?? edge, added: true, gone: false });
+  }
+  for (const edge of input.goneEdges ?? []) {
+    const key = lineKey(edge.from, edge.to);
+    const held = out.get(key);
+    if (!held?.added) out.set(key, { edge: held?.edge ?? edge, added: false, gone: true });
   }
   return [...out.values()];
 }
@@ -270,23 +289,24 @@ export function layoutMap(input: LayoutInput): MapLayout {
   const bypass = new Set(ports.keys());
   for (const edge of input.addedBypasses ?? []) bypass.add(lineKey(edge.from, edge.to));
   const declared = input.layersDeclared ?? false;
-  const calls = merged.map(({ edge, added }): CallModel => {
+  const calls = merged.map(({ edge, added, gone }): CallModel => {
     const key = lineKey(edge.from, edge.to);
     return {
       key,
       from: edge.from,
       to: edge.to,
       references: edge.references,
-      bypass: bypass.has(key),
+      bypass: !gone && bypass.has(key),
       port: ports.get(key) ?? null,
       added,
-      upward: upwardOf(edge, declared),
+      gone,
+      upward: gone ? null : upwardOf(edge, declared),
       sites: edge.sites,
     };
   });
   for (const call of calls) {
     const tile = tiles.get(call.from);
-    if (!tile || tile.outside) continue;
+    if (!tile || tile.outside || call.gone) continue;
     if (call.bypass || call.upward === "breaks") tile.flag = "breaks";
     else if (call.upward === "points" && tile.flag === null) tile.flag = "points";
   }
@@ -295,18 +315,20 @@ export function layoutMap(input: LayoutInput): MapLayout {
   const routed = routeLines(tiles, edges);
   const lines = routed.lines.map((line): LineModel => {
     const held = byKey.get(line.key);
-    const isBypass = bypass.has(line.key);
+    const isBypass = !(held?.gone ?? false) && bypass.has(line.key);
     const upward = upwardByKey.get(line.key) ?? null;
     const references = held?.edge.references ?? 0;
     const names = `${tiles.get(line.from)?.label ?? line.from} to ${tiles.get(line.to)?.label ?? line.to}`;
+    const change = changeText(held);
     return {
       ...line,
       references,
       bypass: isBypass,
       added: held?.added ?? false,
+      gone: held?.gone ?? false,
       upward,
       weight: lineWeight(references),
-      label: `${names}${isBypass ? ", around its port" : ""}${upward ? UPWARD_TEXT[upward] : ""}, ${referencesText(references)}`,
+      label: `${names}${isBypass ? ", around its port" : ""}${upward ? UPWARD_TEXT[upward] : ""}${change}, ${referencesText(references)}`,
     };
   });
   const frame: Bounds = { x: 0, y: 0, width: placed.width, height: placed.height };

@@ -1000,7 +1000,7 @@ fn the_empty_repo_home_resources_are_tagged_by_their_key() -> serde_json::Result
     )?;
     assert_wire(
         &Resource::ArchOverlay(Box::<ArchOverlay>::default()),
-        r#"{"kind":"arch_overlay","repo":"","root":"","pr":0,"available":false,"unavailableReason":null,"extracting":false,"error":null,"head":null,"mergeBase":null,"touched":[],"importing":[],"newEdges":[],"newBypasses":[]}"#,
+        r#"{"kind":"arch_overlay","repo":"","root":"","pr":0,"available":false,"unavailableReason":null,"extracting":false,"error":null,"head":null,"mergeBase":null,"touched":[],"importing":[],"newEdges":[],"newBypasses":[],"change":null,"changed":[],"unowned":[],"unownedMore":0,"mapCommit":null,"mapBehind":null}"#,
     )?;
     assert_wire(
         &Resource::ArchFiles(ArchFiles::default()),

@@ -1,32 +1,36 @@
 <script lang="ts">
   import Pill from "$lib/components/ui/Pill.svelte";
   import type { ArchMap } from "$lib/protocol/generated/ArchMap";
-  import type { ArchOverlay } from "$lib/protocol/generated/ArchOverlay";
+  import type { MapChange } from "./archChange";
   import { callsOf } from "./archFocus";
   import type { CallModel } from "./archLayout";
   import { CLEAR, selectEdge, type Patch, type Trace } from "./archState";
-  import { BUTTON, BUTTON_ON, FINDING_BORDER, HEADING, PATHS, ROW } from "./archStyle";
+  import { BUTTON, BUTTON_ON, FINDING_BORDER, HEADING, LINK, PATHS, ROW } from "./archStyle";
+  import { folderOf } from "./archStrip";
   import { FINDING_TONE, FRESHNESS_PILL, filesText, findingText, findingTitle, nameOf, partsText, pathList, referencesText, stampText, UPWARD } from "./archText";
 
   interface Props {
     id: string;
     map: ArchMap;
     calls: readonly CallModel[];
-    overlay: ArchOverlay | null;
+    change: MapChange | null;
     trace: Trace | null;
     docHref: (id: string) => string;
     draftHref: string;
     onchange: (patch: Patch) => void;
+    onopenpr?: (pr: number, file?: string) => void;
   }
-  const { id, map, calls, overlay, trace, docHref, draftHref, onchange }: Props = $props();
+  const { id, map, calls, change, trace, docHref, draftHref, onchange, onopenpr = () => {} }: Props = $props();
 
-  const part = $derived(map.parts.find((held) => held.id === id) ?? null);
+  const part = $derived(map.parts.find((held) => held.id === id) ?? change?.extraParts.find((held) => held.id === id) ?? null);
   const byKey = $derived(new Map(calls.map((call) => [call.key, call])));
   const out = $derived(callsOf(calls, id, "out"));
   const into = $derived(callsOf(calls, id, "in"));
   const findings = $derived(map.findings.filter((finding) => finding.parts.includes(id) || finding.edge?.from === id || finding.edge?.to === id));
-  const changed = $derived(overlay?.touched.includes(id) ?? false);
-  const importing = $derived(!changed && (overlay?.importing.includes(id) ?? false));
+  const mark = $derived(change?.marks.get(id) ?? null);
+  const files = $derived(change?.files.get(id) ?? null);
+  const leaves = $derived(change?.unreferenced.filter((finding) => finding.parts.includes(id)) ?? []);
+  const moved = $derived(change?.moves.find((move) => move.part === id) ?? null);
   const port = $derived(part ? null : (map.ports.find((held) => held.system === id)?.part ?? null));
 
   function pick(key: string) {
@@ -49,6 +53,7 @@
           {#if call?.bypass}<Pill sans tone="risk-high">skips {call.port ? nameOf(call.port, map) : "its port"}</Pill>{/if}
           {#if call?.upward}<Pill sans tone={UPWARD[call.upward].tone}>{UPWARD[call.upward].tag}</Pill>{/if}
           {#if call?.added}<Pill sans tone="success">new</Pill>{/if}
+          {#if call?.gone}<Pill sans>removed</Pill>{/if}
           <span class="ml-auto font-mono text-[11.5px] text-muted" title={referencesText(row.references)}>{row.references}</span>
         </button>
       {/each}
@@ -76,14 +81,38 @@
     </p>
   {/if}
 
-  {#if overlay && changed}
-    <div class="flex flex-col gap-0.5 border-l-2 border-emphasis py-0.5 pl-2.5 text-[12.5px]">
-      <span class="font-semibold text-fg">Changed in PR #{overlay.pr}</span>
-      <span class="text-fg-2">Its review reads this part's doc.</span>
+  {#if change && mark === "new"}
+    <div class="flex flex-col gap-0.5 border-l-2 border-success py-0.5 pl-2.5 text-[12.5px]" data-testid="arch-panel-change" data-mark="new">
+      <span class="font-semibold text-fg">{change.lens === "pr" ? `New in ${change.ref}` : `New since ${change.ref}`}</span>
+      {#if part && change.lens === "pr"}
+        <span class="text-fg-2">{filesText(part.files)}{part.paths[0] ? ` under ${part.paths[0]}` : ""}. Its review reads no doc for it yet.</span>
+      {/if}
     </div>
-  {:else if overlay && importing}
-    <div class="flex flex-col gap-0.5 border-l-2 border-info py-0.5 pl-2.5 text-[12.5px]">
-      <span class="font-semibold text-fg">Imports a part PR #{overlay.pr} changes</span>
+  {:else if change && mark === "gone"}
+    <div class="flex flex-col gap-0.5 border-l-2 border-muted py-0.5 pl-2.5 text-[12.5px]" data-testid="arch-panel-change" data-mark="gone">
+      <span class="font-semibold text-fg">{change.lens === "pr" ? `Removed in ${change.ref}` : `Gone since ${change.ref}`}</span>
+      {#if part}<span class="text-fg-2">It was in {part.layer || "no layer"}{part.paths[0] ? `, under ${part.paths[0]}` : ""}.</span>{/if}
+    </div>
+  {:else if change && mark === "changed"}
+    <div class="flex flex-col gap-0.5 border-l-2 border-emphasis py-0.5 pl-2.5 text-[12.5px]" data-testid="arch-panel-change" data-mark="changed">
+      <span class="font-semibold text-fg">Changed in {change.ref}</span>
+      <span class="text-fg-2">{files ? `${filesText(files.files)} changed.` : "Its review reads this part's doc."}</span>
+      {#each leaves as finding, index (index)}
+        <span class="text-warning">Leaves {folderOf(finding.paths)} unreferenced ({filesText(finding.paths.length)}).</span>
+      {/each}
+      {#if change.pr !== null}
+        {@const pr = change.pr}
+        <button type="button" class={LINK} onclick={() => onopenpr(pr, files?.paths[0])} data-testid="arch-panel-open-diff">Open these files in the PR's diff</button>
+      {/if}
+    </div>
+  {:else if change && mark === "moved" && moved}
+    <div class="flex flex-col gap-0.5 border-l-2 border-warning py-0.5 pl-2.5 text-[12.5px]" data-testid="arch-panel-change" data-mark="moved">
+      <span class="font-semibold text-fg">Moved layer</span>
+      <span class="text-fg-2">From {moved.from} to {moved.to} since {change.ref}.</span>
+    </div>
+  {:else if change && mark === "importing"}
+    <div class="flex flex-col gap-0.5 border-l-2 border-info py-0.5 pl-2.5 text-[12.5px]" data-testid="arch-panel-change" data-mark="importing">
+      <span class="font-semibold text-fg">Imports a part {change.ref} changes</span>
       <span class="text-fg-2">Its review is told this part may feel the change.</span>
     </div>
   {/if}

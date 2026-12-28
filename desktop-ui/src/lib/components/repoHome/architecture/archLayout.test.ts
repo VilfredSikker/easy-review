@@ -1,7 +1,8 @@
 import { describe, expect, it } from "bun:test";
 import type { ArchEdge } from "$lib/protocol/generated/ArchEdge";
 import type { ArchPart } from "$lib/protocol/generated/ArchPart";
-import { archEdge, archFinding, ledgerCompare, ledgerLargeMap, ledgerMap, ledgerOverlay } from "./archFixture";
+import { prChange, releaseChange } from "./archChange";
+import { archEdge, archFinding, ledgerCompare, ledgerLargeMap, ledgerMap, ledgerOverlay, ledgerPrOverlay } from "./archFixture";
 import { BIG_METRICS, bypassKeys, layoutMap, lineWeight, META_LINE, METRICS, orderBands, OUTSIDE_ROW, outsideLabel, upwardOf, WRAP } from "./archLayout";
 import { clipText, compareNote, joinNames, legendItems, mapStatus, metaRowCount, nameOf, overlayNote, partsText, referencesText, reviewTold, tileBadges, tileMeta } from "./archText";
 
@@ -243,31 +244,33 @@ describe("outsideLabel", () => {
   });
 });
 
+const pr = prChange(ledgerOverlay, ledgerMap);
+const release = releaseChange(ledgerCompare, ledgerMap);
+
 describe("tile meta", () => {
-  const none = { overlay: null, docs: false, compare: null };
+  const none = { change: null, docs: false };
 
   it("shows the file count, or one row per badge in that badge's own tone", () => {
     expect(tileMeta(tile("payments"), none)).toEqual({ rows: [{ text: "77 files", tone: null }], title: "77 files" });
     expect(tileMeta(tile("x-svc-stripe"), none).rows).toEqual([{ text: "outside system", tone: null }]);
-    expect(tileMeta(tile("payments"), { ...none, overlay: ledgerOverlay, docs: true }).rows).toEqual([
-      { text: "changed in PR #421", tone: "risk-med" },
-      { text: "doc aging", tone: "warning" },
-    ]);
-    expect(tileMeta(tile("payments"), { overlay: ledgerOverlay, docs: true, compare: ledgerCompare })).toEqual({
+    expect(tileMeta(tile("payments"), { change: pr, docs: true })).toEqual({
       rows: [
-        { text: "changed in PR #421", tone: "risk-med" },
-        { text: "was Service", tone: "warning" },
+        { text: "changed, 6 files", tone: "risk-med" },
         { text: "doc aging", tone: "warning" },
       ],
-      title: "changed in PR #421, was Service in release/v1.0.0, doc aging",
+      title: "changed, 6 files, doc aging",
+    });
+    expect(tileMeta(tile("payments"), { change: release, docs: false })).toEqual({
+      rows: [{ text: "was in Service", tone: "warning" }],
+      title: "was in Service at release/v1.0.0",
     });
   });
 
   it("makes room for one row per lens that is on", () => {
     expect(metaRowCount(none)).toBe(1);
     expect(metaRowCount({ ...none, docs: true })).toBe(1);
-    expect(metaRowCount({ overlay: ledgerOverlay, docs: true, compare: ledgerCompare })).toBe(3);
-    expect(metaRowCount({ overlay: { ...ledgerOverlay, available: false }, docs: true, compare: { ...ledgerCompare, extracting: true } })).toBe(1);
+    expect(metaRowCount({ change: pr, docs: true })).toBe(2);
+    expect(metaRowCount({ change: release, docs: false })).toBe(1);
     const tall = layoutMap({ ...ledgerMap, metaRows: 3 });
     expect(tile("payments", tall).h).toBe(METRICS.tileH + 2 * META_LINE);
     expect(tall.metaRows).toBe(3);
@@ -281,16 +284,18 @@ describe("tile meta", () => {
 });
 
 describe("tile badges", () => {
-  const none = { overlay: null, docs: false, compare: null };
+  const none = { change: null, docs: false };
 
   it("shows nothing but the file count with every overlay off", () => {
     expect(tileBadges(tile("payments"), none)).toEqual([]);
   });
 
-  it("marks changed and importing parts for an available PR only", () => {
-    expect(tileBadges(tile("payments"), { ...none, overlay: ledgerOverlay })[0].text).toBe("changed in PR #421");
-    expect(tileBadges(tile("web"), { ...none, overlay: ledgerOverlay })[0].text).toBe("imports a changed part");
-    expect(tileBadges(tile("payments"), { ...none, overlay: { ...ledgerOverlay, available: false } })).toEqual([]);
+  it("marks the parts a PR adds, changes and makes import a change", () => {
+    const change = prChange(ledgerPrOverlay, ledgerMap);
+    const drawn = layoutMap({ ...ledgerMap, parts: [...ledgerMap.parts, ...change.extraParts] });
+    expect(tileBadges(tile("payments"), { ...none, change })[0].text).toBe("changed, 6 files");
+    expect(tileBadges(tile("web"), { ...none, change })[0].text).toBe("imports a changed part");
+    expect(tileBadges(tile("refund-queue", drawn), { ...none, change })[0]).toEqual({ text: "new in #421, 9 files", short: "new in #421, 9 files", tone: "success" });
   });
 
   it("shows doc freshness, or that a part has no doc", () => {
@@ -300,8 +305,11 @@ describe("tile badges", () => {
   });
 
   it("shows what changed since the release", () => {
-    expect(tileBadges(tile("mobile"), { ...none, compare: ledgerCompare })[0].text).toBe("new since release/v1.0.0");
-    expect(tileBadges(tile("payments"), { ...none, compare: ledgerCompare })[0].text).toBe("was Service in release/v1.0.0");
+    const drawn = layoutMap({ ...ledgerMap, parts: [...ledgerMap.parts, ...release.extraParts] });
+    expect(tileBadges(tile("mobile"), { ...none, change: release })[0].text).toBe("new since v1.0.0");
+    expect(tileBadges(tile("payments"), { ...none, change: release })[0].text).toBe("was in Service at release/v1.0.0");
+    expect(tileBadges(tile("batch", drawn), { ...none, change: release })[0]).toMatchObject({ text: "gone since release/v1.0.0", tone: "neutral" });
+    expect(drawn.bands.find((band) => band.tiles.some((held) => held.id === "batch"))?.label).toBe("Service");
   });
 });
 
@@ -336,7 +344,15 @@ describe("panel wording", () => {
 
   it("keys the legend to the lens", () => {
     expect(legendItems("map").map((item) => item.text)).toContain("Skips a declared port");
-    expect(legendItems("pr")[0].text).toBe("Changed by the PR");
+    expect(legendItems("pr").map((item) => item.text)).toEqual([
+      "New in the PR",
+      "Changed by the PR",
+      "Imports a changed part",
+      "New call",
+      "New call that breaks a rule",
+      "Removed call",
+    ]);
+    expect(legendItems("release").map((item) => item.text)).toContain("Gone");
     expect(legendItems("docs").map((item) => item.text)).toEqual(["Doc current", "Doc aging", "Doc out of date"]);
   });
 });
