@@ -146,7 +146,7 @@ describe("groupUsagesByFile", () => {
   });
 
   it("handles empty input", () => {
-    expect(groupUsagesByFile([])).toEqual({ groups: [], total: 0, shown: 0 });
+    expect(groupUsagesByFile([])).toEqual({ groups: [], total: 0, matches: 0, shown: 0 });
   });
 });
 
@@ -425,9 +425,19 @@ describe("usage count labels", () => {
     expect(usageOverflowLabel(20, true)).toBe("20+ more");
   });
 
+  it("counts the matches, so a capped list reads as the cap collectMatches stopped at", () => {
+    const sources = Array.from({ length: 3 }, (_, i) => src(i, "src/ledger.ts", i + 1, "x x x"));
+    const out = collectMatches(sources, "x", { wordBoundary: false, caseSensitive: false }, 4);
+    const grouped = groupUsagesByFile(out.lines);
+    expect(out.capped).toBe(true);
+    expect(grouped.total).toBe(2);
+    expect(grouped.matches).toBe(4);
+    expect(usageCountLabel(grouped.matches, out.capped)).toBe("4+ usages");
+  });
+
   it("is what the popover draws, with the capped flag", () => {
     const popover = readFileSync(new URL("./components/ReferenceUsagesPopover.svelte", import.meta.url), "utf8");
-    expect(popover).toContain("usageCountLabel(grouped.total, capped)");
+    expect(popover).toContain("usageCountLabel(grouped.matches, capped)");
     expect(popover).toContain("usageOverflowLabel(overflow, capped)");
   });
 });

@@ -7,6 +7,7 @@ const path = require("node:path");
 
 const PLUGIN_ROOT = path.resolve(__dirname, "..");
 const SAFE_PATH = "/usr/bin:/bin:/usr/local/bin";
+const BASH = process.env.HERDR_TEST_BASH || "bash";
 
 function makeTmp() {
   return fs.mkdtempSync(path.join(os.tmpdir(), "er-herdr-test-"));
@@ -47,7 +48,7 @@ exit 0
 }
 
 function runBash(scriptName, env = {}, opts = {}) {
-  const result = spawnSync("bash", [path.join(PLUGIN_ROOT, scriptName)], {
+  const result = spawnSync(BASH, [path.join(PLUGIN_ROOT, scriptName)], {
     env: { ...process.env, ...env },
     encoding: "utf8",
     cwd: opts.cwd ?? PLUGIN_ROOT,
@@ -74,6 +75,7 @@ function readErLog(logFile) {
 }
 
 module.exports = {
+  BASH,
   PLUGIN_ROOT,
   SAFE_PATH,
   makeTmp,

@@ -137,7 +137,7 @@ mock.module("$lib/stores/fileTreeCollapse.svelte", () => ({
 let drawnPaths = ["a.ts"];
 const list = {
   selection: {
-    get active() {
+    get hasSelection() {
       return state.selectionActive;
     },
     clear: log("diffSel.clear"),

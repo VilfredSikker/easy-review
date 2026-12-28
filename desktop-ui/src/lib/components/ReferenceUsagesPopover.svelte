@@ -141,7 +141,7 @@
   <div class="flex items-baseline gap-2 px-3 py-1.5 border-b border-hairline bg-ink-870 shrink-0 min-w-0">
     <span class="mono text-xs text-fg truncate">{identifier}</span>
     <span class="text-[11px] text-muted whitespace-nowrap ml-auto">
-      {usageCountLabel(grouped.total, capped)} · {fileCount} {fileCount === 1 ? "file" : "files"}{#if status !== null}<span role="status">{` · ${status}`}</span>{/if}
+      {usageCountLabel(grouped.matches, capped)} · {fileCount} {fileCount === 1 ? "file" : "files"}{#if status !== null}<span role="status">{` · ${status}`}</span>{/if}
     </span>
   </div>
 

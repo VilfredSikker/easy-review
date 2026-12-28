@@ -92,6 +92,7 @@
         reviewed: false,
         compacted: false,
         risk: null,
+        risk_tier: "ai",
         finding_count: 0,
         comment_count: 0,
         question_count: 0,
