@@ -33,6 +33,7 @@ const variants: AppRoute[] = [
     part: "x-svc-stripe",
     edge: "mobile>x-svc-stripe",
     trace: "down",
+    open: "ledger-core",
     lens: "pr",
     pr: "421",
     hide: "Front ends,Outside systems",

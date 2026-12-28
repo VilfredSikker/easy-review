@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/svelte";
 import ArchitectureHarness from "./ArchitectureHarness.svelte";
-import { ledgerCompare, ledgerFiles, ledgerLargeMap, ledgerMap, ledgerOverlay, ledgerPrOverlay } from "$lib/components/repoHome/architecture/archFixture";
+import { ledgerCompare, ledgerFiles, ledgerInside, ledgerLargeMap, ledgerMap, ledgerOverlay, ledgerPrOverlay } from "$lib/components/repoHome/architecture/archFixture";
 import type { ArchOverlay } from "$lib/protocol/generated/ArchOverlay";
 import type { ArchBackend } from "$lib/components/repoHome/architecture/archView.svelte";
 import type { ArchMap } from "$lib/protocol/generated/ArchMap";
@@ -27,7 +27,9 @@ function backend(map: ArchMap, overlay: ArchOverlay = ledgerPrOverlay): ArchBack
               ? { kind: "arch_overlay", ...overlay }
               : key.kind === "arch_files"
                 ? { kind: "arch_files", query: key.query, files: ledgerFiles.filter((file) => file.path.includes(key.query.toLowerCase())), more: false }
-                : undefined;
+                : key.kind === "arch_part" && key.part === ledgerInside.part
+                  ? { kind: "arch_part", ...ledgerInside }
+                  : undefined;
         return value ? { key, version: 1, value } : undefined;
       },
       send: () => Promise.resolve({ changed: [], created: "0" }),
@@ -91,3 +93,9 @@ export const RuntimeMissing: Story = {
 };
 
 export const Extracting: Story = { args: { backend: backend({ ...ledgerMap, extracting: true }) } };
+
+export const InsideAPart: Story = { args: { backend: backend(ledgerMap), start: { open: "ledger-core" } } };
+
+export const InsideAPartFolderSelected: Story = { args: { backend: backend(ledgerMap), start: { open: "ledger-core", part: "ledger-core/posting" } } };
+
+export const InsideAPartLoading: Story = { args: { backend: backend(ledgerMap), start: { open: "payments" } } };

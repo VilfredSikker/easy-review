@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use er_agent::script_run::RuntimeKind;
@@ -12,6 +13,7 @@ use er_protocol as wire;
 use er_store::kinds::arch_map::load_arch_map;
 use er_store::ArtifactStore;
 
+use super::exception::{facts_with_marks, mark_on_purpose, MarkError, Marked};
 use super::{import_arch, ArchError, ArchRunner, ChangeAt, Extracted};
 
 mod change;
@@ -93,6 +95,7 @@ pub fn map_in(store: &ArtifactStore, remote: &str, root: &str, docs: &[PartDoc])
     map.commit = Some(run.commit);
     match ArchFacts::parse(&run.map) {
         Ok(facts) => {
+            let facts = facts_with_marks(facts, Path::new(root));
             map.parts = parts(&facts, docs);
             map.edges = arch::links(&facts).into_iter().map(edge).collect();
             map.layers_declared = arch::layers_declared(&facts);
@@ -151,6 +154,88 @@ fn edge(link: PartLink) -> wire::ArchEdge {
             })
             .collect(),
     }
+}
+
+fn stored_facts(
+    store: &ArtifactStore,
+    remote: &str,
+) -> Option<(String, Result<ArchFacts, String>)> {
+    let slug = er_github::RepoSlug::parse(remote.trim())?;
+    let run = load_arch_map(&slug.owner, &slug.repo, store)?
+        .latest()
+        .cloned()?;
+    let facts = ArchFacts::parse(&run.map).map_err(|error| error.to_string());
+    Some((run.commit, facts))
+}
+
+pub fn arch_inside(remote: &str, root: &str, part: &str) -> wire::ArchInside {
+    inside_in(&er_store::layout::store(), remote, root, part)
+}
+
+pub fn inside_in(store: &ArtifactStore, remote: &str, root: &str, part: &str) -> wire::ArchInside {
+    let mut found = wire::ArchInside {
+        repo: remote.to_string(),
+        root: root.to_string(),
+        part: part.to_string(),
+        ..wire::ArchInside::default()
+    };
+    let Some((commit, facts)) = stored_facts(store, remote) else {
+        return found;
+    };
+    found.commit = Some(commit);
+    let facts = match facts {
+        Ok(facts) => facts,
+        Err(error) => {
+            found.error = Some(format!("The stored map can't be read: {error}"));
+            return found;
+        }
+    };
+    let Some(inside) = arch::inside(&facts, part) else {
+        found.error = Some(format!("{} has no files on the stored map", shown(part)));
+        return found;
+    };
+    let names: BTreeMap<String, String> = arch::parts(&facts)
+        .into_iter()
+        .map(|view| (view.id, view.name))
+        .collect();
+    let layer = |rank: usize| arch::INSIDE_LAYERS[rank].to_string();
+    let wide = |rank: usize| u64::try_from(rank).unwrap_or(u64::MAX);
+    found.folder = inside.folder;
+    found.parts = inside
+        .parts
+        .into_iter()
+        .map(|child| wire::ArchPart {
+            label: child.name,
+            layer: layer(child.rank),
+            rank: wide(child.rank),
+            files: child.files,
+            paths: vec![child.path],
+            doc_id: None,
+            doc_freshness: None,
+            doc_commits_since: None,
+            id: child.id,
+        })
+        .chain(
+            inside
+                .doors
+                .iter()
+                .filter(|door| names.contains_key(&door.id))
+                .map(|door| wire::ArchPart {
+                    label: names.get(&door.id).cloned().unwrap_or_default(),
+                    layer: layer(door.rank),
+                    rank: wide(door.rank),
+                    files: 0,
+                    paths: Vec::new(),
+                    doc_id: None,
+                    doc_freshness: None,
+                    doc_commits_since: None,
+                    id: door.id.clone(),
+                }),
+        )
+        .collect();
+    found.doors = inside.doors.into_iter().map(|door| door.id).collect();
+    found.edges = inside.links.into_iter().map(edge).collect();
+    found
 }
 
 pub fn file_hits(remote: &str, query: &str) -> wire::ArchFiles {
@@ -634,6 +719,34 @@ impl ArchResources {
         }
         held.ran(remote);
         Ok(stored.missed)
+    }
+
+    pub fn mark_on_purpose(
+        &self,
+        store: &ArtifactStore,
+        remote: &str,
+        root: &str,
+        from: &str,
+        to: &str,
+    ) -> Result<Marked, MarkError> {
+        let facts = match stored_facts(store, remote) {
+            Some((_, Ok(facts))) => facts,
+            Some((_, Err(error))) => return Err(MarkError::Unreadable(error)),
+            None => return Err(MarkError::NoMap),
+        };
+        let marked = mark_on_purpose(Path::new(root), &facts, from, to)?;
+        self.held().bump_map(remote);
+        Ok(marked)
+    }
+
+    pub fn mark(
+        &self,
+        remote: &str,
+        root: &str,
+        from: &str,
+        to: &str,
+    ) -> Result<Marked, MarkError> {
+        self.mark_on_purpose(&er_store::layout::store(), remote, root, from, to)
     }
 
     pub fn heads_here(&self, git: &dyn Git, root: &str, heads: &[&str]) -> Vec<bool> {

@@ -35,8 +35,20 @@
     edge?: EdgeRef | null;
     hits?: ReadonlySet<string>;
     onselect?: (target: MapTarget) => void;
+    onopen?: (part: string) => void;
   }
-  const { layout, overlays, resetKey = "", reserveRight = 0, focus = null, part = null, edge = null, hits = new Set(), onselect = () => {} }: Props = $props();
+  const {
+    layout,
+    overlays,
+    resetKey = "",
+    reserveRight = 0,
+    focus = null,
+    part = null,
+    edge = null,
+    hits = new Set(),
+    onselect = () => {},
+    onopen = () => {},
+  }: Props = $props();
 
   const uid = $props.id();
   const DRAG_SLOP = 3;
@@ -104,16 +116,27 @@
     else if (part !== null || edge !== null) onselect(null);
   }
 
+  function opened(event: MouseEvent) {
+    if (!(event.target instanceof Element)) return;
+    const id = event.target.closest<SVGGElement>("[data-part]")?.dataset.part;
+    const tile = id === undefined ? undefined : tiles.find((held) => held.id === id);
+    if (tile && !tile.outside && !tile.door) onopen(tile.id);
+  }
+
   function entered(event: KeyboardEvent, chosen: MapTarget) {
     if (event.key !== "Enter" && event.key !== " ") return;
     event.preventDefault();
     onselect(chosen);
   }
 
+  const tileKind = (tile: TileModel, tone: string) => {
+    if (tile.outside) return "outside";
+    return tile.door ? "door" : tone;
+  };
   const tileClass = (tile: TileModel, tone: string) =>
     [
       "tile",
-      tile.outside ? "outside" : tone,
+      tileKind(tile, tone),
       tile.id === part ? "sel" : "",
       focus && !focus.parts.has(tile.id) ? "dim" : "",
       part === null && edge === null && hits.has(tile.id) ? "hit" : "",
@@ -214,6 +237,7 @@
   onpointerup={released}
   onpointercancel={released}
   onclick={clicked}
+  ondblclick={opened}
   data-testid="arch-graph"
 >
   <svg class="absolute inset-0 h-full w-full {layout.big ? 'big' : ''}" role="img" aria-label="How the parts call each other" data-testid="arch-svg">
@@ -283,10 +307,11 @@
           data-testid="arch-tile"
           data-part={tile.id}
           data-tone={tone}
+          data-door={tile.door ? "true" : null}
           onkeydown={(event) => entered(event, tile.id === part ? null : { part: tile.id })}
         >
           <rect width={tile.w} height={tile.h} rx={tile.outside ? tile.h / 2 : 7} />
-          {#if overlays.docs && !tile.outside}
+          {#if overlays.docs && !tile.outside && !tile.door}
             <line
               class="fresh-bar"
               x1="1.5"
@@ -480,9 +505,14 @@
     stroke: color-mix(in srgb, var(--color-info) 45%, transparent);
     stroke-dasharray: 2 2;
   }
-  .tile.outside rect {
+  .tile.outside rect,
+  .tile.door rect {
     fill: none;
     stroke-dasharray: 4 3;
+  }
+  .tile.door .tile-label {
+    fill: var(--color-fg-2);
+    font-weight: 500;
   }
   .tile-label {
     fill: var(--color-fg);

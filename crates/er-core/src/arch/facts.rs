@@ -178,6 +178,15 @@ impl ArchFacts {
         })
     }
 
+    pub fn add_exceptions(&mut self, model: &str) {
+        let Ok(doc) = serde_json::from_str::<Value>(model) else {
+            return;
+        };
+        let rules = doc.get("rules").unwrap_or(&Value::Null);
+        self.exceptions
+            .extend(list(rules.get("exceptions")).iter().map(exception));
+    }
+
     #[must_use]
     pub fn owner_of(&self, path: &str) -> Option<&str> {
         let routes: Vec<(&str, &[String])> = self

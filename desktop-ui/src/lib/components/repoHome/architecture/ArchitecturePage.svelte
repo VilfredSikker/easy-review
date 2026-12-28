@@ -11,17 +11,19 @@
   import ChangePanel from "./ChangePanel.svelte";
   import ChangeStrip from "./ChangeStrip.svelte";
   import DocsPanel from "./DocsPanel.svelte";
+  import InsidePanel from "./InsidePanel.svelte";
   import MapCanvas, { type MapTarget } from "./MapCanvas.svelte";
   import MapEmpty from "./MapEmpty.svelte";
   import PartPanel from "./PartPanel.svelte";
   import { prChange, releaseChange, staleBehind } from "./archChange";
   import { focusOf, type Link } from "./archFocus";
+  import { insideState } from "./archInside";
   import { layoutMap } from "./archLayout";
   import { lineKey } from "./archRoute";
   import { fileQuery, matches, marked, SEARCH_DEBOUNCE_MS, searchOptions, type OptionGroup } from "./archSearch";
-  import { CLEAR, escapePatch, select, selectEdge, toggled, type MapLens, type ArchState, type Patch } from "./archState";
+  import { CLEAR, escapePatch, leavePart, openPart, select, selectEdge, toggled, type MapLens, type ArchState, type Patch } from "./archState";
   import { BUTTON, BUTTON_PRIMARY } from "./archStyle";
-  import { compareNote, FINDING_CHIP, FINDING_TONE, filesText, legendItems, metaRowCount, nameOf, overlayNote, runtimeHint, staleText, UPWARD } from "./archText";
+  import { compareNote, FINDING_CHIP, INSIDE_LEGEND, FINDING_TONE, filesText, legendItems, metaRowCount, nameOf, overlayNote, runtimeHint, staleText, UPWARD } from "./archText";
   import type { ArchView } from "./archView.svelte";
 
   interface Props {
@@ -39,32 +41,39 @@
   const PANEL_RESERVE = 352;
   const DOT = { error: "var(--color-error)", warning: "var(--color-warning)", info: "var(--color-fg-3)" } as const;
 
-  const map = $derived(view.map);
+  const whole = $derived(view.map);
+  const insideNow = $derived(whole && at.open !== null ? insideState(view.inside(at.open), whole) : null);
+  const opened = $derived(insideNow?.kind === "drawn" ? insideNow.view : null);
+  const map = $derived.by(() => {
+    if (!whole || !opened) return whole;
+    const own = new Set(opened.parts.map((part) => part.id));
+    return { ...whole, parts: [...opened.parts, ...whole.parts.filter((part) => !own.has(part.id))], edges: opened.edges, findings: [] };
+  });
   const overlay = $derived(view.overlay);
   const compare = $derived(view.compare);
   const drawn = $derived(overlay?.available && !overlay.extracting && !overlay.error ? overlay : null);
   const shownCompare = $derived(compare && !compare.extracting && !compare.error ? compare : null);
   const change = $derived.by(() => {
-    if (!map) return null;
+    if (!map || at.open !== null) return null;
     if (drawn) return prChange(drawn, map);
     return shownCompare ? releaseChange(shownCompare, map) : null;
   });
   const overlays = $derived({ change, docs: view.docs });
-  const layout = $derived(
-    map
-      ? layoutMap({
-          parts: change ? [...map.parts, ...change.extraParts] : map.parts,
-          edges: map.edges,
-          findings: map.findings,
-          addedEdges: change?.newCalls,
-          addedBypasses: change?.breaks.filter((held) => held.rule === "bypass").map((held) => held.edge),
-          goneEdges: change?.goneCalls,
-          metaRows: metaRowCount(overlays),
-          hide: at.hide,
-          layersDeclared: map.layersDeclared,
-        })
-      : null,
-  );
+  const layout = $derived.by(() => {
+    if (!map) return null;
+    if (opened) return layoutMap({ parts: opened.parts, edges: opened.edges, findings: [], doors: opened.doors });
+    return layoutMap({
+      parts: change ? [...map.parts, ...change.extraParts] : map.parts,
+      edges: map.edges,
+      findings: map.findings,
+      addedEdges: change?.newCalls,
+      addedBypasses: change?.breaks.filter((held) => held.rule === "bypass").map((held) => held.edge),
+      goneEdges: change?.goneCalls,
+      metaRows: metaRowCount(overlays),
+      hide: at.hide,
+      layersDeclared: map.layersDeclared,
+    });
+  });
   const unfetched = $derived(at.lens === "pr" && at.pr !== null ? (map?.prs.find((choice) => choice.number === at.pr && !choice.available) ?? null) : null);
   const behind = $derived(map && at.lens === "pr" ? staleBehind(drawn, map) : null);
   let dismissed = $state<string | null>(null);
@@ -115,7 +124,7 @@
     return out;
   });
   const lens = $derived(lenses.some((item) => item.lens === at.lens) ? at.lens : "map");
-  const legend = $derived(legendItems(lens, upwardKind));
+  const legend = $derived(opened ? INSIDE_LEGEND : legendItems(lens, upwardKind));
   const chosenPr = $derived(at.pr !== null && map?.prs.some((choice) => choice.number === at.pr) ? String(at.pr) : "");
   const notes = $derived(
     [
@@ -152,7 +161,7 @@
 
   function choose(next: MapLens) {
     if (next === lens) return;
-    onchange({ ...CLEAR, lens: next, pr: next === "pr" ? (at.pr ?? view.firstPr()) : null });
+    onchange({ ...CLEAR, open: null, lens: next, pr: next === "pr" ? (at.pr ?? view.firstPr()) : null });
     if (next === "release") void view.askCompare();
   }
 
@@ -163,6 +172,7 @@
 
   function selected(target: MapTarget) {
     if (target === null) onchange(CLEAR);
+    else if ("part" in target && opened?.doors.has(target.part)) onchange(leavePart(target.part));
     else if ("part" in target) onchange(select(target.part));
     else onchange(selectEdge(target.edge));
   }
@@ -183,7 +193,8 @@
     searching = false;
     search?.blur();
     const layer = map?.parts.find((part) => part.id === id)?.layer;
-    onchange({ ...select(id), q: "", ...(layer !== undefined && at.hide.includes(layer) ? { hide: at.hide.filter((held) => held !== layer) } : {}) });
+    const own = opened?.parts.some((part) => part.id === id && !opened.doors.has(id)) ?? false;
+    onchange({ ...select(id), open: own ? at.open : null, q: "", ...(layer !== undefined && at.hide.includes(layer) ? { hide: at.hide.filter((held) => held !== layer) } : {}) });
   }
 
   function searchKey(event: KeyboardEvent) {
@@ -348,7 +359,7 @@
       {/if}
     </div>
 
-    {#if layout && layout.layers.length > 0}
+    {#if layout && layout.layers.length > 0 && at.open === null}
       <div class="flex flex-wrap items-center gap-1.5 border-b border-line px-3.5 py-1.5 text-[12px] text-muted" data-testid="arch-chips">
         <span>Layers</span>
         {#each layout.layers as layer (layer)}
@@ -414,18 +425,40 @@
               <p class="m-0 text-[12.5px] text-fg-3">Repo Home does not fetch. Open the PR once and its head comes down with it; the map then reads it.</p>
               <button type="button" class={BUTTON_PRIMARY} onclick={() => onopenpr(unfetched.number)}>Open PR #{unfetched.number}</button>
             </div>
+          {:else if insideNow && insideNow.kind !== "drawn"}
+            <div class="mx-auto flex max-w-[360px] flex-col items-center gap-2.5 p-5 pt-16 text-center" data-testid="arch-inside-state" data-state={insideNow.kind}>
+              <p class="m-0 text-[12.5px] text-fg-3">
+                {#if insideNow.kind === "loading"}Reading inside {nameOf(at.open ?? "", map)}…{:else if insideNow.kind === "failed"}{insideNow.text}{:else}{nameOf(
+                    at.open ?? "",
+                    map,
+                  )} has no folders or files to draw.{/if}
+              </p>
+              <button type="button" class={BUTTON} onclick={() => onchange(leavePart(at.open))}>Back to all parts</button>
+            </div>
           {:else if layout && layout.bands.length > 0}
             <MapCanvas
               {layout}
               {overlays}
-              resetKey={`${lens}|${at.hide.join(",")}|${at.full}`}
+              resetKey={`${lens}|${at.hide.join(",")}|${at.full}|${at.open ?? ""}`}
               reserveRight={at.full && panelShown ? PANEL_RESERVE : 0}
               {focus}
               part={selectedPart}
               edge={selectedCall ? at.edge : null}
               {hits}
               onselect={selected}
+              onopen={(id) => onchange(openPart(id))}
             />
+            {#if opened}
+              <div
+                class="absolute top-2.5 left-3 z-10 flex items-center gap-1.5 rounded-[7px] border border-border bg-surface/95 px-2.5 py-[3px] text-[12.5px] text-fg-3"
+                data-testid="arch-crumbs"
+                data-map-control
+              >
+                <button type="button" class="hover:text-fg" onclick={() => onchange(leavePart())}>All parts</button>
+                <span aria-hidden="true">›</span>
+                <span class="font-semibold text-fg">{opened.label}</span>
+              </div>
+            {/if}
             {#if lens === "pr" && overlay?.extracting}
               <div
                 class="pointer-events-none absolute top-1/2 left-1/2 z-10 -translate-x-1/2 -translate-y-1/2 rounded-md bg-bg/85 px-3 py-1.5 text-[12.5px] text-fg-3"
@@ -490,9 +523,31 @@
         data-floating={at.full}
       >
         {#if selectedCall}
-          <CallPanel call={selectedCall} {map} {change} {onchange} {onopenpr} />
+          <CallPanel
+            call={selectedCall}
+            {map}
+            {change}
+            {onchange}
+            {onopenpr}
+            onmark={change === null && at.open === null ? (from, to) => view.markOnPurpose(from, to) : null}
+            marked={view.marked === `${selectedCall.from}>${selectedCall.to}`}
+          />
         {:else if selectedPart !== null && layout}
-          <PartPanel id={selectedPart} {map} calls={layout.calls} {change} trace={at.trace} {docHref} {draftHref} {onchange} {onopenpr} />
+          <PartPanel
+            id={selectedPart}
+            {map}
+            calls={layout.calls}
+            {change}
+            trace={at.trace}
+            {docHref}
+            {draftHref}
+            {onchange}
+            {onopenpr}
+            onopen={opened ? null : (id) => onchange(openPart(id))}
+            inside={opened !== null}
+          />
+        {:else if opened}
+          <InsidePanel view={opened} onleave={() => onchange(leavePart())} />
         {:else if change}
           <ChangePanel {map} {change} overlay={drawn} {onchange} {onopenpr} />
         {:else if lens === "docs"}

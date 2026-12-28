@@ -80,7 +80,7 @@ function changeBadges(tile: TileModel, change: MapChange | null): Badge[] {
 }
 
 export function tileBadges(tile: TileModel, overlays: Overlays): Badge[] {
-  if (tile.outside) return [];
+  if (tile.outside || tile.door) return [];
   const badges = changeBadges(tile, overlays.change);
   if (overlays.docs) badges.push(tile.freshness ? FRESHNESS[tile.freshness] : NO_DOC);
   return badges;
@@ -98,6 +98,7 @@ export interface TileMeta {
 
 export function tileMeta(tile: TileModel, overlays: Overlays): TileMeta {
   if (tile.outside) return { rows: [{ text: "outside system", tone: null }], title: "outside system" };
+  if (tile.door) return { rows: [{ text: "outside this part", tone: null }], title: "outside this part" };
   const badges = tileBadges(tile, overlays);
   if (badges.length > 0) {
     return { rows: badges.map((badge) => ({ text: badge.short, tone: badge.tone })), title: badges.map((badge) => badge.text).join(", ") };
@@ -327,3 +328,8 @@ export function legendItems(lens: MapLens, upward: Upward | null = null): Legend
       ];
   }
 }
+
+export const INSIDE_LEGEND: readonly LegendItem[] = [
+  { mark: "dash", color: "var(--color-muted)", text: "Outside this part, the way in and out" },
+  { mark: "line", color: "var(--color-muted)", text: "Imports, thicker for more references" },
+];

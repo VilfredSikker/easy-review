@@ -983,6 +983,29 @@ pub(crate) fn gitignored_paths(
     .unwrap_or_default()
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RepoText {
+    Missing,
+    TooBig,
+    Text(String),
+}
+
+pub fn read_repo_text(repo_root: &str, rel_path: &str, max_bytes: u64) -> Result<RepoText> {
+    let path = join_within(repo_root, rel_path)?;
+    let meta = match std::fs::metadata(&path) {
+        Ok(meta) if meta.is_file() => meta,
+        Ok(_) => return Ok(RepoText::Missing),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(RepoText::Missing),
+        Err(error) => return Err(error).with_context(|| format!("Failed to read {rel_path}")),
+    };
+    if meta.len() > max_bytes {
+        return Ok(RepoText::TooBig);
+    }
+    std::fs::read_to_string(&path)
+        .map(RepoText::Text)
+        .with_context(|| format!("Failed to read {rel_path}"))
+}
+
 pub fn read_watched_file_content(repo_root: &str, rel_path: &str) -> Result<Option<String>> {
     let full_path = join_within(repo_root, rel_path)?;
     let bytes = std::fs::read(&full_path)

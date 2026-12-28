@@ -118,7 +118,7 @@ fn slug(name: &str) -> String {
     }
 }
 
-fn gone(lines: u64, non_functional: u64) -> bool {
+pub(super) fn gone(lines: u64, non_functional: u64) -> bool {
     lines > 0 && non_functional >= lines
 }
 

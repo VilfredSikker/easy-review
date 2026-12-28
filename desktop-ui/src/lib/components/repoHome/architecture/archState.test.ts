@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { archRoute, archState, CLEAR, EMPTY_STATE, escapePatch, parseEdge, patched, replacesHistory, select, selectEdge, toggled } from "./archState";
+import { archRoute, archState, CLEAR, EMPTY_STATE, escapePatch, leavePart, openPart, parseEdge, patched, replacesHistory, select, selectEdge, toggled } from "./archState";
 
 describe("archState", () => {
   it("reads every param of the map page", () => {
@@ -9,6 +9,7 @@ describe("archState", () => {
       part: "api",
       edge: null,
       trace: "down",
+      open: null,
       lens: "pr",
       pr: 421,
       hide: ["Front ends", "Outside systems"],
@@ -40,6 +41,9 @@ describe("archState", () => {
   it("round-trips through a route", () => {
     const state = archState({ edge: "web>api", lens: "pr", pr: "421", hide: "Storage", only: "central_part", q: "web", full: "1" });
     expect(archState(archRoute("ledger", state))).toEqual(state);
+    const inside = archState({ part: "ledger-core/posting", open: "ledger-core" });
+    expect(inside).toMatchObject({ part: "ledger-core/posting", open: "ledger-core" });
+    expect(archState(archRoute("ledger", inside))).toEqual(inside);
     expect(archRoute("ledger", EMPTY_STATE)).toEqual({ to: "repo", project: "ledger", page: "architecture" });
   });
 });
@@ -61,6 +65,12 @@ describe("patched", () => {
     const full = { ...EMPTY_STATE, full: true };
     expect(patched(full, select("api")).full).toBe(true);
     expect(patched(full, { ...CLEAR, lens: "docs" }).full).toBe(true);
+  });
+
+  it("drops the selection when the opened part changes, unless the patch picks one", () => {
+    expect(patched(at, openPart("ledger-core"))).toMatchObject({ open: "ledger-core", part: null, trace: null });
+    expect(patched({ ...at, open: "ledger-core" }, leavePart("api"))).toMatchObject({ open: null, part: "api" });
+    expect(patched({ ...at, open: "ledger-core" }, { q: "web" })).toMatchObject({ open: "ledger-core", part: "api" });
   });
 
   it("forgets the PR when the lens leaves it", () => {
@@ -86,6 +96,13 @@ describe("replacesHistory", () => {
 });
 
 describe("escapePatch", () => {
+  it("closes the selection, then the opened part, then full screen", () => {
+    const deep = { ...EMPTY_STATE, full: true, open: "ledger-core", part: "ledger-core/posting" };
+    expect(escapePatch(deep)).toEqual(CLEAR);
+    expect(escapePatch(patched(deep, CLEAR))).toEqual({ open: null });
+    expect(escapePatch(patched(patched(deep, CLEAR), { open: null }))).toEqual({ full: false });
+  });
+
   it("clears the selection first, then leaves full screen, then has nothing to close", () => {
     const full = { ...EMPTY_STATE, full: true, part: "api" };
     expect(escapePatch(full)).toEqual(CLEAR);

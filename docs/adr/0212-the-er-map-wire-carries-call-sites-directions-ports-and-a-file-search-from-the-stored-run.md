@@ -4,6 +4,8 @@ _Area: desktop-protocol._
 
 _Amends ADRs 0130 and 0158._
 
+_Amended by ADR 0214: the wire also carries a part's inside and the command that marks a call on purpose._
+
 ## Context
 
 The architecture explorer (the design for Repo Home's Architecture page) needs

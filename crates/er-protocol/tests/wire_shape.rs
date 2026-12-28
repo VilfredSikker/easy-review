@@ -970,6 +970,14 @@ fn the_repo_home_keys_are_keyed_by_remote_and_root() -> serde_json::Result<()> {
         r#"{"kind":"arch_files","remote":"northwind/ledger","root":"/r","query":"refund"}"#,
     )?;
     assert_wire(
+        &ResourceKey::ArchPart {
+            remote: "northwind/ledger".into(),
+            root: "/r".into(),
+            part: "ledger-core".into(),
+        },
+        r#"{"kind":"arch_part","remote":"northwind/ledger","root":"/r","part":"ledger-core"}"#,
+    )?;
+    assert_wire(
         &ResourceKey::RepoFindings {
             remote: "northwind/ledger".into(),
         },
@@ -984,7 +992,7 @@ fn the_repo_home_keys_are_keyed_by_remote_and_root() -> serde_json::Result<()> {
 #[test]
 fn the_empty_repo_home_resources_are_tagged_by_their_key() -> serde_json::Result<()> {
     use er_protocol::{
-        Activity, ArchFiles, ArchMap, ArchOverlay, Knowledge, RepoFindings, RepoHead,
+        Activity, ArchFiles, ArchInside, ArchMap, ArchOverlay, Knowledge, RepoFindings, RepoHead,
     };
     assert_wire(
         &Resource::Knowledge(Box::<Knowledge>::default()),
@@ -1005,6 +1013,10 @@ fn the_empty_repo_home_resources_are_tagged_by_their_key() -> serde_json::Result
     assert_wire(
         &Resource::ArchFiles(ArchFiles::default()),
         r#"{"kind":"arch_files","query":"","files":[],"more":false}"#,
+    )?;
+    assert_wire(
+        &Resource::ArchPart(Box::<ArchInside>::default()),
+        r#"{"kind":"arch_part","repo":"","root":"","part":"","commit":null,"error":null,"folder":"","parts":[],"doors":[],"edges":[]}"#,
     )?;
     assert_wire(
         &Resource::RepoFindings(RepoFindings::default()),
@@ -1093,6 +1105,14 @@ fn the_repo_home_commands_are_tagged_and_camel_cased() -> serde_json::Result<()>
             other_ref: "origin/release/v1.0.0".into(),
         },
         r#"{"kind":"compare_arch","root":"/r","otherRef":"origin/release/v1.0.0"}"#,
+    )?;
+    assert_wire(
+        &Command::MarkArchException {
+            root: "/r".into(),
+            from: "mobile".into(),
+            to: "x-svc-stripe".into(),
+        },
+        r#"{"kind":"mark_arch_exception","root":"/r","from":"mobile","to":"x-svc-stripe"}"#,
     )?;
     assert_wire(
         &Command::RefreshKnowledge {

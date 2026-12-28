@@ -4,9 +4,10 @@ use std::sync::{Arc, PoisonError};
 use er_protocol::{ArchPrChoice, ErError, ErErrorKind, Resource, ResourceKey};
 use er_service::app_records::sidebar::PrInfo;
 use er_service::app_records::SidebarOwner;
+use er_service::arch::exception::MarkError;
 use er_service::arch::resource::{
-    arch_map, file_hits, overlay_point, overlay_target, release_here, CompareError, OverlayKey,
-    PartDoc, PrTip, PrTipOwned, Wake,
+    arch_inside, arch_map, file_hits, overlay_point, overlay_target, release_here, CompareError,
+    OverlayKey, PartDoc, PrTip, PrTipOwned, Wake,
 };
 use er_service::arch::ArchError;
 
@@ -104,6 +105,14 @@ pub fn files(desktop: &DesktopState, remote: &str, root: &str, query: &str) -> (
     let version = files_version(desktop, remote, root);
     let found = file_hits(remote, query);
     (version, Resource::ArchFiles(found))
+}
+
+pub fn inside(desktop: &DesktopState, remote: &str, root: &str, part: &str) -> (u64, Resource) {
+    let version = files_version(desktop, remote, root);
+    (
+        version,
+        Resource::ArchPart(Box::new(arch_inside(remote, root, part))),
+    )
 }
 
 pub fn files_version(desktop: &DesktopState, remote: &str, root: &str) -> u64 {
@@ -220,6 +229,22 @@ fn import_error(error: ArchError) -> ErError {
         kind,
         message: error.to_string(),
     }
+}
+
+pub fn mark(desktop: &DesktopState, root: &str, from: &str, to: &str) -> Result<(), ErError> {
+    let remote = remote_of(desktop, root)?;
+    desktop
+        .arch
+        .mark(&remote, root, from, to)
+        .map_err(|error| ErError {
+            kind: match error {
+                MarkError::NoMap | MarkError::NotOnMap { .. } => ErErrorKind::NotFound,
+                MarkError::TooBig(_) | MarkError::Shape(_) => ErErrorKind::Invalid,
+                MarkError::Unreadable(_) | MarkError::Write(_) => ErErrorKind::Refused,
+            },
+            message: error.to_string(),
+        })?;
+    Ok(())
 }
 
 pub fn compare(desktop: &DesktopState, root: &str, other_ref: &str) -> Result<(), ErError> {
