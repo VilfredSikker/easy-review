@@ -225,10 +225,6 @@ fn split_words(text: &str) -> Option<Vec<String>> {
     quote.is_none().then_some(words)
 }
 
-pub fn open_editor(repo_root: &str, file_path: &Path, line: usize) -> anyhow::Result<()> {
-    EditorCommand::from_env(repo_root, file_path, line).spawn()
-}
-
 #[cfg(unix)]
 pub fn spawn_deferred_removal_sh(script: &str) -> std::io::Result<()> {
     Command::new("sh")

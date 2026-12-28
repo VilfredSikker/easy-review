@@ -361,16 +361,33 @@ pub fn detect_dev_url(repo_root: String) -> Result<Option<String>, ErError> {
         ("Cargo.toml", detect_dev_url_from_cargo),
     ];
     for (name, read) in readers {
-        let manifest = root.join(name);
-        if !manifest.exists() {
+        let Some(text) = read_manifest(&root.join(name)) else {
             continue;
-        }
-        let text = std::fs::read_to_string(&manifest).map_err(failed)?;
+        };
         if let Some(url) = read(&text) {
             return Ok(Some(url));
         }
     }
     Ok(None)
+}
+
+const MANIFEST_READ_CAP: u64 = 1024 * 1024;
+
+fn read_manifest(path: &std::path::Path) -> Option<String> {
+    use std::io::Read;
+    if !std::fs::symlink_metadata(path).ok()?.file_type().is_file() {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)
+        .ok()?
+        .take(MANIFEST_READ_CAP + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    if bytes.len() as u64 > MANIFEST_READ_CAP {
+        return None;
+    }
+    String::from_utf8(bytes).ok()
 }
 
 fn no_session(session_id: &str) -> ErError {
@@ -524,6 +541,44 @@ mod tests {
             detected(tmp.path()).as_deref(),
             Some("http://localhost:8000")
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_linked_or_unreadable_manifest_names_nothing_and_hands_on() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::os::unix::fs::symlink("/dev/zero", tmp.path().join("package.json")).unwrap();
+        std::fs::write(tmp.path().join("pyproject.toml"), [0xff, 0xfe, 0x00]).unwrap();
+        write(
+            tmp.path(),
+            "Cargo.toml",
+            "[dependencies]\nrocket = \"0.5\"\n",
+        );
+        assert_eq!(
+            detected(tmp.path()).as_deref(),
+            Some("http://localhost:8000")
+        );
+
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::create_dir(tmp.path().join("pyproject.toml")).unwrap();
+        write(
+            tmp.path(),
+            "Cargo.toml",
+            "[dependencies]\nleptos = \"0.7\"\n",
+        );
+        assert_eq!(
+            detected(tmp.path()).as_deref(),
+            Some("http://localhost:3000")
+        );
+    }
+
+    #[test]
+    fn a_manifest_over_the_cap_is_not_read() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut body = String::from("[dependencies]\nrocket = \"0.5\"\n");
+        body.push_str(&"#".repeat(MANIFEST_READ_CAP as usize));
+        write(tmp.path(), "Cargo.toml", &body);
+        assert_eq!(detected(tmp.path()), None);
     }
 
     #[test]

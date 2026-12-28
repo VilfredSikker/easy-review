@@ -433,8 +433,8 @@ fn the_pr_sweep_starts_once_setup_holds_the_app_handle() {
         "the sweep starts after the handle is stored"
     );
     assert_eq!(
-        source.matches("pr_sweep").count(),
-        2,
+        source.matches("spawn(pr_sweep)").count(),
+        1,
         "the sweep starts once"
     );
     assert!(
