@@ -221,24 +221,10 @@ export interface LegendItem {
   text: string;
 }
 
-export interface FindingLook {
-  title: string;
-  tone: "error" | "warning" | "info";
-  strong: "text-error" | "text-warning" | "text-fg";
-}
-
-export function findingLook(finding: Pick<ArchFinding, "kind" | "checkFirst" | "edge" | "declared">): FindingLook {
-  if (finding.kind === "layering" && finding.edge) {
-    return finding.declared
-      ? { title: UPWARD.breaks.chip, tone: "error", strong: "text-error" }
-      : { title: UPWARD.points.chip, tone: "warning", strong: "text-warning" };
-  }
-  return { title: findingTitle(finding.kind, finding.checkFirst), tone: FINDING_TONE[finding.kind], strong: finding.kind === "port_bypass" ? "text-error" : "text-fg" };
-}
-
 export function findingText(finding: ArchFinding, map: Named, within = false): string {
-  if (finding.kind === "layering" && finding.edge)
+  if (finding.kind === "layering" && finding.edge) {
     return upwardText(finding.declared ? "breaks" : "points", nameOf(finding.edge.from, map), nameOf(finding.edge.to, map), within);
+  }
   if (finding.kind !== "port_bypass" || !finding.edge || !finding.port) return finding.summary;
   return `${nameOf(finding.edge.from, map)} reaches ${nameOf(finding.edge.to, map)} without going through ${nameOf(finding.port, map)}, its declared port.`;
 }
@@ -284,6 +270,21 @@ export const UPWARD: Readonly<Record<Upward, UpwardText>> = {
     flag: "makes a call that points up a layer",
   },
 };
+
+export interface FindingLook {
+  title: string;
+  tone: "error" | "warning" | "info";
+  strong: "text-error" | "text-warning" | "text-fg";
+}
+
+export function findingLook(finding: Pick<ArchFinding, "kind" | "checkFirst" | "edge" | "declared">): FindingLook {
+  if (finding.kind === "layering" && finding.edge) {
+    return finding.declared
+      ? { title: UPWARD.breaks.chip, tone: "error", strong: "text-error" }
+      : { title: UPWARD.points.chip, tone: "warning", strong: "text-warning" };
+  }
+  return { title: findingTitle(finding.kind, finding.checkFirst), tone: FINDING_TONE[finding.kind], strong: finding.kind === "port_bypass" ? "text-error" : "text-fg" };
+}
 
 export function upwardText(upward: Upward, from: string, to: string, within = false): string {
   if (within) return `${from} sits deeper inside than ${to}, so this import points back toward the entry. Folders inside a part have no declared layers, so it breaks no rule.`;

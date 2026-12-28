@@ -62,8 +62,9 @@
   const overlays = $derived({ change, docs: view.docs });
   const layout = $derived.by(() => {
     if (!map) return null;
-    if (opened)
+    if (opened) {
       return layoutMap({ parts: opened.parts, edges: opened.edges, findings: opened.findings, doors: opened.doors, systems: map.systems, layersDeclared: map.layersDeclared });
+    }
     return layoutMap({
       parts: change ? [...map.parts, ...change.extraParts] : map.parts,
       edges: map.edges,
