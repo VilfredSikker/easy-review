@@ -38,6 +38,10 @@ export const BypassSelected: Story = { args: { backend: backend(ledgerMap), star
 
 export const OnlyPortBypasses: Story = { args: { backend: backend(ledgerMap), start: { only: ["port_bypass"], hide: ["Front ends"] } } };
 
+export const FullScreen: Story = { args: { backend: backend(ledgerLargeMap), start: { full: true, part: "reconciliation" } } };
+
+export const FullScreenNothingSelected: Story = { args: { backend: backend(ledgerMap), start: { full: true } } };
+
 export const LargeMap: Story = { args: { backend: backend(ledgerLargeMap), start: { q: "recon" } } };
 
 export const PrLens: Story = { args: { backend: backend(ledgerMap), start: { lens: "pr", pr: 421, part: "payments" } } };

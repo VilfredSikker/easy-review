@@ -37,6 +37,7 @@ async function open(map: object = ledgerMap, extra: Partial<FakeScenario> = {}, 
 }
 
 const tile = (id: string) => page.locator(`[data-testid="arch-tile"][data-part="${id}"]`);
+const sidebars = () => page.locator('aside:not([data-testid="arch-panel"])').count();
 const metaRows = (id: string) => tile(id).getByTestId("arch-tile-meta").allTextContents();
 const fetched = async (kind: string) =>
   (await app.backend()).requests.filter((request) => request.cmd === "er_fetch" && request.kinds.includes(kind)).length;
@@ -262,6 +263,46 @@ describe("repo architecture page", () => {
     await page.waitForURL(server.url("/repo/ledger/architecture"));
     await page.keyboard.press("Escape");
     await page.waitForFunction(() => !location.pathname.includes("/architecture"));
+    expect(app.errors).toEqual([]);
+  }, 60_000);
+
+  it("goes full screen, floats the panel beside a selection and closes the selection before full screen on Escape", async () => {
+    await open();
+    expect(await sidebars()).toBe(1);
+    await page.getByTestId("arch-full-enter").click();
+    await page.waitForURL(server.url("/repo/ledger/architecture?full=1"));
+    expect(await page.getByTestId("repo-home-header").count()).toBe(0);
+    expect(await page.getByTestId("repo-page-links").count()).toBe(0);
+    expect(await sidebars()).toBe(0);
+    expect(await page.getByTestId("arch-full-title").textContent()).toContain("northwind/ledger");
+    expect(await page.getByTestId("arch-panel").isVisible()).toBe(false);
+
+    await tile("api").click();
+    await page.waitForURL(server.url("/repo/ledger/architecture/api?full=1"));
+    const panel = page.getByTestId("arch-panel");
+    expect(await panel.isVisible()).toBe(true);
+    expect(await panel.getAttribute("data-floating")).toBe("true");
+    const shown = await panel.boundingBox();
+    const zoom = await page.getByTestId("arch-zoom").boundingBox();
+    expect(zoom!.x + zoom!.width).toBeLessThan(shown!.x);
+    const api = await tile("api").boundingBox();
+    expect(api!.x + api!.width).toBeLessThan(shown!.x);
+
+    await page.keyboard.press("Escape");
+    await page.waitForURL(server.url("/repo/ledger/architecture?full=1"));
+    expect(await panel.isVisible()).toBe(false);
+    await page.keyboard.press("Escape");
+    await page.waitForURL(server.url("/repo/ledger/architecture"));
+    await page.getByTestId("repo-home-header").waitFor();
+    expect(await sidebars()).toBe(1);
+
+    await page.keyboard.press("f");
+    await page.waitForURL(server.url("/repo/ledger/architecture?full=1"));
+    await page.getByTestId("arch-full-exit").click();
+    await page.waitForURL(server.url("/repo/ledger/architecture"));
+    await page.goBack();
+    await page.waitForURL(server.url("/repo/ledger/architecture?full=1"));
+    expect(await page.getByTestId("repo-page-links").count()).toBe(0);
     expect(app.errors).toEqual([]);
   }, 60_000);
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { exec, parse_route_id, resolve_route } from "../../../node_modules/@sveltejs/kit/src/utils/routing.js";
 import { decode_pathname } from "../../../node_modules/@sveltejs/kit/src/utils/url.js";
-import { href, parseRoute, reviewPageAvailable, routeIdOf, routeShowsBrowser, type AppRoute, type RepoPage, type TabPage } from "./routes";
+import { href, parseRoute, reviewPageAvailable, routeIdOf, routeIsFullScreen, routeShowsBrowser, type AppRoute, type RepoPage, type TabPage } from "./routes";
 
 const TAB_PAGES: TabPage[] = ["overview", "tour", "diff", "log", "export", "agent-output"];
 const REPO_PAGES: RepoPage[] = ["overview", "architecture", "knowledge", "memory", "analytics", "activity", "setup"];
@@ -38,6 +38,7 @@ const variants: AppRoute[] = [
     hide: "Front ends,Outside systems",
     only: "port_bypass",
     q: "ledger & #2",
+    full: "1",
   },
 ];
 
@@ -95,6 +96,16 @@ describe("reviewPageAvailable", () => {
 
   it("always offers the Overview, which is a page of its own", () => {
     expect(reviewPageAvailable("overview", null)).toBe(true);
+  });
+});
+
+describe("routeIsFullScreen", () => {
+  it("holds only for the architecture page with full=1", () => {
+    expect(routeIsFullScreen({ to: "repo", project: "ledger", page: "architecture", full: "1" })).toBe(true);
+    expect(routeIsFullScreen({ to: "repo", project: "ledger", page: "architecture" })).toBe(false);
+    expect(routeIsFullScreen({ to: "repo", project: "ledger", page: "knowledge", full: "1" })).toBe(false);
+    expect(routeIsFullScreen({ to: "inbox" })).toBe(false);
+    expect(routeIsFullScreen(null)).toBe(false);
   });
 });
 

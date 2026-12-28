@@ -1,7 +1,11 @@
 <script lang="ts">
   import type { Attachment } from "svelte/attachments";
   import type { ArchFindingKind } from "$lib/protocol/generated/ArchFindingKind";
+  import { repoHomeTitle } from "$lib/repoHomeModel";
+  import { projectColorVar, projectMonogram, projectTileInk } from "$lib/sidebarModel";
   import { registerRepoEscape } from "$lib/stores/keyboard";
+  import { sessionResource } from "$lib/stores/sessionResource.svelte";
+  import { themeByName } from "$lib/themes";
   import ArchFindings from "./ArchFindings.svelte";
   import CallPanel from "./CallPanel.svelte";
   import MapCanvas, { type MapTarget } from "./MapCanvas.svelte";
@@ -10,7 +14,7 @@
   import { layoutMap } from "./archLayout";
   import { lineKey } from "./archRoute";
   import { matches, marked, searchParts } from "./archSearch";
-  import { CLEAR, hasSelection, select, selectEdge, toggled, type ArchLens, type ArchState, type Patch } from "./archState";
+  import { CLEAR, escapePatch, select, selectEdge, toggled, type ArchLens, type ArchState, type Patch } from "./archState";
   import { BUTTON } from "./archStyle";
   import { compareNote, FINDING_CHIP, FINDING_TONE, legendItems, metaRowCount, overlayNote, runtimeHint } from "./archText";
   import type { ArchView } from "./archView.svelte";
@@ -20,10 +24,12 @@
     state: ArchState;
     onchange: (patch: Patch) => void;
     docHref?: (id: string) => string;
+    project?: { name: string; remote?: string | null } | null;
   }
-  const { view, state: at, onchange, docHref = () => "#" }: Props = $props();
+  const { view, state: at, onchange, docHref = () => "#", project = null }: Props = $props();
 
   const KINDS: readonly ArchFindingKind[] = ["port_bypass", "layering", "unreferenced_folder", "central_part"];
+  const PANEL_RESERVE = 352;
   const DOT = { error: "var(--color-error)", warning: "var(--color-warning)", info: "var(--color-fg-3)" } as const;
 
   const map = $derived(view.map);
@@ -97,6 +103,9 @@
   const found = $derived(searchParts(searchable, query));
   const listed = $derived(searching && query.trim() !== "");
 
+  const theme = $derived(themeByName(sessionResource.theme));
+  const panelShown = $derived(!at.full || selectedCall !== null || selectedPart !== null);
+
   function choose(next: ArchLens) {
     if (next === lens) return;
     onchange({ ...CLEAR, lens: next, pr: next === "pr" ? (at.pr ?? view.firstPr()) : null });
@@ -150,16 +159,19 @@
   }
 
   function keyed(event: KeyboardEvent) {
-    if (event.key !== "/" || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || typing(event.target)) return;
+    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || typing(event.target)) return;
+    if (event.key !== "/" && event.key !== "f" && event.key !== "F") return;
     if (document.querySelector("[data-modal]")) return;
     event.preventDefault();
-    search?.focus();
+    if (event.key === "/") search?.focus();
+    else onchange({ full: !at.full });
   }
 
   const escapes: Attachment = () => {
     registerRepoEscape(() => {
-      if (!hasSelection(at)) return false;
-      onchange(CLEAR);
+      const patch = escapePatch(at);
+      if (patch === null) return false;
+      onchange(patch);
       return true;
     });
     return () => registerRepoEscape(null);
@@ -184,6 +196,16 @@
     <p class="m-0 p-6 text-[13px] text-muted">Loading the er Map…</p>
   {:else}
     <div class="flex min-h-11 flex-wrap items-center gap-2 border-b border-line px-3.5 py-1.5">
+      {#if at.full && project}
+        <span class="mr-1 flex items-center gap-2 text-[13px] font-semibold text-fg" data-testid="arch-full-title">
+          <span
+            class="grid h-[18px] w-[18px] shrink-0 place-items-center rounded-[5px] text-[10px] font-bold"
+            style="background:{projectColorVar(project.name)};color:{projectTileInk(theme, project.name)}"
+            aria-hidden="true">{projectMonogram(project.name)}</span
+          >
+          {repoHomeTitle(project)}
+        </span>
+      {/if}
       <div class="flex gap-0.5 rounded-[7px] bg-card p-0.5" role="group" aria-label="Lens" data-testid="arch-lenses">
         {#each lenses as item (item.lens)}
           <button type="button" class={lensClass(lens === item.lens)} aria-pressed={lens === item.lens} onclick={() => choose(item.lens)}
@@ -256,6 +278,14 @@
           </div>
         {/if}
       </div>
+      <span class="flex-1"></span>
+      {#if at.full}
+        <button type="button" class={BUTTON} title="Exit full screen (Esc)" onclick={() => onchange({ full: false })} data-testid="arch-full-exit"
+          >Exit full screen <kbd class="ml-1 rounded border border-border bg-surface px-1 font-mono text-[10.5px] text-muted">Esc</kbd></button
+        >
+      {:else}
+        <button type="button" class={BUTTON} title="Full screen (F)" onclick={() => onchange({ full: true })} data-testid="arch-full-enter">⤢ Full screen</button>
+      {/if}
     </div>
 
     {#if layout && layout.layers.length > 0}
@@ -318,7 +348,8 @@
             <MapCanvas
               {layout}
               {overlays}
-              resetKey={`${lens}|${at.hide.join(",")}`}
+              resetKey={`${lens}|${at.hide.join(",")}|${at.full}`}
+              reserveRight={at.full && panelShown ? PANEL_RESERVE : 0}
               {focus}
               part={selectedPart}
               edge={selectedCall ? at.edge : null}
@@ -344,11 +375,21 @@
               {item.text}
             </span>
           {/each}
-          <span class="ml-auto truncate text-muted" title="Drag to pan, scroll to zoom, 0 fit, / find">Drag to pan, scroll to zoom, <kbd>0</kbd> fit, <kbd>/</kbd> find</span>
+          <span class="ml-auto truncate text-muted" title="Drag to pan, scroll to zoom, 0 fit, / find, F full screen"
+            >Drag to pan, scroll to zoom, <kbd>0</kbd> fit, <kbd>/</kbd> find, <kbd>F</kbd> full screen</span
+          >
         </div>
       </div>
 
-      <aside class="flex w-[340px] flex-none flex-col gap-3.5 overflow-auto border-l border-line bg-surface px-4 py-3.5" aria-label="Details" data-testid="arch-panel">
+      <aside
+        class="flex w-[340px] flex-none flex-col gap-3.5 overflow-auto bg-surface px-4 py-3.5 {at.full
+          ? 'absolute top-3 right-3 bottom-10 z-20 rounded-[10px] border border-border shadow-[0_12px_40px_rgb(0_0_0/0.65)]'
+          : 'border-l border-line'}"
+        class:hidden={!panelShown}
+        aria-label="Details"
+        data-testid="arch-panel"
+        data-floating={at.full}
+      >
         {#if selectedCall}
           <CallPanel call={selectedCall} {map} overlay={drawn} {onchange} />
         {:else if selectedPart !== null && layout}

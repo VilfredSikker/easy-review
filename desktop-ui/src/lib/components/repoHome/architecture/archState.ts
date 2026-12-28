@@ -18,9 +18,10 @@ export interface ArchState {
   hide: string[];
   only: ArchFindingKind[];
   q: string;
+  full: boolean;
 }
 
-export const EMPTY_STATE: ArchState = { part: null, edge: null, trace: null, lens: "map", pr: null, hide: [], only: [], q: "" };
+export const EMPTY_STATE: ArchState = { part: null, edge: null, trace: null, lens: "map", pr: null, hide: [], only: [], q: "", full: false };
 
 const LENSES: readonly ArchLens[] = ["pr", "release", "docs"];
 const KINDS: readonly ArchFindingKind[] = ["layering", "central_part", "port_bypass", "unreferenced_folder"];
@@ -39,14 +40,14 @@ function list(text: string | undefined): string[] {
   return text ? [...new Set(text.split(",").filter((item) => item !== ""))] : [];
 }
 
-export function archState(route: Pick<RepoRoute, "part" | "edge" | "trace" | "lens" | "pr" | "hide" | "only" | "q">): ArchState {
+export function archState(route: Pick<RepoRoute, "part" | "edge" | "trace" | "lens" | "pr" | "hide" | "only" | "q" | "full">): ArchState {
   const edge = parseEdge(route.edge);
   const part = edge ? null : (route.part ?? null);
   const trace = part !== null && (route.trace === "down" || route.trace === "up") ? route.trace : null;
   const lens = LENSES.find((held) => held === route.lens) ?? "map";
   const pr = lens === "pr" && route.pr && /^\d+$/.test(route.pr) ? Number(route.pr) : null;
   const only = list(route.only).filter((kind): kind is ArchFindingKind => KINDS.includes(kind as ArchFindingKind));
-  return { part, edge, trace, lens, pr, hide: list(route.hide), only, q: route.q ?? "" };
+  return { part, edge, trace, lens, pr, hide: list(route.hide), only, q: route.q ?? "", full: route.full === "1" };
 }
 
 export function archRoute(project: string, state: ArchState): RepoRoute {
@@ -61,6 +62,7 @@ export function archRoute(project: string, state: ArchState): RepoRoute {
   if (state.hide.length > 0) route.hide = state.hide.join(",");
   if (state.only.length > 0) route.only = state.only.join(",");
   if (state.q !== "") route.q = state.q;
+  if (state.full) route.full = "1";
   return route;
 }
 
@@ -95,4 +97,9 @@ export function toggled<T>(items: readonly T[], item: T): T[] {
 
 export function hasSelection(state: ArchState): boolean {
   return state.part !== null || state.edge !== null;
+}
+
+export function escapePatch(state: ArchState): Patch | null {
+  if (hasSelection(state)) return CLEAR;
+  return state.full ? { full: false } : null;
 }

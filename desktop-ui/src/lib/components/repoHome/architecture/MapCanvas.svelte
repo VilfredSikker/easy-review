@@ -29,13 +29,14 @@
     layout: MapLayout;
     overlays: Overlays;
     resetKey?: string;
+    reserveRight?: number;
     focus?: Focus | null;
     part?: string | null;
     edge?: EdgeRef | null;
     hits?: ReadonlySet<string>;
     onselect?: (target: MapTarget) => void;
   }
-  const { layout, overlays, resetKey = "", focus = null, part = null, edge = null, hits = new Set(), onselect = () => {} }: Props = $props();
+  const { layout, overlays, resetKey = "", reserveRight = 0, focus = null, part = null, edge = null, hits = new Set(), onselect = () => {} }: Props = $props();
 
   const uid = $props.id();
   const DRAG_SLOP = 3;
@@ -55,18 +56,28 @@
   let drag = $state<{ x: number; y: number; camera: Camera; panning: boolean } | null>(null);
   let shownTarget = $state<string | null>(null);
   let panned = false;
+  let fits = $state(0);
+  let heldReserve: { key: string; fits: number; reserve: number } | null = null;
 
   const view = $derived({ width, height });
+  const visible = $derived({ width: Math.max(0, width - reserveRight), height });
   const fitKey = $derived(`${resetKey}|${layout.bounds.x},${layout.bounds.y},${layout.bounds.width},${layout.bounds.height}`);
-  const fitted = $derived(fitCamera(layout.bounds, view));
+  // ADR 0211
+  const fitReserve = $derived.by(() => {
+    const key = fitKey;
+    const at = fits;
+    if (heldReserve === null || heldReserve.key !== key || heldReserve.fits !== at) heldReserve = { key, fits: at, reserve: reserveRight };
+    return heldReserve.reserve;
+  });
+  const fitted = $derived(fitCamera(layout.bounds, view, fitReserve));
   const floor = $derived(Math.min(MIN_ZOOM, fitted.k));
   const tiles = $derived(layout.bands.flatMap((band) => band.tiles));
   const targetId = $derived(part ?? edge?.from ?? null);
   const aimed = $derived(targetId === null ? undefined : tiles.find((tile) => tile.id === targetId));
   const targetKey = $derived(aimed ? `${fitKey}|${aimed.id}` : null);
   const base = $derived(moved !== null && moved.key === fitKey ? moved.camera : fitted);
-  const camera = $derived(aimed && targetKey !== shownTarget ? bringIntoView(base, { x: aimed.x, y: aimed.y, width: aimed.w, height: aimed.h }, view) : base);
-  const mini = $derived(minimap(layout.bounds, camera, view));
+  const camera = $derived(aimed && targetKey !== shownTarget ? bringIntoView(base, { x: aimed.x, y: aimed.y, width: aimed.w, height: aimed.h }, visible) : base);
+  const mini = $derived(minimap(layout.bounds, camera, visible));
   const edgeId = $derived(edge ? lineKey(edge.from, edge.to) : null);
 
   function move(next: Camera) {
@@ -76,6 +87,7 @@
 
   function fit() {
     moved = null;
+    fits += 1;
     shownTarget = targetKey;
   }
 
@@ -152,15 +164,15 @@
     if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || typing(event.target)) return;
     if (document.querySelector("[data-modal]")) return;
     if (event.key === "0") fit();
-    else if (event.key === "+" || event.key === "=") move(zoomStep(camera, view, 1, floor));
-    else if (event.key === "-") move(zoomStep(camera, view, -1, floor));
+    else if (event.key === "+" || event.key === "=") move(zoomStep(camera, visible, 1, floor));
+    else if (event.key === "-") move(zoomStep(camera, visible, -1, floor));
     else return;
     event.preventDefault();
   }
 
   function jumped(event: MouseEvent & { currentTarget: SVGSVGElement }) {
     const box = event.currentTarget.getBoundingClientRect();
-    move(centreAt(camera, minimapToWorld(mini, { x: event.clientX - box.left, y: event.clientY - box.top }), view));
+    move(centreAt(camera, minimapToWorld(mini, { x: event.clientX - box.left, y: event.clientY - box.top }), visible));
   }
 
   const lineStroke = (line: LineModel) => {
@@ -276,17 +288,17 @@
     </g>
   </svg>
 
-  <div class="absolute right-3 top-3 flex items-center overflow-hidden rounded-md border border-border bg-surface text-[12px] text-fg-2" data-map-control>
-    <button type="button" class="border-r border-border px-2.5 py-1 hover:bg-hover" title="Zoom out (-)" aria-label="Zoom out" onclick={() => move(zoomStep(camera, view, -1, floor))}>−</button>
+  <div class="absolute top-3 flex items-center overflow-hidden rounded-md border border-border bg-surface text-[12px] text-fg-2" style:right="{reserveRight + 12}px" data-map-control>
+    <button type="button" class="border-r border-border px-2.5 py-1 hover:bg-hover" title="Zoom out (-)" aria-label="Zoom out" onclick={() => move(zoomStep(camera, visible, -1, floor))}>−</button>
     <span class="min-w-12 border-r border-border px-2 text-center font-mono text-[11px] text-fg-3" data-testid="arch-zoom">{zoomPercent(camera)}</span>
-    <button type="button" class="border-r border-border px-2.5 py-1 hover:bg-hover" title="Zoom in (+)" aria-label="Zoom in" onclick={() => move(zoomStep(camera, view, 1, floor))}>+</button>
+    <button type="button" class="border-r border-border px-2.5 py-1 hover:bg-hover" title="Zoom in (+)" aria-label="Zoom in" onclick={() => move(zoomStep(camera, visible, 1, floor))}>+</button>
     <button type="button" class="px-2.5 py-1 hover:bg-hover" title="Fit to screen (0)" onclick={fit} data-testid="arch-fit">Fit</button>
   </div>
 
   {#if !mini.whole}
     <div
-      class="absolute bottom-3 right-3 overflow-hidden rounded-lg border border-border bg-surface/90"
-      style="width:{MINI.width}px;height:{MINI.height}px"
+      class="absolute bottom-3 overflow-hidden rounded-lg border border-border bg-surface/90"
+      style="width:{MINI.width}px;height:{MINI.height}px;right:{reserveRight + 12}px"
       data-map-control
       data-testid="arch-minimap"
     >

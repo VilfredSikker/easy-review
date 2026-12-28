@@ -31,7 +31,7 @@
   import { RouteFollower } from "$lib/nav/routeFollower";
   import { ScrollMemory, setScrollMemory } from "$lib/nav/scrollMemory";
   import { TourNormaliser, setTourNormaliser } from "$lib/pages/tourNormaliser";
-  import { routeShowsBrowser } from "$lib/nav/routes";
+  import { routeIsFullScreen, routeShowsBrowser } from "$lib/nav/routes";
   import { createBackend, setBackend } from "$lib/backend/backend";
   import { RepoSetupPanel, setRepoSetupPanel } from "$lib/repoSetupPanel.svelte";
   import { bootLog } from "$lib/devlog/bootLog";
@@ -195,6 +195,7 @@
   const browserConcealed = $derived(!routeShowsBrowser(route) || !browser.open);
   const isSettingsView = $derived(route?.to === "settings");
   const showDiff = $derived(!isSettingsView && browserLayout !== "fullscreen");
+  const showSidebar = $derived(showDiff && !routeIsFullScreen(route));
   const showPage = $derived(isSettingsView || browserLayout !== "fullscreen");
 
   let heldSplitRatio = $state<number | null>(null);
@@ -286,7 +287,7 @@
       <TabStrip onSelect={openTab} noneActive={route?.to === "repo"} onToggleRightCollapse={rightRail.toggle} rightCollapsed={rightRail.collapsed} />
 
       <div class="flex-1 flex min-h-0 relative">
-        {#if showDiff}
+        {#if showSidebar}
           <LeftSidebar collapsed={!layoutPanels.left} />
         {/if}
 

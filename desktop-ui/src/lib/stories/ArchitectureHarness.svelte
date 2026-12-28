@@ -24,5 +24,5 @@
 </script>
 
 <div class="flex h-screen flex-col bg-bg">
-  <ArchitecturePage {view} state={shown} onchange={change} />
+  <ArchitecturePage {view} state={shown} onchange={change} project={{ name: "ledger", remote: "northwind/ledger" }} />
 </div>
