@@ -18,7 +18,7 @@ The TUI holds one `ServiceHost`
 actor and one app registry, each started on first use.
 
 - **The read path is in-process.** Each frame reads the active tab's
-  published `TabContent` and draws its sections with the engine types they
+  published `TabContent` and draws its sections with the er-core types they
   hold. A value phase 5 computes on the server (reviewed counts, thread
   ordering, the findings projection, job rows) comes from the same
   er-service builder the desktop's resources call, once per section
@@ -68,8 +68,8 @@ actor and one app registry, each started on first use.
   watch walks the whole tree; see the amendment below. A test holds a load on a gated git port and
   bounds each key's frame.
 - The lint gate's `er::front_end_deps` keeps the front ends' manifests to
-  er-service and er-protocol among workspace crates, so a new engine call has
-  to pass a reviewed service function.
+  er-service and er-protocol among workspace crates, so a new call into er-core
+  or an adapter has to go through er-service.
 - A write guard (`crates/er-tui/tests/writes.rs`) fails on a module that
   calls a write it names: the git and GitHub ports, er-github, er-store
   and `std::fs`. It exempts `crates/er-tui/src/service/session.rs`'s save,

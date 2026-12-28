@@ -27,7 +27,7 @@ allowed so a decision can still be found from the code that depends on it.
 **The budget reached `{}`, so the `comments-check` script went, and the comment gate alone guards comments.** The script predated the ban and failed on a comment that cited the change which produced it: a review-finding code, a plan step, a tracker number, a release merge, or the desktop's removed App and its build flag. Once the gate is a plain ban, the only comment left in code is a bare ADR pointer, which none of those tokens can match, so the script could no longer fail.
 
 - **The gate reads every root the script read, and more.** The script scanned `crates`, `desktop-ui/src` and `scripts`; the gate's roots include all three.
-- **The gate skips `fixtures` directories, and the script did not.** A comment in a fixture is test data, not code, so neither the ban nor the citation rule applies to it.
+- **The gate skips `fixtures` and `generated` directories, and the script did not.** A comment in a fixture is test data, not code, and a generated file's header is written by its generator, so neither the ban nor the citation rule applies to them.
 
 ## What the gate reads (2026-12-27)
 

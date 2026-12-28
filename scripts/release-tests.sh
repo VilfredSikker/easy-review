@@ -405,14 +405,15 @@ File.write("#{dir}/cache-with", "#{cache["with"]["packages"]}|#{cache["with"]["v
 RB
   apt_dir="$work/apt"
   mkdir -p "$apt_dir/bin"
-  ruby "$work/apt-steps.rb" "$root/.github/actions/tauri-linux-deps/action.yml" "$apt_dir"
+  check "the composite action's apt steps can be read" \
+    ruby "$work/apt-steps.rb" "$root/.github/actions/tauri-linux-deps/action.yml" "$apt_dir"
   cat >"$apt_dir/bin/sudo" <<'SH'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$APT_LOG"
 SH
   cat >"$apt_dir/bin/pkg-config" <<'SH'
 #!/usr/bin/env bash
-[ -s "$APT_LOG" ]
+[ -z "${STILL_MISSING:-}" ] && [ -s "$APT_LOG" ]
 SH
   chmod +x "$apt_dir/bin/sudo" "$apt_dir/bin/pkg-config"
   apt_keys_on_image_and_packages() {
@@ -436,6 +437,15 @@ SH
     [ "$(cat "$apt_dir/log")" = "restored" ]
   }
   check "a restored apt cache installs nothing" apt_skips_install_on_a_hit
+  apt_reports_libraries_still_missing() {
+    : >"$apt_dir/log"
+    local output
+    if output="$(PATH="$apt_dir/bin:$PATH" APT_LOG="$apt_dir/log" PACKAGES="x" STILL_MISSING=1 "$shell" -e "$apt_dir/fallback.sh" 2>&1)"; then
+      return 1
+    fi
+    printf '%s\n' "$output" | grep -q '^::error::'
+  }
+  check "an install that leaves the libraries missing fails with an error" apt_reports_libraries_still_missing
 
   cat >"$work/herdr.rb" <<'RB'
 require "yaml"
