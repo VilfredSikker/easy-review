@@ -29,6 +29,8 @@
   const SORTS: { value: RiskQueueSort; label: string; hint: string }[] = [
     { value: "risk", label: "risk", hint: "Risk level, highest first" },
     { value: "churn", label: "churn", hint: "Added + deleted lines, most first" },
+    { value: "recent", label: "recent", hint: "Last change on disk, newest first" },
+    { value: "size", label: "size", hint: "File size on disk, largest first" },
     { value: "status", label: "status", hint: "Added, deleted, renamed, then other files" },
     { value: "findings", label: "findings", hint: "Finding count, most first" },
     { value: "comments", label: "comments", hint: "Comments + questions, most first" },

@@ -5,6 +5,8 @@
   import { pageView } from "$lib/stores/pageView.svelte";
   import { inboxResource } from "$lib/stores/inboxResource.svelte";
   import { riskResource, settingsResource } from "$lib/stores/settingsResource.svelte";
+  import { errorText } from "$lib/stores/settingsAdapter";
+  import type { ConfigPatch } from "$lib/protocol/generated/ConfigPatch";
   import type { ReviewSettingsChange } from "$lib/stores/projectsAdapter";
   import { projectsResource } from "$lib/stores/projectsResource.svelte";
   import type { ConfigFieldValue, SettingsTab } from "$lib/pageTypes";
@@ -128,24 +130,31 @@
     }
   }
 
-  async function send(key: string, value: ConfigFieldValue): Promise<boolean> {
+  async function patch(key: string, value: ConfigFieldValue): Promise<void> {
     validateText(key, value);
     try {
       await settingsResource.patch(key, value);
-      return true;
     } catch (e) {
-      app.showToast("error", `apply_config_patch: ${e}`);
-      return false;
+      app.showToast("error", `apply_config_patch: ${errorText(e)}`);
     }
   }
 
-  async function patch(key: string, value: ConfigFieldValue): Promise<void> {
-    await send(key, value);
+  async function patchAll(patches: ConfigPatch[]): Promise<void> {
+    try {
+      await settingsResource.patchAll(patches);
+    } catch (e) {
+      app.showToast("error", `apply_config_patches: ${errorText(e)}`);
+    }
   }
 
-  async function editRiskRule(edit: string): Promise<RiskRuleRow[] | null> {
-    if (!(await send(RISK_RULE_PATCH_KEY, edit))) return null;
-    return loadRisk();
+  async function editRiskRule(edit: string): Promise<string | null> {
+    try {
+      await settingsResource.patch(RISK_RULE_PATCH_KEY, edit);
+    } catch (e) {
+      return errorText(e);
+    }
+    await loadRisk();
+    return null;
   }
 
   async function proposeRiskRules() {
@@ -295,6 +304,7 @@
             {focusUninstall}
             onuninstallfocused={() => (focusUninstall = false)}
             onpatch={patch}
+            onpatchall={patchAll}
             ontest={() => void sendTestNotification()}
           />
         {:else if activeTab === "ai"}

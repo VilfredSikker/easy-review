@@ -158,9 +158,22 @@ describe("TasksAdapter", () => {
     expect([...logs.keys()].sort()).toEqual(["review:1", "tour:2"]);
     const shown = tasks.overlay(raw);
     expect(shown.agent_commands?.map((c) => c.name)).toEqual(["review", "tour"]);
+    expect(shown.agent_commands?.[0]).toMatchObject({ started_at_ms: 1, finished_at_ms: null });
     expect(shown.agent_log?.map((l) => l.text)).toEqual(["host", "host"]);
     const elsewhere = tasks.overlay({ ...raw, tabs: [{ ...active, branch: "other" }] } as unknown as PageView);
     expect(elsewhere.agent_commands).toEqual([]);
+  });
+
+  it("gives an agent command the finish time its task carries", () => {
+    const done = { ...TASK, status: "done", started_at_ms: 1_000, finished_at_ms: 4_000 };
+    const { tasks } = adapter(undefined, { ...HELD, tasks: [done] } as Resource);
+    const raw = {
+      tabs: [{ is_active: true, repo_root: "/repo", branch: "feature", pr_number: null, remote: null }],
+      branch: "feature",
+    } as unknown as PageView;
+    expect(tasks.overlay(raw).agent_commands).toEqual([
+      { name: "review", status: "done", error: null, started_at_ms: 1_000, finished_at_ms: 4_000 },
+    ]);
   });
 
   it("drops the log of a task jobs no longer lists", async () => {

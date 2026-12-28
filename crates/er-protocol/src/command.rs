@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::settings::{
-    ConfigFieldValue, ModelUpsert, ProviderUpsert, ReviewModelGroups, UninstallOptions,
+    ConfigFieldValue, ConfigPatch, ModelUpsert, ProviderUpsert, ReviewModelGroups, UninstallOptions,
 };
 use crate::{
     ArenaPlan, BrowserAnnotationAnchor, BrowserAnnotationPage, BrowserDraftTarget, KnowledgeEdit,
@@ -30,6 +30,9 @@ pub enum Command {
     ApplyConfigPatch {
         key: String,
         value: ConfigFieldValue,
+    },
+    ApplyConfigPatches {
+        patches: Vec<ConfigPatch>,
     },
     SetReviewFlowModels {
         groups: ReviewModelGroups,

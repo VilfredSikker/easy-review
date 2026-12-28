@@ -32,11 +32,11 @@ export const Declared: Story = {
       { path: "src/plates/picker.ts", tier: "ai", rule: { key: "src/**", label: "Application logic", source: "project" } },
       { path: "README", tier: "ai", rule: null },
     ],
-    onedit: async () => rules,
+    onedit: async () => null,
     onpropose: noop,
   },
 };
 
 export const Empty: Story = {
-  args: { repo: "lab-agents", rules: [], defaultTier: "ai", files: [], onedit: async () => [], onpropose: noop },
+  args: { repo: "lab-agents", rules: [], defaultTier: "ai", files: [], onedit: async () => null, onpropose: noop },
 };

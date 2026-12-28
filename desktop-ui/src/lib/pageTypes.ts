@@ -107,6 +107,8 @@ export interface FileView {
   cache_key: string;
   delta_key?: string;
   hunks_omitted?: boolean;
+  modified_at_ms?: number;
+  size_bytes?: number;
 }
 
 export interface RelatedFileRef {
@@ -711,6 +713,8 @@ export interface AgentCommandStatus {
   name: string;
   status: string;
   error?: string | null;
+  started_at_ms?: number | null;
+  finished_at_ms?: number | null;
 }
 
 export interface AgentLogEntry {

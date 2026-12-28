@@ -120,9 +120,9 @@ pub use reviewed::{PaintedView, TabReviewed};
 pub use risk::{MatchedRiskRule, Risk, RiskFile, RiskRule, RiskRuleSource, RiskTier};
 pub use session::{AppUpdate, Panel, Panels, Reviewer, Session, WatchStatus};
 pub use settings::{
-    AiModel, AiProvider, ConfigFieldValue, ConfigHubField, DisplayConfig, FeatureFlags,
-    ModelUpsert, ProviderUpsert, ReviewModelGroups, ReviewModelRef, Settings, SettingsRows,
-    UninstallOptions, UninstallPreview, UninstallTarget,
+    AiModel, AiProvider, ConfigFieldValue, ConfigHubField, ConfigPatch, DisplayConfig,
+    FeatureFlags, ModelUpsert, ProviderUpsert, ReviewModelGroups, ReviewModelRef, Settings,
+    SettingsRows, UninstallOptions, UninstallPreview, UninstallTarget,
 };
 pub use setup::{
     RepoSetup, RepoSetupInstruction, RepoSetupInstructionStatus, RepoSetupMemory, RepoSetupPlan,

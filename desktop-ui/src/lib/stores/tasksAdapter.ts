@@ -138,7 +138,13 @@ export class TasksAdapter {
     const commands: AgentCommandStatus[] = [];
     for (const task of painted) {
       if (!commands.some((c) => c.name === task.kind)) {
-        commands.push({ name: task.kind, status: task.status, error: task.error ?? null });
+        commands.push({
+          name: task.kind,
+          status: task.status,
+          error: task.error ?? null,
+          started_at_ms: task.started_at_ms,
+          finished_at_ms: task.finished_at_ms,
+        });
       }
     }
     const log = painted.flatMap((task) => this.deps.logs.get(task.id) ?? []);

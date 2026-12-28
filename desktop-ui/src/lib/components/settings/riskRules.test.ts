@@ -4,7 +4,6 @@ import {
   draftProblem,
   fileWindow,
   removeRuleEdit,
-  ruleLanded,
   setRuleEdit,
   tierLabel,
   type RiskRuleDraft,
@@ -63,12 +62,6 @@ describe("risk rule drafts", () => {
     const edit = JSON.parse(removeRuleEdit(rule("*.lock", "user"), "er"));
     expect(edit).toEqual({ source: "user", repo: "er", pattern: "*.lock" });
     expect("tier" in edit).toBe(false);
-  });
-
-  it("detects a write the engine refused", () => {
-    expect(ruleLanded([rule("db/**")], draft())).toBe(true);
-    expect(ruleLanded([], draft())).toBe(false);
-    expect(ruleLanded([rule("db/**", "project", "low")], draft())).toBe(false);
   });
 });
 

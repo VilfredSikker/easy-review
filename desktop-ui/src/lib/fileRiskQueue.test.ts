@@ -39,6 +39,20 @@ describe("riskQueueRows", () => {
     ]);
   });
 
+  it("orders by last change and by size when the diff knows them, unknown files last", () => {
+    const stamped = [
+      file("a.rs", 2, 1, { modified_at_ms: 1_000, size_bytes: 900 }),
+      file("b.rs", 40, 10, { modified_at_ms: 3_000, size_bytes: 100 }),
+      file("c.rs", 5, 5),
+    ];
+    expect(riskQueueRows(risks, stamped, "recent").map((r) => r.path)).toEqual(["b.rs", "a.rs", "c.rs"]);
+    expect(riskQueueRows(risks, stamped, "size").map((r) => r.path)).toEqual(["a.rs", "b.rs", "c.rs"]);
+    const row = riskQueueRows(risks, stamped, "path")[0];
+    expect([row.modifiedAtMs, row.sizeBytes]).toEqual([1_000, 900]);
+    const orphan = riskQueueRows([risk("gone.rs", "high")], [], "recent")[0];
+    expect([orphan.modifiedAtMs, orphan.sizeBytes]).toEqual([null, null]);
+  });
+
   it("orders by path when asked", () => {
     expect(riskQueueRows(risks, files, "path").map((r) => r.path)).toEqual([
       "a.rs",

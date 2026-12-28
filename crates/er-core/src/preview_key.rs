@@ -43,10 +43,17 @@ fn fingerprint(value: impl Hash) -> String {
     format!("{:016x}", h.finish())
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DiskStat {
+    pub modified: SystemTime,
+    pub size: u64,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PreviewStamps {
     pub mtimes: HashMap<String, SystemTime>,
     pub blob_ids: HashMap<String, String>,
+    pub on_disk: HashMap<String, DiskStat>,
 }
 
 pub struct StampSource<'a> {

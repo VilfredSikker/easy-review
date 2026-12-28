@@ -812,6 +812,39 @@ fn the_diff_resource_keeps_the_mtime_order() {
 }
 
 #[test]
+fn the_diff_resource_carries_the_mtime_and_size_only_for_files_on_disk() {
+    let file = |path: &str| er_core::diff::DiffFile {
+        path: path.to_string(),
+        status: er_git::FileStatus::Modified,
+        hunks: Vec::new(),
+        adds: 1,
+        dels: 0,
+        compacted: false,
+        raw_hunk_count: 0,
+        similarity: None,
+    };
+    let mut loaded = loaded_tab("/repo");
+    loaded
+        .diff
+        .set_files(vec![file("ledger.rs"), file("gone.rs")]);
+    loaded.diff.meta_mut().stamps.on_disk = HashMap::from([(
+        "ledger.rs".to_string(),
+        er_core::preview_key::DiskStat {
+            modified: std::time::UNIX_EPOCH + Duration::from_millis(1_700_000_000_123),
+            size: 4096,
+        },
+    )]);
+    let content = crate::content::TabContent::from_loaded(TabKey::next(), *loaded, 1);
+    let rows = crate::diff_resource(&content, &crate::DiffInputs::default()).files;
+    let stat = |path: &str| {
+        let row = rows.iter().find(|row| row.path == path).expect("listed");
+        (row.modified_at_ms, row.size_bytes)
+    };
+    assert_eq!(stat("ledger.rs"), (Some(1_700_000_000_123), Some(4096)));
+    assert_eq!(stat("gone.rs"), (None, None));
+}
+
+#[test]
 fn the_diff_resource_names_both_pr_heads() {
     let pr_tab = |mode: DiffMode, remote: bool| {
         let mut loaded = loaded_tab("/repo");

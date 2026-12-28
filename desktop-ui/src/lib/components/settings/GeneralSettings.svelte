@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { ConfigFieldValue, ConfigHubField } from "$lib/pageTypes";
+  import type { ConfigPatch } from "$lib/protocol/generated/ConfigPatch";
   import SettingsSection from "./SettingsSection.svelte";
   import SettingsRow from "./SettingsRow.svelte";
   import FieldRows from "./FieldRows.svelte";
@@ -17,10 +18,11 @@
     focusUninstall: boolean;
     onuninstallfocused: () => void;
     onpatch: (key: string, value: ConfigFieldValue) => Promise<void>;
+    onpatchall: (patches: ConfigPatch[]) => Promise<void>;
     ontest: () => void;
   }
 
-  const { fields, warnings, testBusy, focusUninstall, onuninstallfocused, onpatch, ontest }: Props = $props();
+  const { fields, warnings, testBusy, focusUninstall, onuninstallfocused, onpatch, onpatchall, ontest }: Props = $props();
 
   const byKey = $derived(fieldMap(fields));
   const theme = $derived.by(() => {
@@ -48,7 +50,7 @@
   </SettingsSection>
 {/if}
 
-<InboxSettings {fields} {testBusy} {onpatch} {ontest} />
+<InboxSettings {fields} {testBusy} {onpatch} {onpatchall} {ontest} />
 
 {#each rest as section, i (section.title ?? `untitled-${i}`)}
   <SettingsSection title={section.title ?? "Other"}>

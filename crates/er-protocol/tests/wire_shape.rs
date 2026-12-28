@@ -1,7 +1,7 @@
 use er_protocol::{
     Ack, AvailableBranches, AvailablePrs, Branch, Branches, BrowserLayout, BrowserNav,
-    BrowserNavFailure, BrowserView, Command, ConfigFieldValue, ErError, ErErrorKind, Inbox,
-    InboxItem, InboxTarget, ModelUpsert, Notice, NoticeLevel, Panel, Panels, PrRow, Project,
+    BrowserNavFailure, BrowserView, Command, ConfigFieldValue, ConfigPatch, ErError, ErErrorKind,
+    Inbox, InboxItem, InboxTarget, ModelUpsert, Notice, NoticeLevel, Panel, Panels, PrRow, Project,
     ProjectPrs, ProjectReviewSettingsPatch, Projects, Prs, Resource, ResourceChanged, ResourceKey,
     ResourceVersion, ScopeStat, TabDiff, TabKey, TabKind, TabRow, TabView, Tabs, UninstallOptions,
     Versioned, Worktree, Worktrees,
@@ -200,6 +200,21 @@ fn a_settings_command_is_tagged_and_camel_cased() -> serde_json::Result<()> {
             value: ConfigFieldValue::Number(3),
         },
         r#"{"kind":"apply_config_patch","key":"agent.max_concurrent_reviews","value":3}"#,
+    )?;
+    assert_wire(
+        &Command::ApplyConfigPatches {
+            patches: vec![
+                ConfigPatch {
+                    key: "inbox.show.ci_failed".into(),
+                    value: ConfigFieldValue::Bool(false),
+                },
+                ConfigPatch {
+                    key: "inbox.notify.ci_failed".into(),
+                    value: ConfigFieldValue::Bool(false),
+                },
+            ],
+        },
+        r#"{"kind":"apply_config_patches","patches":[{"key":"inbox.show.ci_failed","value":false},{"key":"inbox.notify.ci_failed","value":false}]}"#,
     )?;
     assert_wire(
         &Command::UpsertAiModel {

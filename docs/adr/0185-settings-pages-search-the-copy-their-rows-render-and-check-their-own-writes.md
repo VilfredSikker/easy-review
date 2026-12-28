@@ -2,6 +2,8 @@
 
 _Area: front-ends._
 
+_Amended by ADR 0219: a refused risk rule edit now answers with its reason, so the page no longer reads the table back, and the Inbox group switches send one batch patch._
+
 ## Context
 
 Settings in the desktop is a set of tabs whose rows sit several components deep under hand-built layouts, with a search box over all of them. Its writes go to the settings actor as patches. The actor publishes a write before its save lands and rolls it back if the file refuses it (ADR 0069). A patch that was accepted therefore says nothing about whether the value is now in effect, and the reply carries no reason for a refusal.
