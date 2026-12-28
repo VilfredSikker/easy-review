@@ -26,6 +26,19 @@ const variants: AppRoute[] = [
   { to: "repo", project: PROJECT, page: "activity", trigger: "automatic", area: "map", run: "run-1" },
   { to: "repo", project: PROJECT, page: "knowledge", doc: "storage-layer", filter: "aging" },
   { to: "repo", project: PROJECT, page: "memory", show: "rejected" },
+  {
+    to: "repo",
+    project: PROJECT,
+    page: "architecture",
+    part: "x-svc-stripe",
+    edge: "mobile>x-svc-stripe",
+    trace: "down",
+    lens: "pr",
+    pr: "421",
+    hide: "Front ends,Outside systems",
+    only: "port_bypass",
+    q: "ledger & #2",
+  },
 ];
 
 function visit(path: string, routeId: string) {
@@ -55,6 +68,13 @@ describe("route round trip", () => {
 
   it("writes the filter for the knowledge page only", () => {
     expect(href({ to: "repo", project: "ledger", page: "memory", filter: "aging" }, resolve_route)).toBe("/repo/ledger/memory");
+  });
+
+  it("writes the map's params for the architecture page only", () => {
+    expect(href({ to: "repo", project: "ledger", page: "knowledge", lens: "pr", q: "web" }, resolve_route)).toBe("/repo/ledger/knowledge");
+    expect(href({ to: "repo", project: "ledger", page: "architecture", part: "api", lens: "pr", pr: "421" }, resolve_route)).toBe(
+      "/repo/ledger/architecture/api?lens=pr&pr=421",
+    );
   });
 
   it("is null for a route the app does not know and for a bad tab", () => {

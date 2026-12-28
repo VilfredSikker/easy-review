@@ -4,7 +4,7 @@ import type { ArchMap } from "$lib/protocol/generated/ArchMap";
 import type { ArchOverlay } from "$lib/protocol/generated/ArchOverlay";
 import type { Freshness } from "$lib/protocol/generated/Freshness";
 import type { PillTone } from "$lib/pillTone";
-import type { TileModel } from "./archLayout";
+import { outsideLabel, type TileModel } from "./archLayout";
 
 export interface Badge {
   text: string;
@@ -133,4 +133,81 @@ export function compareNote(compare: ArchCompare | null, release: string, asked:
   if (!compare) return asked ? `Extracting ${release}…` : null;
   if (compare.extracting) return `Extracting ${compare.otherRef}…`;
   return compare.error;
+}
+
+export const FINDING_CHIP: Readonly<Record<ArchFindingKind, string>> = {
+  port_bypass: "Skips a port",
+  layering: "Goes up a layer",
+  central_part: "Central part",
+  unreferenced_folder: "Unreferenced folder",
+};
+
+export const FINDING_TONE: Readonly<Record<ArchFindingKind, "error" | "warning" | "info">> = {
+  port_bypass: "error",
+  layering: "info",
+  central_part: "info",
+  unreferenced_folder: "warning",
+};
+
+export function referencesText(count: number): string {
+  return count === 1 ? "1 reference" : `${count} references`;
+}
+
+export function partsText(count: number): string {
+  return count === 1 ? "1 part" : `${count} parts`;
+}
+
+export function nameOf(id: string, map: Pick<ArchMap, "parts">): string {
+  const part = map.parts.find((held) => held.id === id);
+  return part ? part.label || id : outsideLabel(id);
+}
+
+export const FRESHNESS_PILL: Readonly<Record<Freshness, { text: string; tone: PillTone }>> = {
+  current: { text: "current", tone: "success" },
+  aging: { text: "aging", tone: "warning" },
+  out_of_date: { text: "out of date", tone: "risk-high" },
+  unknown: { text: "unknown", tone: "neutral" },
+};
+
+export function reviewTold(overlay: ArchOverlay, map: Pick<ArchMap, "parts">): string | null {
+  const touched = labelsOf(overlay.touched, map);
+  if (touched.length === 0) return null;
+  const importing = labelsOf(overlay.importing, map);
+  const told = importing.length > 0 ? ` and is told that ${joinNames(importing)} import them` : "";
+  return `PR #${overlay.pr} changes ${joinNames(touched)}. Its review reads their docs${told}.`;
+}
+
+export interface LegendItem {
+  mark: "box" | "line" | "dash";
+  color: string;
+  text: string;
+}
+
+export function legendItems(lens: "map" | "pr" | "release" | "docs"): LegendItem[] {
+  switch (lens) {
+    case "pr":
+      return [
+        { mark: "box", color: "var(--color-emphasis)", text: "Changed by the PR" },
+        { mark: "box", color: "color-mix(in srgb, var(--color-info) 45%, transparent)", text: "Imports a changed part" },
+        { mark: "line", color: "var(--color-success)", text: "New call" },
+        { mark: "dash", color: "var(--color-error)", text: "Skips a declared port" },
+      ];
+    case "release":
+      return [
+        { mark: "box", color: "var(--color-info)", text: "New since the release" },
+        { mark: "box", color: "var(--color-warning)", text: "Moved layer" },
+        { mark: "dash", color: "var(--color-error)", text: "Skips a declared port" },
+      ];
+    case "docs":
+      return [
+        { mark: "box", color: "var(--color-success)", text: "Doc current" },
+        { mark: "box", color: "var(--color-warning)", text: "Doc aging" },
+        { mark: "box", color: "var(--color-risk-high)", text: "Doc out of date" },
+      ];
+    default:
+      return [
+        { mark: "dash", color: "var(--color-error)", text: "Skips a declared port" },
+        { mark: "line", color: "var(--color-muted)", text: "Calls, thicker for more references" },
+      ];
+  }
 }

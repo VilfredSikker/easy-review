@@ -3,7 +3,7 @@ import type { ArchEdge } from "$lib/protocol/generated/ArchEdge";
 import type { ArchPart } from "$lib/protocol/generated/ArchPart";
 import { ledgerCompare, ledgerLargeMap, ledgerMap, ledgerOverlay } from "./archFixture";
 import { BIG_METRICS, bypassKeys, layoutMap, lineWeight, META_LINE, METRICS, orderBands, OUTSIDE_ROW, outsideLabel, WRAP } from "./archLayout";
-import { clipText, compareNote, joinNames, mapStatus, metaRowCount, overlayNote, tileBadges, tileMeta } from "./archText";
+import { clipText, compareNote, joinNames, legendItems, mapStatus, metaRowCount, nameOf, overlayNote, partsText, referencesText, reviewTold, tileBadges, tileMeta } from "./archText";
 
 const layout = layoutMap(ledgerMap);
 const tiles = (held = layout) => held.bands.flatMap((band) => band.tiles);
@@ -187,6 +187,22 @@ describe("layoutMap", () => {
   });
 });
 
+describe("hidden layers and calls", () => {
+  it("leaves a hidden layer's band out but still lists every layer", () => {
+    const hidden = layoutMap({ ...ledgerMap, hide: ["Front ends", OUTSIDE_ROW] });
+    expect(hidden.bands.map((band) => band.label)).toEqual(["Service", "Domain", "Storage"]);
+    expect(hidden.layers).toEqual(["Front ends", "Service", "Domain", "Storage", OUTSIDE_ROW]);
+    expect(hidden.lines.some((drawn) => drawn.from === "web")).toBe(false);
+  });
+
+  it("keeps every call with its port, drawn or not", () => {
+    const { calls } = layoutMap({ ...ledgerMap, hide: ["Front ends"], addedEdges: ledgerOverlay.newEdges });
+    expect(calls).toHaveLength(ledgerMap.edges.length + 1);
+    expect(calls.find((call) => call.from === "mobile" && call.to === "x-svc-stripe")).toMatchObject({ bypass: true, port: "payments" });
+    expect(calls.find((call) => call.from === "payments" && call.to === "ledger-store")).toMatchObject({ added: true, bypass: false, port: null });
+  });
+});
+
 describe("determinism", () => {
   it("lays the same map out the same way every time", () => {
     expect(JSON.stringify(layoutMap(ledgerLargeMap))).toBe(JSON.stringify(layoutMap(ledgerLargeMap)));
@@ -290,5 +306,27 @@ describe("notes", () => {
     expect(compareNote(null, "release/v1.0.0", true)).toBe("Extracting release/v1.0.0…");
     expect(compareNote(null, "release/v1.0.0", false)).toBeNull();
     expect(joinNames(["payments", "API service", "CLI"])).toBe("payments, API service and CLI");
+  });
+});
+
+describe("panel wording", () => {
+  it("names parts and outside systems, and counts calls", () => {
+    expect(nameOf("api", ledgerMap)).toBe("API service");
+    expect(nameOf("x-svc-stripe", ledgerMap)).toBe("stripe");
+    expect([partsText(1), partsText(3), referencesText(1), referencesText(40)]).toEqual(["1 part", "3 parts", "1 reference", "40 references"]);
+  });
+
+  it("says what a PR's review is told, or nothing when it changes no part", () => {
+    expect(reviewTold(ledgerOverlay, ledgerMap)).toBe(
+      "PR #421 changes payments and API service. Its review reads their docs and is told that Web app, CLI and Mobile app import them.",
+    );
+    expect(reviewTold({ ...ledgerOverlay, importing: [] }, ledgerMap)).toBe("PR #421 changes payments and API service. Its review reads their docs.");
+    expect(reviewTold({ ...ledgerOverlay, touched: [] }, ledgerMap)).toBeNull();
+  });
+
+  it("keys the legend to the lens", () => {
+    expect(legendItems("map").map((item) => item.text)).toContain("Skips a declared port");
+    expect(legendItems("pr")[0].text).toBe("Changed by the PR");
+    expect(legendItems("docs").map((item) => item.text)).toEqual(["Doc current", "Doc aging", "Doc out of date"]);
   });
 });
