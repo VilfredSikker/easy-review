@@ -24,9 +24,9 @@ pub use layering::{Layering, LayeringStatus};
 pub use ports::PortBypass;
 pub use unreferenced::{Unreferenced, UnreferencedFile, UnreferencedFolder};
 pub use view::{
-    declared_ports, find_files, layers_declared, links, part_paths, parts, parts_for_paths,
-    pr_change, DeclaredPort, FileHit, FileHits, FileIndex, PartLink, PartView, PathParts, PrChange,
-    Site, TouchedPart, MAX_SITES,
+    declared_ports, layers_declared, links, part_paths, parts, parts_for_paths, pr_change,
+    DeclaredPort, FileHit, FileHits, FileIndex, PartLink, PartView, PathParts, PrChange, Site,
+    TouchedPart, MAX_SITES,
 };
 
 use graph::Graph;

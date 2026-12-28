@@ -628,6 +628,10 @@ impl ArchResources {
         self.held.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    fn files(&self) -> MutexGuard<'_, BTreeMap<String, FileIndexAt>> {
+        self.files.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     pub fn hold_root(&self, remote: &str, root: &str) {
         self.held()
             .roots
@@ -648,16 +652,15 @@ impl ArchResources {
 
     pub fn file_hits(&self, remote: &str, stored: u64, query: &str) -> wire::ArchFiles {
         let at = (stored, self.held().runs(remote));
-        let mut files = self.files.lock().unwrap_or_else(PoisonError::into_inner);
-        let index = match files.get(remote) {
-            Some((held_at, index)) if *held_at == at => index.clone(),
-            _ => {
-                let index = file_index(&self.store(), remote).map(Arc::new);
-                files.insert(remote.to_string(), (at, index.clone()));
-                index
-            }
+        let held = match self.files().get(remote) {
+            Some((held_at, index)) if *held_at == at => Some(index.clone()),
+            _ => None,
         };
-        drop(files);
+        let index = held.unwrap_or_else(|| {
+            let index = file_index(&self.store(), remote).map(Arc::new);
+            self.files().insert(remote.to_string(), (at, index.clone()));
+            index
+        });
         hits_in(index.as_deref(), query)
     }
 

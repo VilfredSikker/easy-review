@@ -462,10 +462,5 @@ impl FileIndex {
     }
 }
 
-#[must_use]
-pub fn find_files(facts: &ArchFacts, query: &str, limit: usize) -> FileHits {
-    FileIndex::new(facts).find(query, limit)
-}
-
 #[cfg(test)]
 mod tests;

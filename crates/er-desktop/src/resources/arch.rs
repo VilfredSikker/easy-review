@@ -108,8 +108,7 @@ pub fn files(desktop: &DesktopState, remote: &str, root: &str, query: &str) -> (
 }
 
 pub fn inside(desktop: &DesktopState, remote: &str, root: &str, part: &str) -> (u64, Resource) {
-    desktop.arch.hold_part(remote, root, part);
-    let version = part_version(desktop, remote, root);
+    let version = read_part_version(desktop, remote, root, part);
     (
         version,
         Resource::ArchPart(Box::new(arch_inside(remote, root, part))),
@@ -118,6 +117,11 @@ pub fn inside(desktop: &DesktopState, remote: &str, root: &str, part: &str) -> (
 
 pub fn files_version(desktop: &DesktopState, remote: &str, root: &str) -> u64 {
     sidebar(desktop).arch_map_version(remote, root)
+}
+
+pub fn read_part_version(desktop: &DesktopState, remote: &str, root: &str, part: &str) -> u64 {
+    desktop.arch.hold_part(remote, root, part);
+    part_version(desktop, remote, root)
 }
 
 pub fn part_version(desktop: &DesktopState, remote: &str, root: &str) -> u64 {

@@ -65,13 +65,19 @@ with the part each is in, file name matches first, and says when it cut the
 list. Its version is the map's stored version, so a new map refreshes an open
 search. The service keeps one file index per repo, its paths and parts only,
 and builds it again only when that version or the service's own run count
-moves: a stored run can reach 9 MB, and the box asks on each keystroke.
+moves: a stored run can reach 9 MB, and the box asks on each keystroke. The
+index is keyed per repo because that version is per repo; if the version
+became per worktree, the key would have to follow, or two worktrees of one
+repo would rebuild it in turn. It is built outside the cache's lock, so a
+search in one repo does not wait on a build in another, and it is never
+released: the process holds one per repo it searched.
 
 **The desktop holds the last 8 parts it opened, not every one.** A held part's
 version is pushed on each relay pass, and the page never says it stopped
 reading a key, so nothing could release a part it left. A part dropped from
-the eight gets no push until the page reads it again, which holds it again;
-the version check covers it until then.
+the eight gets no push until the page fetches or version-checks it again,
+and either holds it again. A part shown again from the page's linger is only
+version-checked, not fetched, so the version read has to hold it too.
 
 ## Considered Options
 
