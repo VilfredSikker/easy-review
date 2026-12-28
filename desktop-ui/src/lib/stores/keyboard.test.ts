@@ -548,6 +548,17 @@ describe("bare keys", () => {
     expect(press({ key: "j" }).calls).toEqual(["cmd:select_file:2"]);
   });
 
+  it("j/k step from a reviewed file that Hide reviewed took out to its drawn neighbours", () => {
+    snapshot = {
+      ...baseSnapshot,
+      selected_file: 1,
+      files: [...baseSnapshot.files, { path: "c.ts", source_index: 2, reviewed: false, hunks: [] }],
+    };
+    state.hideReviewed = true;
+    expect(press({ key: "j" }).calls).toEqual(["cmd:select_file:2"]);
+    expect(press({ key: "k" }).calls).toEqual(["cmd:select_file:0"]);
+  });
+
   it("j/k follow the drawn pillar order in the Tour", () => {
     state.route = { to: "tour", tab: 1 };
     expect(press({ key: "j" }).calls).toEqual(["cmd:select_file:0"]);
@@ -605,6 +616,16 @@ describe("fileStep", () => {
 
   it("snaps a selection the order does not hold to the order's first file", () => {
     expect([step(1), step(-1)]).toEqual(["a.ts", "a.ts"]);
+  });
+
+  it("steps from a file the drawn list hides to its nearest drawn neighbour, wrapping at the ends", () => {
+    const onB = { selected_file: 1, files: asFiles };
+    const drawn = ["a.ts", "c.ts"];
+    expect([fileStep(onB, order, 1, drawn)?.path, fileStep(onB, order, -1, drawn)?.path]).toEqual(["c.ts", "a.ts"]);
+    const onC = { selected_file: 2, files: asFiles };
+    expect(fileStep(onC, order, 1, ["a.ts", "b.ts"])?.path).toBe("a.ts");
+    const onA = { selected_file: 0, files: asFiles };
+    expect(fileStep(onA, order, -1, ["b.ts", "c.ts"])?.path).toBe("c.ts");
   });
 
   it("skips a Tour path the view lacks", () => {

@@ -226,10 +226,22 @@ describe("a list that is not shown", () => {
 describe("a long diff", () => {
   const rows = () => page.evaluate(() => document.querySelectorAll(".vscroll [data-row-identity]").length);
   const firstFileRow = () => page.locator('[data-row-identity^="cu:src/f00.js:"]');
-  const toBottom = () => page.evaluate(() => {
-    const view = document.querySelector(".vscroll")!;
-    view.scrollTop = view.scrollHeight;
-  });
+  const lastRow = () =>
+    page.evaluate(
+      () => [...document.querySelectorAll(".vscroll [data-row-identity]")].at(-1)?.getAttribute("data-row-identity") ?? null,
+    );
+  const toBottom = async () => {
+    const before = await lastRow();
+    await page.evaluate(() => {
+      const view = document.querySelector(".vscroll")!;
+      view.scrollTop = view.scrollHeight;
+    });
+    await page.waitForFunction(
+      (prev) => [...document.querySelectorAll(".vscroll [data-row-identity]")].at(-1)?.getAttribute("data-row-identity") !== prev,
+      before,
+      { timeout: 5_000 },
+    );
+  };
 
   it("scrolls through every file in one list and draws only the rows near the viewport", async () => {
     await open({ tabs: { 1: [...numbered(40), file("zz", ["the last file"])] } });
@@ -238,7 +250,6 @@ describe("a long diff", () => {
     expect(await rows()).toBeLessThan(400);
     for (let i = 0; i < 20 && (await page.getByText("the last file").count()) === 0; i++) {
       await toBottom();
-      await page.waitForTimeout(150);
     }
     await shown("the last file");
     expect(await rows()).toBeLessThan(400);

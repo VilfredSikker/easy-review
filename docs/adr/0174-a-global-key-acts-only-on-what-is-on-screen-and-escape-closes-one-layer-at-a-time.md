@@ -7,7 +7,7 @@ One window keydown handler serves every page of the desktop, and pages, overlays
 ## Decision
 
 - **The review keys act only on a review page on screen.** The arena overlay, Repo Home, the Inbox and the Log bind their own keys or none, and the review keys do nothing there, since they would act on a hidden diff.
-- **`j` and `k` follow the order drawn.** On the Tour that is the pillar column; elsewhere the file tree's order with its collapsed folders, not the diff's path order. A reader who presses `j` expects the next row they can see.
+- **`j` and `k` follow the order drawn.** On the Tour that is the pillar column; elsewhere the file tree's order with its collapsed folders, not the diff's path order. On the Diff page with Hide reviewed on, they also skip the reviewed files the diff no longer draws, though the tree still draws them, and a selected file that was just hidden steps to its nearest drawn neighbour. A reader who presses `j` expects the next row they can see.
 - **`r` marks the file under the reading line on the Tour and Diff pages only.** The Overview lists files but reads none, so it has no file under the reading line.
 - **Escape closes one layer at a time, in a fixed order:** an open command palette takes it first, then the top modal, the usages popover, the search bar, the diff selection, then the identifier highlight, and only then the page-level layers after them. The global handler owns this order, so the usages popover closes before the highlight it belongs to clears.
 - **A popover or menu that needs Escape for itself takes it before the global handler.** The display menu listens in the capture phase and stops the event, so no global Escape binding acts on the same keypress.
