@@ -1,9 +1,10 @@
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, MutexGuard};
 use std::time::{Duration, Instant};
 
 use crate::review_flow::arena::ArenaRunControls;
-use crate::review_flow::driver::ReviewFlowInputs;
+use crate::review_flow::driver::{ReviewFlowHost, ReviewFlowInputs};
 use anyhow::Result;
 use er_agent::jobs::{JobSink, LocalJobSink};
 use er_core::config::ErConfig;
@@ -42,6 +43,11 @@ impl Harness {
         let arena = ArenaRunControls::with_jobs(Arc::clone(&sink));
         let runner = FlowRunner::new(&deps, sink, arena, &tx);
         Self { runner, actor }
+    }
+
+    fn with_spawn(mut self, spawn: super::Spawn) -> Self {
+        self.runner.spawn = spawn;
+        self
     }
 
     pub(super) fn actor_message(&self) -> Option<ActorMsg> {
@@ -149,12 +155,66 @@ impl Harness {
     }
 }
 
+fn counted_spawns(spawned: bool) -> (Arc<AtomicUsize>, super::Spawn) {
+    let tries = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&tries);
+    let spawn: super::Spawn = Arc::new(move |_work| {
+        counted.fetch_add(1, Ordering::AcqRel);
+        if spawned {
+            Ok(())
+        } else {
+            Err(std::io::Error::other("no threads"))
+        }
+    });
+    (tries, spawn)
+}
+
 #[test]
 fn an_advance_whose_thread_did_not_spawn_lets_the_next_request_through() {
-    use std::sync::atomic::{AtomicBool, Ordering};
-    let pending = AtomicBool::new(true);
-    super::release_if_not_spawned(&pending, Ok(()));
-    assert!(pending.load(Ordering::Acquire));
-    super::release_if_not_spawned::<()>(&pending, Err(std::io::Error::other("no threads")));
-    assert!(!pending.load(Ordering::Acquire));
+    let (tries, spawn) = counted_spawns(false);
+    let harness = Harness::new(Ports::cli()).with_spawn(spawn);
+    harness.runner.request_advance();
+    harness.runner.request_advance();
+    assert_eq!(tries.load(Ordering::Acquire), 2);
+    assert!(!harness.runner.advance_pending.load(Ordering::Acquire));
+}
+
+#[test]
+fn an_advance_still_waiting_to_run_takes_in_the_next_request() {
+    let (tries, spawn) = counted_spawns(true);
+    let harness = Harness::new(Ports::cli()).with_spawn(spawn);
+    harness.runner.request_advance();
+    harness.runner.request_advance();
+    assert_eq!(tries.load(Ordering::Acquire), 1);
+    assert!(harness.runner.advance_pending.load(Ordering::Acquire));
+}
+
+#[test]
+fn a_flow_notice_reaches_the_actor_with_its_length() {
+    let harness = Harness::new(Ports::cli());
+    while harness.actor_message().is_some() {}
+    {
+        let mut guard = harness.flows();
+        guard
+            .host
+            .notify("Review flow started for northwind/ledger");
+        guard.host.notify_long("Two proposals were dropped");
+    }
+    let told: Vec<(String, bool)> = std::iter::from_fn(|| harness.actor_message())
+        .filter_map(|message| match message {
+            ActorMsg::Notice(message) => Some((message, false)),
+            ActorMsg::LongNotice(message) => Some((message, true)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        told,
+        vec![
+            (
+                "Review flow started for northwind/ledger".to_string(),
+                false
+            ),
+            ("Two proposals were dropped".to_string(), true),
+        ]
+    );
 }

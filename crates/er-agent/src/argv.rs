@@ -346,103 +346,105 @@ fn split_tool_list<'a>(values: impl IntoIterator<Item = &'a str>) -> Vec<&'a str
 }
 
 // ADR 0204
+pub fn read_only_launch_refusal(family: CliFamily, args: &[String]) -> Option<String> {
+    match family {
+        CliFamily::Claude => CLAUDE_APPROVAL_OVERRIDES
+            .iter()
+            .find(|flag| has_flag(args, flag))
+            .map(|flag| format!("refuses the configured Claude option {flag}"))
+            .or_else(|| {
+                flag_values(args, "--permission-mode")
+                    .iter()
+                    .any(|mode| !CLAUDE_READ_ONLY_PERMISSION_MODES.contains(mode))
+                    .then(|| "refuses a Claude permission mode that approves tools".to_string())
+            }),
+        CliFamily::Codex | CliFamily::Cursor if has_flag(args, "--add-dir") => {
+            Some("refuses a configured --add-dir grant".to_string())
+        }
+        CliFamily::Cursor if flag_values(args, "--mode") != ["plan"] => {
+            Some("requires one Cursor --mode plan option".to_string())
+        }
+        CliFamily::Codex | CliFamily::Cursor => None,
+        CliFamily::OpenCode => OPENCODE_PERMISSION_OVERRIDES
+            .iter()
+            .find(|flag| has_flag(args, flag))
+            .map(|flag| format!("refuses the configured OpenCode option {flag}")),
+        CliFamily::Other => Some(
+            "refuses a custom CLI provider, because er does not know how to keep it read-only"
+                .to_string(),
+        ),
+    }
+}
+
+// ADR 0204
 pub fn enforce_read_only_launch(
     family: CliFamily,
     args: &mut Vec<String>,
     revision: Option<&str>,
 ) -> anyhow::Result<()> {
-    match family {
-        CliFamily::Claude => {
-            if let Some(flag) = CLAUDE_APPROVAL_OVERRIDES
-                .iter()
-                .find(|flag| has_flag(args, flag))
-            {
-                anyhow::bail!("a read-only run refuses the configured Claude option {flag}");
-            }
-            let modes = flag_values(args, "--permission-mode");
-            if modes
-                .iter()
-                .any(|mode| !CLAUDE_READ_ONLY_PERMISSION_MODES.contains(mode))
-            {
-                anyhow::bail!(
-                    "a read-only run refuses a Claude permission mode that approves tools"
-                );
-            }
-            for flag in ["--allowedTools", "--allowed-tools"] {
-                let widened = split_tool_list(variadic_flag_values(args, flag))
-                    .into_iter()
-                    .any(|tool| !CLAUDE_READ_ONLY_TOOLS.contains(&tool));
-                if widened {
-                    anyhow::bail!(
-                        "a read-only run refuses Claude tool approvals beyond Read, Grep and Glob"
-                    );
-                }
-            }
-            let tools_configured = has_flag(args, "--tools");
-            let widened = split_tool_list(variadic_flag_values(args, "--tools"))
-                .into_iter()
-                .any(|tool| !CLAUDE_READ_ONLY_TOOL_CEILING.contains(&tool));
-            if widened {
-                anyhow::bail!(
-                    "a read-only run refuses Claude tools beyond Read, Glob, Grep and Bash"
-                );
-            }
-            let read_revision =
-                revision.filter(|revision| claude_revision_read_rules(revision).is_some());
-            let approved: Vec<String> = CLAUDE_READ_ONLY_TOOLS
-                .iter()
-                .map(|tool| (*tool).to_string())
-                .chain(
-                    read_revision
-                        .and_then(claude_revision_read_rules)
-                        .into_iter()
-                        .flatten(),
-                )
-                .collect();
-            let denied: Vec<String> = [CLAUDE_WRITE_TOOLS, CLAUDE_SHOW_DENY_RULE]
-                .into_iter()
-                .map(str::to_string)
-                .chain(
-                    read_revision
-                        .map(claude_revision_deny_rules)
-                        .into_iter()
-                        .flatten(),
-                )
-                .collect();
-            let mut ceiling = Vec::new();
-            if !tools_configured {
-                ceiling.push(format!(
-                    "--tools={}",
-                    CLAUDE_READ_ONLY_TOOL_CEILING.join(",")
-                ));
-            }
-            ceiling.extend([
-                format!("--allowedTools={}", approved.join(",")),
-                format!("--disallowedTools={}", denied.join(",")),
-            ]);
-            if modes.is_empty() {
-                ceiling.extend(["--permission-mode".to_string(), "default".to_string()]);
-            }
-            args.splice(0..0, ceiling);
-        }
-        CliFamily::Codex | CliFamily::Cursor => {
-            if has_flag(args, "--add-dir") {
-                anyhow::bail!("a read-only run refuses a configured --add-dir grant");
-            }
-            if family == CliFamily::Cursor && flag_values(args, "--mode") != ["plan"] {
-                anyhow::bail!("a read-only run requires one Cursor --mode plan option");
-            }
-        }
-        CliFamily::OpenCode => {
-            if let Some(flag) = OPENCODE_PERMISSION_OVERRIDES
-                .iter()
-                .find(|flag| has_flag(args, flag))
-            {
-                anyhow::bail!("a read-only run refuses the configured OpenCode option {flag}");
-            }
-        }
-        CliFamily::Other => anyhow::bail!(CUSTOM_CLI_READ_ONLY_REFUSAL),
+    if family == CliFamily::Other {
+        anyhow::bail!(CUSTOM_CLI_READ_ONLY_REFUSAL);
     }
+    if let Some(reason) = read_only_launch_refusal(family, args) {
+        anyhow::bail!("a read-only run {reason}");
+    }
+    if family != CliFamily::Claude {
+        return Ok(());
+    }
+    let no_mode = flag_values(args, "--permission-mode").is_empty();
+    for flag in ["--allowedTools", "--allowed-tools"] {
+        let widened = split_tool_list(variadic_flag_values(args, flag))
+            .into_iter()
+            .any(|tool| !CLAUDE_READ_ONLY_TOOLS.contains(&tool));
+        if widened {
+            anyhow::bail!(
+                "a read-only run refuses Claude tool approvals beyond Read, Grep and Glob"
+            );
+        }
+    }
+    let tools_configured = has_flag(args, "--tools");
+    let widened = split_tool_list(variadic_flag_values(args, "--tools"))
+        .into_iter()
+        .any(|tool| !CLAUDE_READ_ONLY_TOOL_CEILING.contains(&tool));
+    if widened {
+        anyhow::bail!("a read-only run refuses Claude tools beyond Read, Glob, Grep and Bash");
+    }
+    let read_revision = revision.filter(|revision| claude_revision_read_rules(revision).is_some());
+    let approved: Vec<String> = CLAUDE_READ_ONLY_TOOLS
+        .iter()
+        .map(|tool| (*tool).to_string())
+        .chain(
+            read_revision
+                .and_then(claude_revision_read_rules)
+                .into_iter()
+                .flatten(),
+        )
+        .collect();
+    let denied: Vec<String> = [CLAUDE_WRITE_TOOLS, CLAUDE_SHOW_DENY_RULE]
+        .into_iter()
+        .map(str::to_string)
+        .chain(
+            read_revision
+                .map(claude_revision_deny_rules)
+                .into_iter()
+                .flatten(),
+        )
+        .collect();
+    let mut ceiling = Vec::new();
+    if !tools_configured {
+        ceiling.push(format!(
+            "--tools={}",
+            CLAUDE_READ_ONLY_TOOL_CEILING.join(",")
+        ));
+    }
+    ceiling.extend([
+        format!("--allowedTools={}", approved.join(",")),
+        format!("--disallowedTools={}", denied.join(",")),
+    ]);
+    if no_mode {
+        ceiling.extend(["--permission-mode".to_string(), "default".to_string()]);
+    }
+    args.splice(0..0, ceiling);
     Ok(())
 }
 
@@ -688,6 +690,39 @@ pub fn validate_provider_config(id: &str, p: &AiProviderConfig) -> Result<Vec<St
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_shared_read_only_policy_refuses_each_family_s_write_grants() {
+        let refused: [(CliFamily, &[&str]); 6] = [
+            (CliFamily::Claude, &["--dangerously-skip-permissions"]),
+            (CliFamily::Claude, &["--permission-mode", "acceptEdits"]),
+            (CliFamily::Codex, &["--add-dir", "/"]),
+            (CliFamily::Cursor, &["--mode", "ask"]),
+            (CliFamily::OpenCode, &["--agent", "build"]),
+            (CliFamily::Other, &[]),
+        ];
+        for (family, args) in refused {
+            let args: Vec<String> = args.iter().map(|arg| (*arg).to_string()).collect();
+            let reason = read_only_launch_refusal(family, &args)
+                .unwrap_or_else(|| panic!("{family:?} accepted {args:?}"));
+            let mut launch = args.clone();
+            let enforced = enforce_read_only_launch(family, &mut launch, None)
+                .expect_err(&format!("{family:?} enforced {args:?}"));
+            if family != CliFamily::Other {
+                assert_eq!(enforced.to_string(), format!("a read-only run {reason}"));
+            }
+        }
+        let allowed: [(CliFamily, &[&str]); 4] = [
+            (CliFamily::Claude, &["--permission-mode", "plan"]),
+            (CliFamily::Codex, &["--sandbox", "read-only"]),
+            (CliFamily::Cursor, &["--mode=plan"]),
+            (CliFamily::OpenCode, &["run"]),
+        ];
+        for (family, args) in allowed {
+            let args: Vec<String> = args.iter().map(|arg| (*arg).to_string()).collect();
+            assert_eq!(read_only_launch_refusal(family, &args), None, "{family:?}");
+        }
+    }
 
     #[test]
     fn codex_ignore_user_config_inserts_after_exec_once() {

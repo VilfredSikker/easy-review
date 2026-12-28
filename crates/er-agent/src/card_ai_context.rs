@@ -75,7 +75,6 @@ pub struct CardAiContextParams<'a> {
     pub raw_diff: Option<&'a str>,
     pub file: &'a str,
     pub hunk_index: Option<usize>,
-    pub line_start: Option<usize>,
     pub line_content: Option<&'a str>,
 }
 
@@ -314,7 +313,6 @@ mod tests {
             raw_diff: None,
             file: "src/lib.rs",
             hunk_index: Some(0),
-            line_start: Some(2),
             line_content: Some("+    println!(\"hi\");"),
         };
         let ctx = build_card_ai_system_context(&p);
@@ -351,7 +349,6 @@ mod tests {
             raw_diff: None,
             file: ".ci/deploy.yml",
             hunk_index: Some(0),
-            line_start: Some(2),
             line_content: None,
         }
     }

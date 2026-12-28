@@ -284,7 +284,6 @@ pub struct AskContext {
     pub raw_diff: Option<String>,
     pub file: String,
     pub hunk_index: Option<usize>,
-    pub line_start: Option<usize>,
     pub line_content: Option<String>,
     pub thread_body: String,
     pub finding_title: Option<String>,
@@ -292,12 +291,7 @@ pub struct AskContext {
 }
 
 impl AskContext {
-    pub(crate) fn new(
-        tab: AskTab<'_>,
-        file: String,
-        hunk_index: Option<usize>,
-        line_start: Option<usize>,
-    ) -> Self {
+    pub(crate) fn new(tab: AskTab<'_>, file: String, hunk_index: Option<usize>) -> Self {
         Self {
             repo_root: tab.repo_root.to_string(),
             base_branch: tab.base_branch.to_string(),
@@ -310,7 +304,6 @@ impl AskContext {
             raw_diff: tab.raw_diff,
             file,
             hunk_index,
-            line_start,
             line_content: None,
             thread_body: String::new(),
             finding_title: None,
@@ -375,7 +368,6 @@ impl AskContext {
             raw_diff: self.raw_diff.as_deref(),
             file: &self.file,
             hunk_index: self.hunk_index,
-            line_start: self.line_start,
             line_content: self.line_content.as_deref(),
         })
     }
@@ -533,7 +525,7 @@ pub fn thread_ask(tab: AskTab<'_>, thread_id: &str) -> Result<(AskContext, Answe
             },
         };
         let line_content = nonblank(&q.line_content);
-        let mut context = AskContext::new(tab, q.file.clone(), Some(hunk_idx), q.line_start);
+        let mut context = AskContext::new(tab, q.file.clone(), Some(hunk_idx));
         context.thread_body = thread_body;
         context.line_content = line_content;
         context.finding_title = finding_title;
@@ -570,7 +562,7 @@ pub fn thread_ask(tab: AskTab<'_>, thread_id: &str) -> Result<(AskContext, Answe
         kind: CommentType::GitHubComment,
     };
     let line_content = nonblank(&c.line_content);
-    let mut context = AskContext::new(tab, c.file.clone(), Some(hunk_idx), c.line_start);
+    let mut context = AskContext::new(tab, c.file.clone(), Some(hunk_idx));
     context.thread_body = thread_body;
     context.line_content = line_content;
     context.finding_title = finding_title;
@@ -603,7 +595,7 @@ pub fn finding_ask(tab: AskTab<'_>, finding_id: &str) -> Result<AskContext, Stri
         .and_then(|file| file.hunks.get(hunk_idx?))
         .and_then(line_in);
     let thread_body = finding_replies(ai, finding_id);
-    let mut context = AskContext::new(tab, file, hunk_idx, line_num);
+    let mut context = AskContext::new(tab, file, hunk_idx);
     context.thread_body = thread_body;
     context.line_content = line_content;
     context.finding_title = Some(title);

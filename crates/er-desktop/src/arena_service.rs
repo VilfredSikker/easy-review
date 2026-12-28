@@ -408,7 +408,14 @@ diff --git a/src/lib.rs b/src/lib.rs
             crate::profile_log::bump_desktop_revision(&revision, "service_view");
         };
         let settings = dir.join("config.toml");
-        Arc::new(crate::service::host(deps, settings, &owner, relay, None))
+        Arc::new(crate::service::host(
+            deps,
+            settings,
+            &owner,
+            relay,
+            |_, _| {},
+            None,
+        ))
     }
 
     #[test]

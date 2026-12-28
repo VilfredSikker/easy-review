@@ -153,7 +153,8 @@ fn a_settings_write_reaches_the_wire() {
         let mut state = review_flow_test_state(dir);
         let deps = er_service::WorkspaceDeps::new(er_github::Ports::for_test());
         let owner = &state.app_owner;
-        let host = crate::service::host(deps, config_path(dir), owner, |_| {}, Some(wake));
+        let host =
+            crate::service::host(deps, config_path(dir), owner, |_| {}, |_, _| {}, Some(wake));
         state.service = Arc::new(host);
         let _ = fetch_settings(&state);
         std::thread::sleep(Duration::from_millis(100));

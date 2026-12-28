@@ -309,6 +309,16 @@ fn main() {
                 profile_log::bump_desktop_revision(&desktop_revision, "service_view");
             }
         },
+        {
+            let handle = Arc::clone(&tauri_app_handle);
+            move |message, long| {
+                let notice = er_desktop::resources::notice::engine_notice(message, long);
+                match handle.lock().ok().and_then(|handle| handle.clone()) {
+                    Some(handle) => er_desktop::resources::notice::emit(&handle, &notice),
+                    None => log::warn!("{}", notice.message),
+                }
+            }
+        },
         Some(resource_wake.clone()),
     ));
     app_owner.set_wake(resource_wake);

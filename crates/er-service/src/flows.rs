@@ -38,10 +38,14 @@ pub(crate) struct FlowsUpdate {
     pub(crate) panel_runs: Vec<(String, String)>,
 }
 
+type Work = Box<dyn FnOnce() + Send>;
+type Spawn = Arc<dyn Fn(Work) -> std::io::Result<()> + Send + Sync>;
+
 #[derive(Clone)]
 pub(crate) struct FlowRunner {
     shared: Arc<Mutex<SharedFlows>>,
     advance_pending: Arc<AtomicBool>,
+    spawn: Spawn,
     tx: Sender<ActorMsg>,
 }
 
@@ -106,6 +110,8 @@ impl FlowRunner {
                 earlier: BTreeMap::new(),
             })),
             advance_pending: Arc::new(AtomicBool::new(false)),
+            // ADR 0163
+            spawn: Arc::new(|work: Work| thread::Builder::new().spawn(work).map(drop)),
             tx: tx.clone(),
         }
     }
@@ -206,13 +212,13 @@ impl FlowRunner {
         }
         let runner = self.clone();
         let pending = Arc::clone(&self.advance_pending);
-        let spawned = thread::Builder::new().spawn(move || {
+        let spawned = (self.spawn)(Box::new(move || {
             runner.advance_pending.store(false, Ordering::Release);
             let mut guard = runner.lock();
             let SharedFlows { flows, host, .. } = &mut *guard;
             flows.advance_review_flows(host);
             runner.send_update(&mut guard);
-        });
+        }));
         release_if_not_spawned(&pending, spawned);
     }
 
@@ -422,9 +428,13 @@ impl ReviewFlowHost for ServiceFlowHost {
         self.deps.ports()
     }
 
-    fn notify(&mut self, _message: &str) {}
+    fn notify(&mut self, message: &str) {
+        let _ = self.tx.send(ActorMsg::Notice(message.to_owned()));
+    }
 
-    fn notify_long(&mut self, _message: &str) {}
+    fn notify_long(&mut self, message: &str) {
+        let _ = self.tx.send(ActorMsg::LongNotice(message.to_owned()));
+    }
 
     fn review_flow_inputs(&self, _scope: &str) -> Result<ReviewFlowInputs> {
         self.view.clone().map_err(|reason| anyhow!(reason))

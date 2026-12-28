@@ -103,6 +103,15 @@ fn run(
                     },
                 );
             }
+            ActorMsg::LongNotice(message) => {
+                broadcast(
+                    &subscribers,
+                    Event::TaskNotice {
+                        message,
+                        long: true,
+                    },
+                );
+            }
             ActorMsg::FlowsChanged(update) => {
                 apply_flows(&mut state, &jobs, update, &subscribers, &view);
             }

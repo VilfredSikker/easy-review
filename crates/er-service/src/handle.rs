@@ -65,6 +65,7 @@ pub(crate) enum ActorMsg {
     TasksChanged,
     Worktree(Box<crate::worktree::Step>),
     Notice(String),
+    LongNotice(String),
 }
 
 #[derive(Clone)]

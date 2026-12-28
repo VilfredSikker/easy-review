@@ -141,10 +141,6 @@ impl StackSource {
     }
 }
 
-pub fn load_from(source: &StackSource) -> StackInfo {
-    load_from_with(&*crate::default_handle(), source)
-}
-
 pub fn load_from_with(github: &dyn crate::GitHub, source: &StackSource) -> StackInfo {
     match source {
         StackSource::Checkout(root) => load_with(github, root),

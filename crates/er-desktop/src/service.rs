@@ -12,12 +12,13 @@ pub fn host(
     settings_path: PathBuf,
     owner: &AppOwner,
     relay: impl Fn(u64) + Send + 'static,
+    notify: impl Fn(String, bool) + Send + 'static,
     wake: Option<Sender<()>>,
 ) -> ServiceHost {
     let (tx, events) = std::sync::mpsc::channel();
     let _ = std::thread::Builder::new()
         .name("er-desktop-relay".into())
-        .spawn(move || relay_events(events, &relay, wake.as_ref()));
+        .spawn(move || relay_events(events, &relay, &notify, wake.as_ref()));
     ServiceHost::with_app_records(deps, settings_path, owner).with_events(tx)
 }
 
@@ -28,10 +29,15 @@ pub fn actor_key(tab: &TabDescriptor) -> String {
 fn relay_events(
     events: impl IntoIterator<Item = Event>,
     relay: &dyn Fn(u64),
+    notify: &dyn Fn(String, bool),
     wake: Option<&Sender<()>>,
 ) {
     let mut latest = 0;
     for event in events {
+        if let Event::TaskNotice { message, long } = event {
+            notify(message, long);
+            continue;
+        }
         if wakes_resources(&event) {
             if let Some(wake) = wake {
                 let _ = wake.send(());
@@ -118,7 +124,7 @@ mod tests {
             }
         };
         let deps = WorkspaceDeps::new(ports);
-        let host = super::host(deps, dir.join("config.toml"), owner, relay, None);
+        let host = super::host(deps, dir.join("config.toml"), owner, relay, |_, _| {}, None);
         (host, revisions)
     }
 
@@ -181,9 +187,50 @@ mod tests {
                     seen.push(revision);
                 }
             },
+            &|_, _| {},
             None,
         );
         seen.into_inner().unwrap_or_default()
+    }
+
+    #[test]
+    fn a_task_notice_reaches_the_toast_and_not_the_revision() {
+        let told = Mutex::new(Vec::new());
+        let relayed = Mutex::new(Vec::new());
+        relay_events(
+            vec![
+                Event::TaskNotice {
+                    message: "Review flow started for northwind/ledger".into(),
+                    long: false,
+                },
+                Event::TaskNotice {
+                    message: "Two proposals were dropped".into(),
+                    long: true,
+                },
+            ],
+            &|revision| {
+                if let Ok(mut relayed) = relayed.lock() {
+                    relayed.push(revision);
+                }
+            },
+            &|message, long| {
+                if let Ok(mut told) = told.lock() {
+                    told.push((message, long));
+                }
+            },
+            None,
+        );
+        assert_eq!(
+            told.into_inner().unwrap_or_default(),
+            vec![
+                (
+                    "Review flow started for northwind/ledger".to_string(),
+                    false
+                ),
+                ("Two proposals were dropped".to_string(), true),
+            ]
+        );
+        assert!(relayed.into_inner().unwrap_or_default().is_empty());
     }
 
     #[test]
