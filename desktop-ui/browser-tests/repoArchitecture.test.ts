@@ -13,12 +13,15 @@ import {
   ledgerMap,
   ledgerOverlay,
   ledgerPrOverlay,
+  ledgerTwoUnreferenced,
+  ledgerUpwardBypassGone,
 } from "../src/lib/components/repoHome/architecture/archFixture";
 
 let server: DistServer;
 let browser: Browser;
 let app: AppPage;
 let page: Page;
+let logged: string[] = [];
 
 beforeAll(async () => {
   server = serveDist(builtDist());
@@ -41,6 +44,12 @@ async function open(map: object = ledgerMap, extra: Partial<FakeScenario> = {}, 
     scenario: {
       files: 3, lines: 2, tabs: 1, projects: [{ id: "ledger", remote: "northwind/ledger" }],
       arch: { map, overlays: { 421: ledgerOverlay } }, ...extra,
+    },
+    init: async (opening) => {
+      logged = [];
+      opening.on("console", (message) => {
+        if (message.type() === "error") logged.push(message.text());
+      });
     },
   });
   page = app.page;
@@ -322,6 +331,42 @@ describe("repo architecture page", () => {
     );
     expect(await page.getByTestId("arch-change-panel").textContent()).toContain("Main against release/v1.0.0");
     expect(app.errors).toEqual([]);
+  }, 60_000);
+
+  it("draws a PR that leaves two folders of one part unreferenced, one strip item each", async () => {
+    const overlays = { 421: ledgerTwoUnreferenced };
+    await open(ledgerMap, { arch: { map: ledgerMap, overlays } }, "/repo/ledger/architecture?lens=pr&pr=421", "arch-strip");
+    const unreferenced = page.locator('[data-testid="arch-strip-item"]', { hasText: "unreferenced" });
+    expect(await unreferenced.allTextContents()).toEqual([
+      expect.stringContaining("src/payments/legacy-refunds unreferenced"),
+      expect.stringContaining("src/payments/old-payouts unreferenced"),
+    ]);
+    expect(await page.getByTestId("route-error").count()).toBe(0);
+    expect(logged).toEqual([]);
+    expect(app.errors).toEqual([]);
+  }, 60_000);
+
+  it("takes in a release compare that arrives after it is asked for, with a call both gone port bypass and gone upward call", async () => {
+    await open(ledgerMap, { arch: { map: { ...ledgerMap }, overlays: {}, compared: ledgerUpwardBypassGone } });
+    await page.getByRole("button", { name: "Since release/v1.0.0" }).click();
+    await page.getByTestId("arch-change-heading-fixes").waitFor();
+    expect(await page.getByTestId("arch-change-heading-fixes").textContent()).toBe("Fixes 1");
+    expect(await page.getByTestId("arch-change-fix").count()).toBe(1);
+    expect(await sent("compare_arch")).toBe(1);
+    expect(await page.getByTestId("route-error").count()).toBe(0);
+    expect(logged).toEqual([]);
+    expect(app.errors).toEqual([]);
+  }, 60_000);
+
+  it("keeps Repo Home's header and pages when the page under them fails, and leaves the failure by a link", async () => {
+    await open({ ...ledgerMap, edges: null }, {}, "/repo/ledger/architecture", "route-error");
+    expect(await page.getByTestId("route-error").getByRole("heading").textContent()).toBe("This page stopped with an error");
+    expect(await page.getByTestId("route-error-detail").textContent()).not.toBe("");
+    expect(await page.getByRole("link", { name: "Back to the map" }).getAttribute("href")).toBe("/repo/ledger/architecture");
+    expect(await page.getByTestId("repo-home").count()).toBe(1);
+    await page.getByRole("link", { name: "Repo Home" }).click();
+    await page.getByTestId("route-error").waitFor({ state: "detached" });
+    expect(await page.getByTestId("repo-home").count()).toBe(1);
   }, 60_000);
 
   it("shows doc freshness and asks for the release compare once", async () => {

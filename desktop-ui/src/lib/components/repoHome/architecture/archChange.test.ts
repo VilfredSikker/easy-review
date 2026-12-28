@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { changesNothing, fixOf, prChange, releaseChange, ruleOf, staleBehind } from "./archChange";
-import { ledgerCompare, ledgerMap, ledgerOverlay, ledgerPrOverlay } from "./archFixture";
+import { archEdge, ledgerCompare, ledgerMap, ledgerOverlay, ledgerPrOverlay, ledgerTwoUnreferenced, ledgerUpwardBypassGone } from "./archFixture";
 import { layoutMap } from "./archLayout";
 import { lineKey } from "./archRoute";
 import { changeSentence, itemOn, nothingText, stripItems } from "./archStrip";
@@ -79,6 +79,26 @@ describe("a PR's change", () => {
     expect(line("ledger-store", "api")).toMatchObject({ added: true, upward: "breaks" });
     expect(line("mobile", "x-svc-stripe")).toMatchObject({ gone: true, bypass: false, added: false });
     expect(line("mobile", "x-svc-stripe").label).toContain(", removed");
+  });
+});
+
+describe("a change whose lists name one thing twice", () => {
+  const keys = (items: { key: string }[]) => items.map((item) => item.key);
+
+  it("gives two unreferenced folders in one part a strip item each, with its own key", () => {
+    const items = stripItems(prChange(ledgerTwoUnreferenced, ledgerMap), ledgerMap).filter((item) => item.mark === "?");
+    expect(items.map((item) => [item.part, item.text])).toEqual([
+      ["payments", "src/payments/legacy-refunds unreferenced"],
+      ["payments", "src/payments/old-payouts unreferenced"],
+    ]);
+    expect(new Set(keys(items)).size).toBe(2);
+  });
+
+  it("counts a gone call that was both a port bypass and an upward call as one fix", () => {
+    const fixes = releaseChange(ledgerUpwardBypassGone, ledgerMap).fixes;
+    expect(fixes.map((held) => [held.edge.from, held.edge.to, held.rule])).toEqual([["ledger-store", "x-svc-stripe", "bypass"]]);
+    expect(releaseChange(ledgerUpwardBypassGone, { ...ledgerMap, layersDeclared: false }).fixes).toHaveLength(1);
+    expect(releaseChange({ ...ledgerUpwardBypassGone, goneUpward: [archEdge("api", "web", 1, { direction: "up" })] }, ledgerMap).fixes).toHaveLength(2);
   });
 });
 

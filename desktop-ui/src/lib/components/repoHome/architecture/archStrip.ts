@@ -157,7 +157,7 @@ export function stripItems(change: MapChange, map: MapSide): StripItem[] {
   const touched = changed.length > 0 ? [partItem(changed[0], "~", "chg", joinNames(labelsOf(changed, map)))] : [];
   const unreferenced = change.unreferenced
     .filter((finding) => finding.parts.length > 0)
-    .map((finding) => partItem(finding.parts[0], "?", "mv", `${folderOf(finding.paths)} unreferenced`));
+    .map((finding, index) => ({ ...partItem(finding.parts[0], "?", "mv", `${folderOf(finding.paths)} unreferenced`), key: `?${index}` }));
   return [...items, ...newCalls, ...goneParts, ...goneCalls, ...moves, ...touched, ...unreferenced];
 }
 

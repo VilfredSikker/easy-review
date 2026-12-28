@@ -1,4 +1,4 @@
-import type { ClientInit } from "@sveltejs/kit/hooks";
+import type { ClientInit, HandleClientError } from "@sveltejs/kit/hooks";
 import "$lib/stores/projectsResource.svelte";
 import { attachConsole, error as logError, warn as logWarn } from "@tauri-apps/plugin-log";
 import { applyGithubCallLog } from "$lib/githubUsage";
@@ -38,4 +38,10 @@ export const init: ClientInit = () => {
     const msg = formatConsoleArgs([e.reason]);
     writeQuietly("error", "promise", msg, `[promise] ${msg}`);
   });
+};
+
+export const handleError: HandleClientError = ({ kind, error }) => {
+  if (kind !== "unknown") return;
+  console.error(error);
+  return { message: error instanceof Error ? error.message : String(error) };
 };
