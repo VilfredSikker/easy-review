@@ -164,10 +164,11 @@ fn a_repo_with_no_map_reads_empty_and_a_bad_remote_says_why() {
 #[test]
 fn a_file_search_names_the_part_each_file_is_in() {
     let world = World::new();
-    assert_eq!(file_hits_in(&world.store, REMOTE, "clock").files, []);
-    import_arch(&world.store, REMOTE, DECLARED).unwrap();
+    let resources = ArchResources::in_store(no_runtime(&world), world.store.clone());
+    assert_eq!(resources.file_hits(REMOTE, 1, "clock").files, []);
+    resources.import(&world.store, REMOTE, DECLARED).unwrap();
 
-    let found = file_hits_in(&world.store, REMOTE, "clock");
+    let found = resources.file_hits(REMOTE, 1, "clock");
 
     assert_eq!(found.query, "clock");
     assert_eq!(
@@ -178,6 +179,42 @@ fn a_file_search_names_the_part_each_file_is_in() {
         }]
     );
     assert!(!found.more);
+}
+
+#[test]
+fn a_file_search_reads_the_stored_map_once_per_stored_version() {
+    let world = World::new();
+    let resources = ArchResources::in_store(no_runtime(&world), world.store.clone());
+    assert_eq!(resources.file_hits(REMOTE, 1, "clock").files, []);
+    import_arch(&world.store, REMOTE, DECLARED).unwrap();
+
+    assert_eq!(resources.file_hits(REMOTE, 1, "clock").files, []);
+    assert_eq!(resources.file_hits(REMOTE, 2, "clock").files.len(), 1);
+    assert_eq!(resources.file_hits(REMOTE, 2, "post").files.len(), 1);
+    assert_eq!(resources.file_hits("northwind/other", 2, "clock").files, []);
+}
+
+#[test]
+fn the_parts_held_are_the_last_ones_opened() {
+    let world = World::new();
+    let resources = ArchResources::in_store(no_runtime(&world), world.store.clone());
+    let part = |n: usize| format!("part-{n}");
+    for n in 0..MAX_HELD_PARTS + 2 {
+        resources.hold_part(REMOTE, "/ledger", &part(n));
+    }
+    resources.hold_part(REMOTE, "/ledger", &part(4));
+
+    let held: Vec<String> = resources
+        .held_parts()
+        .into_iter()
+        .map(|(.., part)| part)
+        .collect();
+
+    assert_eq!(held.len(), MAX_HELD_PARTS);
+    assert_eq!(held[0], part(4));
+    assert_eq!(held[1], part(MAX_HELD_PARTS + 1));
+    assert!(!held.contains(&part(0)) && !held.contains(&part(1)));
+    assert_eq!(held.iter().filter(|held| **held == part(4)).count(), 1);
 }
 
 #[test]
@@ -517,6 +554,56 @@ fn a_moved_overlay_point_waits_for_the_running_extract_and_runs_once() {
             .collect::<Vec<_>>(),
         [&first.head, &moved.head]
     );
+    assert!(rx.try_recv().is_err());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_build_that_panics_records_an_error_and_runs_the_queued_point() {
+    let world = World::new();
+    let (root, _) = ledger(&world);
+    let root = root.to_string_lossy().into_owned();
+    write(&world.path("fixtures"), "change.json", CHANGE);
+    let bin = world.path("bin");
+    fake_node(
+        &bin,
+        &format!(
+            "sleep 0.3; cp '{}' \"$out\"",
+            world.path("fixtures").join("change.json").display()
+        ),
+    );
+    let resources = Arc::new(ArchResources::in_store(
+        world.runner(&bin, TIMEOUT),
+        world.store.clone(),
+    ));
+    let git: Arc<dyn er_git::Git> =
+        Arc::new(er_git::FakeGit::default().with_diff_numstat_hook(|| panic!("numstat broke")));
+    let (wake, rx) = waker();
+    let first = OverlayAt {
+        head: commit_of(CHANGE),
+        merge_base: "a".repeat(40),
+        model: b"{}".to_vec(),
+    };
+    let moved = OverlayAt {
+        merge_base: "b".repeat(40),
+        ..first.clone()
+    };
+
+    resources.overlay(Arc::clone(&git), &key(&root, 7), Ok(first), wake.clone());
+    let (_, waiting) = resources.overlay(
+        Arc::clone(&git),
+        &key(&root, 7),
+        Ok(moved.clone()),
+        wake.clone(),
+    );
+    assert!(waiting.extracting);
+    rx.recv_timeout(WAIT).unwrap();
+    rx.recv_timeout(WAIT).unwrap();
+
+    let (_, overlay) = resources.overlay(git, &key(&root, 7), Ok(moved.clone()), wake);
+    assert!(!overlay.extracting);
+    assert_eq!(overlay.error.as_deref(), Some(BUILD_PANICKED));
+    assert_eq!(overlay.merge_base, Some(moved.merge_base));
     assert!(rx.try_recv().is_err());
 }
 
