@@ -46,7 +46,6 @@
   );
   const shownCompare = $derived(compare && !compare.extracting && !compare.error ? compare : null);
   const bypassed = $derived(new Map<string, Link>((layout?.calls ?? []).filter((call) => call.bypass).map((call) => [call.key, call])));
-  const focus = $derived(map && layout ? focusOf(at, layout.calls, map.findings, bypassed) : null);
   const tiles = $derived(layout ? layout.bands.flatMap((band) => band.tiles) : []);
   const hits = $derived(new Set(at.q.trim() === "" ? [] : tiles.filter((tile) => matches(tile, at.q)).map((tile) => tile.id)));
   const selectedCall = $derived.by(() => {
@@ -60,6 +59,9 @@
     const known = map.parts.some((part) => part.id === id) || (layout?.calls.some((call) => call.to === id || call.from === id) ?? false);
     return known ? id : null;
   });
+  const focus = $derived(
+    map && layout ? focusOf({ ...at, part: selectedPart, edge: selectedCall ? at.edge : null }, layout.calls, map.findings, bypassed) : null,
+  );
   const chips = $derived(
     map
       ? KINDS.map((kind) => ({ kind, count: map.findings.filter((finding) => finding.kind === kind && finding.parts.length > 0).length })).filter(
@@ -75,10 +77,12 @@
     out.push({ lens: "docs", label: "Doc freshness" });
     return out;
   });
+  const lens = $derived(lenses.some((item) => item.lens === at.lens) ? at.lens : "map");
+  const chosenPr = $derived(at.pr !== null && map?.prs.some((choice) => choice.number === at.pr) ? String(at.pr) : "");
   const notes = $derived(
     [
       overlayNote(overlay),
-      at.lens === "pr" && view.pr === null && map && map.prs.length > 0 ? "Choose a PR whose head is in this clone." : null,
+      lens === "pr" && view.pr === null && map && map.prs.length > 0 ? "Choose a PR whose head is in this clone." : null,
       view.compareOn && map?.release ? compareNote(compare, map.release, view.compareAsked) : null,
       view.failure,
     ].filter((note): note is string => note !== null),
@@ -89,13 +93,14 @@
   let searching = $state(false);
   let active = $state(0);
   const query = $derived(draft ?? at.q);
-  const found = $derived(searchParts(tiles, query));
+  const searchable = $derived([...tiles, ...(map?.parts ?? []).filter((part) => !tiles.some((tile) => tile.id === part.id))]);
+  const found = $derived(searchParts(searchable, query));
   const listed = $derived(searching && query.trim() !== "");
 
-  function choose(lens: ArchLens) {
-    if (lens === at.lens) return;
-    onchange({ ...CLEAR, lens, pr: lens === "pr" ? (at.pr ?? view.firstPr()) : null });
-    if (lens === "release") void view.askCompare();
+  function choose(next: ArchLens) {
+    if (next === lens) return;
+    onchange({ ...CLEAR, lens: next, pr: next === "pr" ? (at.pr ?? view.firstPr()) : null });
+    if (next === "release") void view.askCompare();
   }
 
   function choosePr(event: Event & { currentTarget: HTMLSelectElement }) {
@@ -119,7 +124,8 @@
     draft = null;
     searching = false;
     search?.blur();
-    onchange({ ...select(id), q: "" });
+    const layer = map?.parts.find((part) => part.id === id)?.layer;
+    onchange({ ...select(id), q: "", ...(layer !== undefined && at.hide.includes(layer) ? { hide: at.hide.filter((held) => held !== layer) } : {}) });
   }
 
   function searchKey(event: KeyboardEvent) {
@@ -129,6 +135,12 @@
     } else if (event.key === "Enter" && found[active]) {
       event.preventDefault();
       picked(found[active].id);
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      draft = null;
+      searching = false;
+      search?.blur();
+      if (at.q !== "") onchange({ q: "" });
     }
   }
 
@@ -158,7 +170,8 @@
   const chipClass = "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-px text-[12px]";
   const hitPlace = (id: string) => {
     const part = map?.parts.find((held) => held.id === id);
-    return part ? part.layer : "Outside system";
+    if (!part) return "Outside system";
+    return at.hide.includes(part.layer) ? `${part.layer}, hidden` : part.layer;
   };
 </script>
 
@@ -173,15 +186,15 @@
     <div class="flex min-h-11 flex-wrap items-center gap-2 border-b border-line px-3.5 py-1.5">
       <div class="flex gap-0.5 rounded-[7px] bg-card p-0.5" role="group" aria-label="Lens" data-testid="arch-lenses">
         {#each lenses as item (item.lens)}
-          <button type="button" class={lensClass(at.lens === item.lens)} aria-pressed={at.lens === item.lens} onclick={() => choose(item.lens)}
+          <button type="button" class={lensClass(lens === item.lens)} aria-pressed={lens === item.lens} onclick={() => choose(item.lens)}
             >{item.label}</button
           >
         {/each}
       </div>
-      {#if at.lens === "pr"}
+      {#if lens === "pr"}
         <select
           class="max-w-72 rounded-md border border-border bg-bg px-2 py-[3px] text-[12.5px] text-fg"
-          value={at.pr === null ? "" : String(at.pr)}
+          value={chosenPr}
           onchange={choosePr}
           aria-label="PR"
           data-testid="arch-pr-overlay"
@@ -266,7 +279,7 @@
               type="button"
               class="{chipClass} {on ? 'border-accent-border bg-accent-soft text-fg' : 'border-border text-fg-3'}"
               aria-pressed={on}
-              onclick={() => onchange({ only: toggled(at.only, chip.kind) })}
+              onclick={() => onchange({ ...CLEAR, only: toggled(at.only, chip.kind) })}
               data-testid="arch-finding-chip"
             >
               <span class="h-[7px] w-[7px] rounded-full" style:background={DOT[FINDING_TONE[chip.kind]]}></span>
@@ -305,7 +318,7 @@
             <MapCanvas
               {layout}
               {overlays}
-              resetKey={`${at.lens}|${at.hide.join(",")}`}
+              resetKey={`${lens}|${at.hide.join(",")}`}
               {focus}
               part={selectedPart}
               edge={selectedCall ? at.edge : null}
@@ -321,7 +334,7 @@
           {/if}
         </div>
         <div class="flex flex-none items-center gap-4 border-t border-line bg-bg px-3.5 py-1.5 text-[11.5px] text-fg-3" data-testid="arch-legend">
-          {#each legendItems(at.lens) as item (item.text)}
+          {#each legendItems(lens) as item (item.text)}
             <span class="flex items-center gap-1.5 whitespace-nowrap">
               {#if item.mark === "box"}
                 <span class="inline-block h-[9px] w-3 rounded-[3px] border-[1.5px]" style:border-color={item.color}></span>
@@ -331,7 +344,7 @@
               {item.text}
             </span>
           {/each}
-          <span class="ml-auto truncate text-muted">Drag to pan, scroll to zoom, <kbd>0</kbd> fit, <kbd>/</kbd> find</span>
+          <span class="ml-auto truncate text-muted" title="Drag to pan, scroll to zoom, 0 fit, / find">Drag to pan, scroll to zoom, <kbd>0</kbd> fit, <kbd>/</kbd> find</span>
         </div>
       </div>
 

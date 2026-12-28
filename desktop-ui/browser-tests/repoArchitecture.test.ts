@@ -284,6 +284,58 @@ describe("repo architecture page", () => {
     expect(app.errors).toEqual([]);
   }, 60_000);
 
+  it("shows a finding chip even with a part selected, replacing the selection in history", async () => {
+    await open();
+    await tile("api").click();
+    await page.waitForURL(server.url("/repo/ledger/architecture/api"));
+    await page.getByTestId("arch-finding-chip").filter({ hasText: "Skips a port" }).click();
+    await page.waitForURL(server.url("/repo/ledger/architecture?only=port_bypass"));
+    await page.getByTestId("arch-overview").waitFor();
+    expect(await tile("payments").getAttribute("class")).not.toContain("dim");
+    expect(await tile("api").getAttribute("class")).toContain("dim");
+    await page.goBack();
+    await page.waitForURL(server.url("/repo/ledger/architecture"));
+    expect(app.errors).toEqual([]);
+  }, 60_000);
+
+  it("dims nothing for a link to a part the map does not have", async () => {
+    await open(ledgerMap, {}, "/repo/ledger/architecture/no-such-part");
+    await page.getByTestId("arch-overview").waitFor();
+    expect(await page.locator('[data-testid="arch-tile"].dim').count()).toBe(0);
+    expect(app.errors).toEqual([]);
+  }, 60_000);
+
+  it("falls back to the map lens, and to no PR, for what the map does not offer", async () => {
+    await open({ ...ledgerMap, prs: [] }, {}, "/repo/ledger/architecture?lens=pr");
+    expect(await page.getByRole("button", { name: "Map", exact: true }).getAttribute("aria-pressed")).toBe("true");
+    expect(await page.getByTestId("arch-pr-overlay").count()).toBe(0);
+    await page.close();
+
+    await open(ledgerMap, {}, "/repo/ledger/architecture?lens=pr&pr=999");
+    expect(await page.getByTestId("arch-pr-overlay").inputValue()).toBe("");
+    expect(app.errors).toEqual([]);
+  }, 60_000);
+
+  it("finds a part in a hidden layer, shows its layer again, and clears the search on Escape", async () => {
+    await open(ledgerMap, {}, "/repo/ledger/architecture?hide=Front+ends");
+    await page.keyboard.press("/");
+    await page.keyboard.type("mobile");
+    await page.getByTestId("arch-search-list").waitFor();
+    expect(await page.getByTestId("arch-search-hit").first().textContent()).toContain("Front ends, hidden");
+    await page.keyboard.press("Enter");
+    await page.waitForURL(server.url("/repo/ledger/architecture/mobile"));
+    await tile("mobile").waitFor();
+
+    await page.keyboard.press("/");
+    await page.keyboard.type("led");
+    await page.waitForURL((url) => url.searchParams.get("q") === "led");
+    await page.keyboard.press("Escape");
+    await page.waitForURL(server.url("/repo/ledger/architecture/mobile"));
+    expect(await page.getByTestId("arch-search-list").count()).toBe(0);
+    expect(await page.getByTestId("arch-part-panel").getAttribute("data-part")).toBe("mobile");
+    expect(app.errors).toEqual([]);
+  }, 60_000);
+
   it("renders a part named like markup as text", async () => {
     const hostile = '<img src=x onerror="window.__pwned=1">';
     await open({

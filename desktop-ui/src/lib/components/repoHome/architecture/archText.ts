@@ -137,7 +137,7 @@ export function compareNote(compare: ArchCompare | null, release: string, asked:
 
 export const FINDING_CHIP: Readonly<Record<ArchFindingKind, string>> = {
   port_bypass: "Skips a port",
-  layering: "Layers",
+  layering: "Goes up a layer",
   central_part: "Central part",
   unreferenced_folder: "Unreferenced folder",
 };
@@ -161,7 +161,6 @@ export function nameOf(id: string, map: Pick<ArchMap, "parts">): string {
   const part = map.parts.find((held) => held.id === id);
   return part ? part.label || id : outsideLabel(id);
 }
-
 
 export const FRESHNESS_PILL: Readonly<Record<Freshness, { text: string; tone: PillTone }>> = {
   current: { text: "current", tone: "success" },

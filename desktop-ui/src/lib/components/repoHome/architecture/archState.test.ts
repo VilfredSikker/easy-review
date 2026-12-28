@@ -63,7 +63,9 @@ describe("replacesHistory", () => {
   it("replaces for the chips and the search box, and pushes for the rest", () => {
     expect(replacesHistory({ q: "web" })).toBe(true);
     expect(replacesHistory({ hide: [], only: [] })).toBe(true);
-    expect(replacesHistory({ only: [], part: null })).toBe(false);
+    expect(replacesHistory({ only: [], part: null, edge: null, trace: null })).toBe(true);
+    expect(replacesHistory({ only: [], part: "api" })).toBe(false);
+    expect(replacesHistory({ part: null, edge: null, trace: null })).toBe(false);
     expect(replacesHistory({ lens: "docs" })).toBe(false);
   });
 

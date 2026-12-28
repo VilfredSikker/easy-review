@@ -75,8 +75,14 @@ export function patched(state: ArchState, patch: Patch): ArchState {
   return next;
 }
 
+const CLEARED: readonly (keyof ArchState)[] = ["part", "edge", "trace"];
+
 export function replacesHistory(patch: Patch): boolean {
-  return (Object.keys(patch) as (keyof ArchState)[]).every((name) => REPLACED.includes(name));
+  const names = Object.keys(patch) as (keyof ArchState)[];
+  return (
+    names.some((name) => REPLACED.includes(name)) &&
+    names.every((name) => REPLACED.includes(name) || (CLEARED.includes(name) && patch[name] === null))
+  );
 }
 
 export const select = (part: string | null): Patch => ({ part, edge: null, trace: null });
