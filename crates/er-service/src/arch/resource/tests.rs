@@ -148,7 +148,23 @@ fn the_map_holds_parts_by_layer_edges_findings_and_doc_state() {
         .find(|f| f.kind == wire::ArchFindingKind::Layering)
         .unwrap();
     assert!(layering.declared && map.layers_declared);
+    assert!(
+        layering.summary.contains(" go up a layer")
+            || layering.summary.contains(" goes up a layer"),
+        "{}",
+        layering.summary
+    );
     assert!(!central.declared);
+}
+
+#[test]
+fn the_layers_finding_counts_what_goes_up_and_says_none_when_nothing_does() {
+    assert_eq!(upward_text(152, 0.0), "none go up a layer");
+    assert_eq!(upward_text(1184, 1.0 / 1184.0), "1 goes up a layer");
+    assert_eq!(upward_text(200, 0.03), "6 go up a layer");
+    assert_eq!(sideways_text(0.0), "none go sideways");
+    assert_eq!(sideways_text(0.004), "under 1% go sideways");
+    assert_eq!(sideways_text(0.04), "4% go sideways");
 }
 
 #[test]

@@ -30,6 +30,7 @@
     overlays: Overlays;
     resetKey?: string;
     reserveRight?: number;
+    reserveTop?: number;
     focus?: Focus | null;
     part?: string | null;
     edge?: EdgeRef | null;
@@ -42,6 +43,7 @@
     overlays,
     resetKey = "",
     reserveRight = 0,
+    reserveTop = 0,
     focus = null,
     part = null,
     edge = null,
@@ -52,6 +54,8 @@
 
   const uid = $props.id();
   const DRAG_SLOP = 3;
+  const BADGE_WIDTH = 30;
+  const NO_DOC_BAR = "var(--color-muted)";
   const TONE_FILL: Readonly<Record<PillTone, string>> = {
     neutral: "var(--color-muted)",
     info: "var(--color-info)",
@@ -81,7 +85,7 @@
     if (heldReserve === null || heldReserve.key !== key || heldReserve.fits !== at) heldReserve = { key, fits: at, reserve: reserveRight };
     return heldReserve.reserve;
   });
-  const fitted = $derived(fitCamera(layout.bounds, view, fitReserve));
+  const fitted = $derived(fitCamera(layout.bounds, view, fitReserve, reserveTop));
   const floor = $derived(Math.min(MIN_ZOOM, fitted.k));
   const tiles = $derived(layout.bands.flatMap((band) => band.tiles));
   const targetId = $derived(part ?? edge?.from ?? null);
@@ -97,10 +101,18 @@
     shownTarget = targetKey;
   }
 
-  function fit() {
+  export function fit() {
     moved = null;
     fits += 1;
     shownTarget = targetKey;
+  }
+
+  export function zoom(steps: number) {
+    move(zoomStep(camera, visible, steps, floor));
+  }
+
+  export function percent(): string {
+    return zoomPercent(camera);
   }
 
   function clicked(event: MouseEvent) {
@@ -188,8 +200,8 @@
     if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || typing(event.target)) return;
     if (document.querySelector("[data-modal]")) return;
     if (event.key === "0") fit();
-    else if (event.key === "+" || event.key === "=") move(zoomStep(camera, visible, 1, floor));
-    else if (event.key === "-") move(zoomStep(camera, visible, -1, floor));
+    else if (event.key === "+" || event.key === "=") zoom(1);
+    else if (event.key === "-") zoom(-1);
     else return;
     event.preventDefault();
   }
@@ -297,6 +309,7 @@
       {#each tiles as tile (tile.id)}
         {@const tone = tileTone(tile, overlays.change)}
         {@const meta = tileMeta(tile, overlays)}
+        {@const badged = tone === "new" && overlays.change?.lens === "pr"}
         <g
           class={tileClass(tile, tone)}
           transform="translate({tile.x} {tile.y})"
@@ -318,19 +331,26 @@
               y1="6"
               x2="1.5"
               y2={tile.h - 6}
-              stroke={tile.freshness ? FRESHNESS_BAR[tile.freshness] : "var(--color-border)"}
+              stroke={tile.freshness ? FRESHNESS_BAR[tile.freshness] : NO_DOC_BAR}
               data-testid="arch-tile-fresh"
               data-freshness={tile.freshness ?? "none"}
             />
           {/if}
-          {#if tone === "new" && overlays.change?.lens === "pr"}
-            <g transform="translate({tile.w - 30} -8)" data-testid="arch-tile-new">
-              <rect class="new-badge" width="30" height="15" rx="4" />
-              <text class="new-mark" x="15" y="11" text-anchor="middle">new</text>
+          {#if badged}
+            <g transform="translate({tile.w - BADGE_WIDTH} -8)" data-testid="arch-tile-new">
+              <rect class="new-badge" width={BADGE_WIDTH} height="15" rx="4" />
+              <text class="new-mark" x={BADGE_WIDTH / 2} y="11" text-anchor="middle">new</text>
             </g>
           {/if}
           {#if tile.flag && tone !== "gone"}
-            <circle cx={tile.w - 8} cy="8" r="3.5" fill={UPWARD[tile.flag].color} data-testid="arch-tile-flag" data-flag={tile.flag} />
+            <circle
+              cx={badged ? tile.w - BADGE_WIDTH - 8 : tile.w - 8}
+              cy={badged ? -0.5 : 8}
+              r="3.5"
+              fill={UPWARD[tile.flag].color}
+              data-testid="arch-tile-flag"
+              data-flag={tile.flag}
+            />
           {/if}
           <text class="tile-label" x={tile.w / 2} y={labelY(tile)} text-anchor="middle">{clipText(tile.label, labelMax(tile))}</text>
           {#each meta.rows as row, index (index)}
@@ -348,13 +368,6 @@
       {/each}
     </g>
   </svg>
-
-  <div class="absolute top-3 flex items-center overflow-hidden rounded-md border border-border bg-surface text-[12px] text-fg-2" style:right="{reserveRight + 12}px" data-map-control>
-    <button type="button" class="border-r border-border px-2.5 py-1 hover:bg-hover" title="Zoom out (-)" aria-label="Zoom out" onclick={() => move(zoomStep(camera, visible, -1, floor))}>−</button>
-    <span class="min-w-12 border-r border-border px-2 text-center font-mono text-[11px] text-fg-3" data-testid="arch-zoom">{zoomPercent(camera)}</span>
-    <button type="button" class="border-r border-border px-2.5 py-1 hover:bg-hover" title="Zoom in (+)" aria-label="Zoom in" onclick={() => move(zoomStep(camera, visible, 1, floor))}>+</button>
-    <button type="button" class="px-2.5 py-1 hover:bg-hover" title="Fit to screen (0)" onclick={fit} data-testid="arch-fit">Fit</button>
-  </div>
 
   {#if !mini.whole}
     <div

@@ -39,6 +39,7 @@
 
   const KINDS: readonly ArchFindingKind[] = ["port_bypass", "layering", "unreferenced_folder", "central_part"];
   const PANEL_RESERVE = 352;
+  const CRUMB_RESERVE = 40;
   const DOT = { error: "var(--color-error)", warning: "var(--color-warning)", info: "var(--color-fg-3)" } as const;
 
   const whole = $derived(view.map);
@@ -139,6 +140,7 @@
   const errorShown = $derived(map?.error && !(map.commit === null && map.runtime === "missing") ? map.error : null);
 
   let search: HTMLInputElement | undefined = $state();
+  let canvas: ReturnType<typeof MapCanvas> | undefined = $state();
   let draft = $state<string | null>(null);
   let searching = $state(false);
   let active = $state(0);
@@ -242,7 +244,7 @@
 
   const lensClass = (on: boolean) =>
     `rounded-[5px] px-2.5 py-[3px] text-[12.5px] font-medium whitespace-nowrap ${on ? "bg-surface text-fg shadow-[0_0_0_1px_var(--color-border)]" : "text-fg-3 hover:text-fg-2"}`;
-  const chipClass = "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-px text-[12px]";
+  const chipClass = "inline-flex items-center gap-1.5 rounded-full border px-2 py-px text-[12px] whitespace-nowrap";
   const hitPlace = (group: OptionGroup, id: string) => {
     if (!map) return "";
     if (group === "paths") return nameOf(id, map);
@@ -262,7 +264,7 @@
   {:else if !map}
     <p class="m-0 p-6 text-[13px] text-muted">Loading the er Map…</p>
   {:else}
-    <div class="flex min-h-11 flex-wrap items-center gap-2 border-b border-line px-3.5 py-1.5">
+    <div class="flex min-h-11 items-center gap-2 border-b border-line px-3.5 py-1.5">
       {#if at.full && project}
         <span class="mr-1 flex items-center gap-2 text-[13px] font-semibold text-fg" data-testid="arch-full-title">
           <span
@@ -273,7 +275,7 @@
           {repoHomeTitle(project)}
         </span>
       {/if}
-      <div class="flex gap-0.5 rounded-[7px] bg-card p-0.5" role="group" aria-label="Map lens" data-testid="arch-lenses">
+      <div class="flex shrink-0 gap-0.5 rounded-[7px] bg-card p-0.5" role="group" aria-label="Map lens" data-testid="arch-lenses">
         {#each lenses as item (item.lens)}
           <button type="button" class={lensClass(lens === item.lens)} aria-pressed={lens === item.lens} onclick={() => choose(item.lens)}
             >{item.label}</button
@@ -282,7 +284,7 @@
       </div>
       {#if lens === "pr"}
         <select
-          class="max-w-72 rounded-md border border-border bg-bg px-2 py-[3px] text-[12.5px] text-fg"
+          class="w-72 min-w-36 shrink rounded-md border border-border bg-bg px-2 py-[3px] text-[12.5px] text-fg"
           value={chosenPr}
           onchange={choosePr}
           aria-label="PR"
@@ -296,14 +298,14 @@
           {/each}
         </select>
       {/if}
-      <div class="relative">
+      <div class="relative w-52 min-w-36 shrink">
         <svg class="pointer-events-none absolute top-[7px] left-2" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
           <circle cx="5" cy="5" r="3.8" stroke="var(--color-muted)" stroke-width="1.4" fill="none" />
           <path d="M8 8l3 3" stroke="var(--color-muted)" stroke-width="1.4" />
         </svg>
         <input
           bind:this={search}
-          class="w-52 rounded-md border border-border bg-bg py-1 pr-7 pl-6 text-[12.5px] text-fg outline-none focus:border-accent-border"
+          class="w-full rounded-md border border-border bg-bg py-1 pr-7 pl-6 text-[12.5px] text-fg outline-none focus:border-accent-border"
           placeholder="Find a part or path"
           autocomplete="off"
           aria-label="Find a part or path"
@@ -351,6 +353,14 @@
         {/if}
       </div>
       <span class="flex-1"></span>
+      {#if canvas}
+        <div class="flex shrink-0 items-center overflow-hidden rounded-md border border-border text-[12.5px] text-fg-2" role="group" aria-label="Zoom" data-testid="arch-zoom-controls">
+          <button type="button" class="border-r border-border bg-surface px-[9px] py-1 hover:bg-hover" title="Zoom out (-)" aria-label="Zoom out" onclick={() => canvas?.zoom(-1)}>−</button>
+          <span class="flex min-w-12 items-center justify-center self-stretch border-r border-border px-2 font-mono text-[11.5px] text-fg-3" data-testid="arch-zoom">{canvas.percent()}</span>
+          <button type="button" class="border-r border-border bg-surface px-[9px] py-1 hover:bg-hover" title="Zoom in (+)" aria-label="Zoom in" onclick={() => canvas?.zoom(1)}>+</button>
+          <button type="button" class="bg-surface px-[9px] py-1 hover:bg-hover" title="Fit to screen (0)" onclick={() => canvas?.fit()} data-testid="arch-fit">Fit</button>
+        </div>
+      {/if}
       {#if at.full}
         <button type="button" class={BUTTON} title="Exit full screen (Esc)" onclick={() => onchange({ full: false })} data-testid="arch-full-exit"
           >Exit full screen <kbd class="ml-1 rounded border border-border bg-surface px-1 font-mono text-[10.5px] text-muted">Esc</kbd></button
@@ -361,37 +371,47 @@
     </div>
 
     {#if layout && layout.layers.length > 0 && at.open === null}
-      <div class="flex flex-wrap items-center gap-1.5 border-b border-line px-3.5 py-1.5 text-[12px] text-muted" data-testid="arch-chips">
-        <span>Layers</span>
-        {#each layout.layers as layer (layer)}
-          {@const shown = !at.hide.includes(layer)}
-          <button
-            type="button"
-            class="{chipClass} {shown ? 'border-border text-fg-3' : 'border-dashed border-border text-muted line-through'}"
-            aria-pressed={shown}
-            onclick={() => onchange({ hide: toggled(at.hide, layer) })}
-            data-testid="arch-layer-chip">{layer}</button
-          >
-        {/each}
-        {#if chips.length > 0}
-          <span class="ml-2.5">Findings</span>
-          {#each chips as chip (chip.kind)}
-            {@const on = at.only.includes(chip.kind)}
+      <div class="flex items-center gap-3 border-b border-line px-3.5 py-1.5 text-[12px] text-muted" data-testid="arch-chips">
+        <div class="flex max-w-[calc(100%-4.5rem)] shrink-0 flex-wrap items-center gap-1">
+          <span>Layers</span>
+          {#each layout.layers as layer (layer)}
+            {@const shown = !at.hide.includes(layer)}
             <button
               type="button"
-              class="{chipClass} {on ? 'border-accent-border bg-accent-soft text-fg' : 'border-border text-fg-3'}"
-              aria-pressed={on}
-              onclick={() => onchange({ ...CLEAR, only: toggled(at.only, chip.kind) })}
-              data-testid="arch-finding-chip"
+              class="{chipClass} {shown ? 'border-border text-fg-3' : 'border-dashed border-border text-muted line-through'}"
+              aria-pressed={shown}
+              onclick={() => onchange({ hide: toggled(at.hide, layer) })}
+              data-testid="arch-layer-chip">{layer}</button
             >
-              <span class="h-[7px] w-[7px] rounded-full" style:background={chip.dot}></span>
-              {chip.text}
-              <span class="font-mono text-[11px] text-muted">{chip.count}</span>
-            </button>
           {/each}
-        {/if}
+          {#if chips.length > 0}
+            <span class="ml-2">Findings</span>
+            {#each chips as chip (chip.kind)}
+              {@const on = at.only.includes(chip.kind)}
+              <button
+                type="button"
+                class="{chipClass} {on ? 'border-accent-border bg-accent-soft text-fg' : 'border-border text-fg-3'}"
+                aria-pressed={on}
+                onclick={() => onchange({ ...CLEAR, only: toggled(at.only, chip.kind) })}
+                data-testid="arch-finding-chip"
+              >
+                <span class="h-[7px] w-[7px] rounded-full" style:background={chip.dot}></span>
+                {chip.text}
+                <span class="font-mono text-[11px] text-muted">{chip.count}</span>
+              </button>
+            {/each}
+          {/if}
+        </div>
         {#if map.commit}
-          <span class="ml-auto text-fg-3">Map at <span class="font-mono">{map.commit.slice(0, 7)}</span></span>
+          <span
+            class="ml-auto flex h-[18px] min-w-0 flex-row-reverse flex-wrap items-center gap-x-1 overflow-hidden whitespace-nowrap text-fg-3"
+            title="Map at {map.commit.slice(0, 7)}"
+            aria-label="Map at {map.commit.slice(0, 7)}"
+            data-testid="arch-map-stamp"
+          >
+            <span class="font-mono leading-[18px]" aria-hidden="true">{map.commit.slice(0, 7)}</span>
+            <span class="leading-[18px]" aria-hidden="true" data-testid="arch-map-stamp-label">Map at</span>
+          </span>
         {/if}
       </div>
     {/if}
@@ -438,10 +458,12 @@
             </div>
           {:else if layout && layout.bands.length > 0}
             <MapCanvas
+              bind:this={canvas}
               {layout}
               {overlays}
               resetKey={`${lens}|${at.hide.join(",")}|${at.full}|${at.open ?? ""}`}
               reserveRight={at.full && panelShown ? PANEL_RESERVE : 0}
+              reserveTop={opened ? CRUMB_RESERVE : 0}
               {focus}
               part={selectedPart}
               edge={selectedCall ? at.edge : null}
