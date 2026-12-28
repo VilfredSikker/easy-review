@@ -42,12 +42,16 @@ describe("plain-map wording", () => {
     expect(legendItems("map", "points").find((item) => item.text === "Points up a layer")?.color).toBe("var(--color-warning)");
   });
 
-  it("explains upward calls in the PR and release legends too", () => {
-    for (const lens of ["pr", "release"] as const) {
+  it("explains upward calls in the PR, release and doc freshness legends too", () => {
+    for (const lens of ["pr", "release", "docs"] as const) {
       expect(legendItems(lens).map((item) => item.text)).not.toContain("Goes up a layer");
       expect(legendItems(lens, "breaks").map((item) => item.text)).toContain("Goes up a layer");
       expect(legendItems(lens, "points").find((item) => item.text === "Points up a layer")?.color).toBe("var(--color-warning)");
     }
+  });
+
+  it("explains the port-bypass dashes the doc freshness lens still draws", () => {
+    expect(legendItems("docs").find((item) => item.text === "Skips a declared port")?.mark).toBe("dash");
   });
 });
 

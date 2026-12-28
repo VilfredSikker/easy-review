@@ -28,18 +28,23 @@ The layout returns bounds that include its curves, which is what Fit fits.
 **The same map always lays out the same way, and the order it arrives in does
 not count.** Parts start each band in id order and calls are read in key
 order, so a ranking or a reload that only reorders the service's lists moves
-nothing on the page. Each sweep orders a band by the band it just swept, the
-sweep whose calls between neighbouring bands cross least is kept, and then
-neighbouring tiles swap while that lowers the crossings. A crossing counts for
+nothing on the page. Where no call decides the order, tiles therefore read by
+id rather than in the order the service listed them; that is intended. Each
+sweep orders a band by the band it just swept, the sweep whose calls between
+neighbouring bands cross least is kept, and then neighbouring tiles swap while
+that lowers the crossings. A swap counts only the crossings of calls that
+could change, those at the two tiles and at any tile of the band placed
+between them, so a map of hundreds of parts still lays out in milliseconds. A crossing counts for
 the thickness of both calls, so two heavy calls are untangled before two
 light ones: the busy calls out of the front ends are what a reader follows
 first.
 
-**A map lens grows every tile by a row.** The PR or release change and doc
-freshness each say their word on a tile in a line of its own, in place of the
-file count. Every line past the first grows every tile, not only the tiles
-that use it, so a band keeps one row height and the bands do not jump when a
-part's badge comes or goes.
+**A tile has one meta line, and a lens badge takes the file count's place on
+it.** The PR or release change and doc freshness never show at once, so each
+lens's badge replaces the file count on that one line and no lens makes a tile
+taller. Should a line past the first ever appear, it grows every tile on the
+map, not only the tiles that use it, so a band keeps one row height and the
+bands do not jump when a part's badge comes or goes.
 
 **One SVG, with the camera as a transform on one group.** Tiles are SVG, not
 HTML, so zoom scales text, lines and tiles together and costs one attribute

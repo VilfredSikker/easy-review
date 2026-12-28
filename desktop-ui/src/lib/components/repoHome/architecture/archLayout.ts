@@ -117,7 +117,7 @@ export function outsideLabel(id: string, given: string | null = null): string {
 }
 
 function capitalised(name: string): string {
-  return name.charAt(0).toUpperCase() + name.slice(1);
+  return /^[a-z][a-z]*(\s|-|$)/.test(name) ? name.charAt(0).toUpperCase() + name.slice(1) : name;
 }
 
 export function upwardOf(edge: Pick<ArchEdge, "direction" | "allowed">, layersDeclared: boolean): Upward | null {
@@ -236,15 +236,17 @@ function spans(edges: readonly ArchEdge[], bandOf: ReadonlyMap<string, number>):
   return out;
 }
 
+function crossing(a: Span, b: Span, pos: ReadonlyMap<string, number>): number {
+  const top = (pos.get(a.upper) ?? 0) - (pos.get(b.upper) ?? 0);
+  const bottom = (pos.get(a.lower) ?? 0) - (pos.get(b.lower) ?? 0);
+  return top * bottom < 0 ? a.weight * b.weight : 0;
+}
+
 function gapCrossings(list: readonly Span[] | undefined, pos: ReadonlyMap<string, number>): number {
   if (!list) return 0;
   let count = 0;
   for (let i = 0; i < list.length; i++) {
-    for (let j = i + 1; j < list.length; j++) {
-      const top = (pos.get(list[i].upper) ?? 0) - (pos.get(list[j].upper) ?? 0);
-      const bottom = (pos.get(list[i].lower) ?? 0) - (pos.get(list[j].lower) ?? 0);
-      if (top * bottom < 0) count += list[i].weight * list[j].weight;
-    }
+    for (let j = i + 1; j < list.length; j++) count += crossing(list[i], list[j], pos);
   }
   return count;
 }
@@ -259,20 +261,55 @@ function place(band: Band, pos: Map<string, number>) {
   band.ids.forEach((id, at) => pos.set(id, slotPosition(at, band.ids.length)));
 }
 
+function incidence(gaps: readonly (Span[] | undefined)[]): Map<string, Span[]>[] {
+  return gaps.map((list) => {
+    const at = new Map<string, Span[]>();
+    for (const span of list ?? []) {
+      for (const id of [span.upper, span.lower]) {
+        const held = at.get(id);
+        if (held) held.push(span);
+        else at.set(id, [span]);
+      }
+    }
+    return at;
+  });
+}
+
+function swapCrossings(at: ReadonlyMap<string, Span[]> | undefined, pair: readonly string[], between: readonly string[], pos: ReadonlyMap<string, number>): number {
+  if (!at) return 0;
+  const moving = pair.flatMap((id) => at.get(id) ?? []);
+  if (moving.length === 0) return 0;
+  const still = between.flatMap((id) => at.get(id) ?? []);
+  let count = 0;
+  for (let i = 0; i < moving.length; i++) {
+    for (let j = i + 1; j < moving.length; j++) count += crossing(moving[i], moving[j], pos);
+    for (const other of still) count += crossing(moving[i], other, pos);
+  }
+  return count;
+}
+
 function transpose(ordered: Band[], gaps: readonly (Span[] | undefined)[], pos: Map<string, number>) {
+  const at = incidence(gaps);
   for (let pass = 0; pass < ordered.length * 2; pass++) {
     let improved = false;
     ordered.forEach((band, index) => {
-      const local = () => gapCrossings(gaps[index - 1], pos) + gapCrossings(gaps[index], pos);
-      for (let at = 0; at + 1 < band.ids.length; at++) {
-        if (Math.floor(at / WRAP) !== Math.floor((at + 1) / WRAP)) continue;
+      const wraps = band.ids.length > WRAP;
+      for (let slot = 0; slot + 1 < band.ids.length; slot++) {
+        if (Math.floor(slot / WRAP) !== Math.floor((slot + 1) / WRAP)) continue;
+        const pair = [band.ids[slot], band.ids[slot + 1]];
+        const [left, right] = [pos.get(pair[0]) ?? 0, pos.get(pair[1]) ?? 0];
+        const between = wraps ? band.ids.filter((id) => id !== pair[0] && id !== pair[1] && (pos.get(id) ?? 0) >= left && (pos.get(id) ?? 0) <= right) : [];
+        const local = () => swapCrossings(at[index - 1], pair, between, pos) + swapCrossings(at[index], pair, between, pos);
         const before = local();
-        [band.ids[at], band.ids[at + 1]] = [band.ids[at + 1], band.ids[at]];
-        place(band, pos);
-        if (local() < before) improved = true;
-        else {
-          [band.ids[at], band.ids[at + 1]] = [band.ids[at + 1], band.ids[at]];
-          place(band, pos);
+        if (before === 0) continue;
+        pos.set(pair[0], right);
+        pos.set(pair[1], left);
+        if (local() < before) {
+          improved = true;
+          [band.ids[slot], band.ids[slot + 1]] = [pair[1], pair[0]];
+        } else {
+          pos.set(pair[0], left);
+          pos.set(pair[1], right);
         }
       }
     });

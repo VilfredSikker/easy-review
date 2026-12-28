@@ -225,6 +225,20 @@ describe("layoutMap", () => {
     expect(performance.now() - started).toBeLessThan(250);
     expect(big.lines).toHaveLength(120);
   });
+
+  it("lays out 200 parts and 1000 calls quickly", () => {
+    const layers = ["Front ends", "Edge", "Service", "Domain", "Storage"];
+    const parts = Array.from({ length: 200 }, (_, at) => part(`p${at}`, layers[at % layers.length], at % layers.length));
+    const edges: ArchEdge[] = Array.from({ length: 1000 }, (_, at) => {
+      const from = (at * 7) % 200;
+      return archEdge(`p${from}`, `p${(from + 1 + 5 * ((at * 13) % 40)) % 200}`, 1 + (at % 9));
+    });
+    layoutMap({ parts, edges, findings: [] });
+    const started = performance.now();
+    const big = layoutMap({ parts, edges, findings: [] });
+    expect(performance.now() - started).toBeLessThan(400);
+    expect(big.bands).toHaveLength(5);
+  });
 });
 
 describe("hidden layers and calls", () => {
@@ -281,6 +295,7 @@ describe("outsideLabel", () => {
     expect(outsideLabel("x-svc-gcp", "Google Cloud")).toBe("Google Cloud");
     expect(outsideLabel("x-svc-google-cloud", null)).toBe("Google-cloud");
     expect(outsideLabel("x-disk", "files on disk")).toBe("Files on disk");
+    expect(outsideLabel("x-svc-icloud", "iCloud")).toBe("iCloud");
     expect(outsideLabel("x-proc-git", "git")).toBe("git process");
     expect(outsideLabel("x-proc-other", "other processes")).toBe("Other processes");
     expect(outsideLabel("x-net", " ")).toBe("Network");
@@ -403,7 +418,7 @@ describe("panel wording", () => {
       "Removed call",
     ]);
     expect(legendItems("release").map((item) => item.text)).toContain("Gone");
-    expect(legendItems("docs").map((item) => item.text)).toEqual(["Doc current", "Doc aging", "Doc out of date"]);
+    expect(legendItems("docs").map((item) => item.text)).toEqual(["Doc current", "Doc aging", "Doc out of date", "Skips a declared port"]);
   });
 });
 

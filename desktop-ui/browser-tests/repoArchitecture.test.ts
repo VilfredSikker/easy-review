@@ -539,6 +539,12 @@ describe("repo architecture page", () => {
     expect(await page.getByTestId("arch-call-rule").getAttribute("data-rule")).toBe("breaks");
     expect(await page.getByTestId("arch-call-rule").textContent()).toContain("Breaks a rule: goes up a layer");
     expect(await page.locator('[data-testid="arch-edge"][data-upward="breaks"]').count()).toBe(1);
+    await page.close();
+
+    await open(ledgerLargeMap, {}, "/repo/ledger/architecture?lens=docs");
+    await page.getByTestId("arch-docs-panel").waitFor();
+    expect(await page.locator('[data-testid="arch-edge"][data-upward="breaks"]').count()).toBe(1);
+    expect(await page.getByTestId("arch-legend").textContent()).toContain("Goes up a layer");
     expect(app.errors).toEqual([]);
   }, 60_000);
 
@@ -551,6 +557,8 @@ describe("repo architecture page", () => {
     const bar = await tile("web").getByTestId("arch-tile-fresh").evaluate((el) => getComputedStyle(el).stroke);
     expect(bar).not.toBe(await tile("web").locator("rect").first().evaluate((el) => getComputedStyle(el).stroke));
     expect(await tile("x-svc-stripe").getByTestId("arch-tile-fresh").count()).toBe(0);
+    const legend = await page.getByTestId("arch-legend").textContent();
+    expect(legend).toContain("Skips a declared port");
     const counts = await page.getByTestId("arch-docs-count").evaluateAll((rows) => rows.map((row) => [row.getAttribute("data-state"), row.textContent?.replace(/\s+/g, " ").trim()]));
     expect(counts).toEqual([
       ["current", "current 2"],

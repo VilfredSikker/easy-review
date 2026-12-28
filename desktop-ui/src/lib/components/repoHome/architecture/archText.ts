@@ -335,6 +335,8 @@ export function legendItems(lens: MapLens, upward: Upward | null = null): Legend
         { mark: "box", color: SUCCESS, text: "Doc current" },
         { mark: "box", color: "var(--color-warning)", text: "Doc aging" },
         { mark: "box", color: ERROR, text: "Doc out of date" },
+        { mark: "dash", color: ERROR, text: "Skips a declared port" },
+        ...upwardItems(upward),
       ];
     default:
       return [
