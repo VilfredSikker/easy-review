@@ -42,6 +42,16 @@ export interface BandModel {
   tiles: TileModel[];
 }
 
+export interface CallModel {
+  key: string;
+  from: string;
+  to: string;
+  references: number;
+  bypass: boolean;
+  port: string | null;
+  added: boolean;
+}
+
 export interface LineModel extends RoutedLine {
   references: number;
   bypass: boolean;
@@ -58,6 +68,8 @@ export interface MapLayout {
   bounds: Bounds;
   big: boolean;
   metaRows: number;
+  calls: CallModel[];
+  layers: string[];
 }
 
 export interface LayoutInput {
@@ -67,6 +79,7 @@ export interface LayoutInput {
   addedEdges?: readonly ArchEdge[];
   addedBypasses?: readonly ArchEdge[];
   metaRows?: number;
+  hide?: readonly string[];
 }
 
 export interface Band {
@@ -86,18 +99,22 @@ export function outsideLabel(id: string): string {
   return name;
 }
 
-export function bypassKeys(findings: readonly ArchFinding[], edges: readonly ArchEdge[]): Set<string> {
-  const keys = new Set<string>();
+export function bypassPorts(findings: readonly ArchFinding[], edges: readonly ArchEdge[]): Map<string, string> {
+  const ports = new Map<string, string>();
   for (const finding of findings) {
     if (finding.kind !== "port_bypass" || finding.parts.length < 2) continue;
     const [from, port] = finding.parts;
     for (const edge of edges) {
       if (edge.from === from && finding.summary === `Reaches ${edge.to} without going through ${port}`) {
-        keys.add(lineKey(edge.from, edge.to));
+        ports.set(lineKey(edge.from, edge.to), port);
       }
     }
   }
-  return keys;
+  return ports;
+}
+
+export function bypassKeys(findings: readonly ArchFinding[], edges: readonly ArchEdge[]): Set<string> {
+  return new Set(bypassPorts(findings, edges).keys());
 }
 
 export function lineWeight(references: number): number {
@@ -223,17 +240,24 @@ function referencesText(count: number): string {
 export function layoutMap(input: LayoutInput): MapLayout {
   const merged = mergedEdges(input);
   const edges = merged.map(({ edge }) => edge);
-  const grouped = partBands(input.parts);
+  const all = partBands(input.parts);
   const outside = outsideIds(input.parts, edges);
-  if (outside.length > 0) grouped.push({ key: "outside", label: OUTSIDE_ROW, outside: true, ids: outside });
+  if (outside.length > 0) all.push({ key: "outside", label: OUTSIDE_ROW, outside: true, ids: outside });
+  const hidden = new Set(input.hide ?? []);
+  const grouped = all.filter((band) => !hidden.has(band.label));
   const big = input.parts.length > BIG_MAP;
   const base = big ? BIG_METRICS : METRICS;
   const metaRows = Math.max(1, input.metaRows ?? 1);
   const metrics = { ...base, tileH: base.tileH + (metaRows - 1) * META_LINE };
   const placed = placeBands(orderBands(grouped, edges), input.parts, metrics);
   const tiles = new Map(placed.bands.flatMap((band) => band.tiles).map((tile) => [tile.id, tile]));
-  const bypass = bypassKeys(input.findings, input.edges);
+  const ports = bypassPorts(input.findings, input.edges);
+  const bypass = new Set(ports.keys());
   for (const edge of input.addedBypasses ?? []) bypass.add(lineKey(edge.from, edge.to));
+  const calls = merged.map(({ edge, added }): CallModel => {
+    const key = lineKey(edge.from, edge.to);
+    return { key, from: edge.from, to: edge.to, references: edge.references, bypass: bypass.has(key), port: ports.get(key) ?? null, added };
+  });
   const byKey = new Map(merged.map((held) => [lineKey(held.edge.from, held.edge.to), held]));
   const routed = routeLines(tiles, edges);
   const lines = routed.lines.map((line): LineModel => {
@@ -259,5 +283,7 @@ export function layoutMap(input: LayoutInput): MapLayout {
     bounds: routed.extent ? uniteBounds(frame, routed.extent) : frame,
     big,
     metaRows,
+    calls,
+    layers: all.map((band) => band.label),
   };
 }

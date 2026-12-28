@@ -7,6 +7,7 @@ import type { Resource } from "$lib/protocol/generated/Resource";
 import type { ResourceKey } from "$lib/protocol/generated/ResourceKey";
 import type { Versioned } from "$lib/protocol/generated/Versioned";
 import { errorText } from "$lib/stores/settingsAdapter";
+import type { ArchLens } from "./archState";
 
 export interface ArchBackend {
   readonly resources: {
@@ -20,17 +21,40 @@ export interface ArchWhere {
   root: string;
 }
 
+export interface ArchShown {
+  lens: ArchLens;
+  pr: number | null;
+}
+
+const PLAIN: ArchShown = { lens: "map", pr: null };
+
 export class ArchView {
-  pr = $state<number | null>(null);
-  docs = $state(false);
-  compareOn = $state(false);
   comparedAt = $state<string | null>(null);
   failure = $state<string | null>(null);
 
   constructor(
     private readonly backend: ArchBackend,
     private readonly where: () => ArchWhere,
+    private readonly shown: () => ArchShown = () => PLAIN,
   ) {}
+
+  get docs(): boolean {
+    return this.shown().lens === "docs";
+  }
+
+  get compareOn(): boolean {
+    return this.shown().lens === "release";
+  }
+
+  get pr(): number | null {
+    const { lens, pr } = this.shown();
+    if (lens !== "pr" || pr === null) return null;
+    return this.map?.prs.some((held) => held.number === pr && held.available) ? pr : null;
+  }
+
+  firstPr(): number | null {
+    return this.map?.prs.find((held) => held.available)?.number ?? null;
+  }
 
   get ready(): boolean {
     const { remote, root } = this.where();
@@ -61,11 +85,6 @@ export class ArchView {
     return this.compareOn && commit !== null && this.comparedAt === commit;
   }
 
-  choosePr(pr: number | null): void {
-    const choice = this.map?.prs.find((held) => held.number === pr);
-    this.pr = choice?.available ? choice.number : null;
-  }
-
   get canCompare(): boolean {
     const map = this.map;
     if (!this.compareOn || !map?.release) return false;
@@ -74,14 +93,9 @@ export class ArchView {
     return !this.compareAsked;
   }
 
-  toggleDocs(): void {
-    this.docs = !this.docs;
-  }
-
-  toggleCompare(): Promise<void> {
-    this.compareOn = !this.compareOn;
+  askCompare(): Promise<void> {
     const map = this.map;
-    if (!this.compareOn || !map?.release || map.compare || this.compareAsked) return Promise.resolve();
+    if (!map?.release || map.compare || (map.commit !== null && this.comparedAt === map.commit)) return Promise.resolve();
     return this.compareAgain();
   }
 

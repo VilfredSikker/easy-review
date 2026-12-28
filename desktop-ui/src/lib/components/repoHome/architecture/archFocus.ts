@@ -1,0 +1,96 @@
+import type { ArchFinding } from "$lib/protocol/generated/ArchFinding";
+import type { CallModel } from "./archLayout";
+import { lineKey } from "./archRoute";
+import type { ArchState, Trace } from "./archState";
+
+export interface Link {
+  from: string;
+  to: string;
+}
+
+export interface Focus {
+  parts: Set<string>;
+  edges: Set<string>;
+}
+
+export function reach(links: readonly Link[], start: string, trace: Trace): Set<string> {
+  const seen = new Set([start]);
+  const stack = [start];
+  while (stack.length > 0) {
+    const at = stack.pop();
+    for (const link of links) {
+      const [near, next] = trace === "down" ? [link.from, link.to] : [link.to, link.from];
+      if (near === at && !seen.has(next)) {
+        seen.add(next);
+        stack.push(next);
+      }
+    }
+  }
+  return seen;
+}
+
+function neighbourhood(links: readonly Link[], id: string): Focus {
+  const parts = new Set([id]);
+  const edges = new Set<string>();
+  for (const link of links) {
+    if (link.from !== id && link.to !== id) continue;
+    parts.add(link.from);
+    parts.add(link.to);
+    edges.add(lineKey(link.from, link.to));
+  }
+  return { parts, edges };
+}
+
+function traced(links: readonly Link[], id: string, trace: Trace): Focus {
+  const parts = reach(links, id, trace);
+  const edges = new Set(links.filter((link) => parts.has(link.from) && parts.has(link.to)).map((link) => lineKey(link.from, link.to)));
+  return { parts, edges };
+}
+
+function named(findings: readonly ArchFinding[], only: ArchState["only"], bypassed: ReadonlyMap<string, Link>): Focus {
+  const parts = new Set<string>();
+  const edges = new Set<string>();
+  for (const finding of findings) {
+    if (!only.includes(finding.kind)) continue;
+    for (const part of finding.parts) parts.add(part);
+  }
+  if (only.includes("port_bypass")) {
+    for (const [key, link] of bypassed) {
+      edges.add(key);
+      parts.add(link.from);
+      parts.add(link.to);
+    }
+  }
+  return { parts, edges };
+}
+
+export function focusOf(
+  state: Pick<ArchState, "part" | "edge" | "trace" | "only">,
+  links: readonly Link[],
+  findings: readonly ArchFinding[],
+  bypassed: ReadonlyMap<string, Link>,
+): Focus | null {
+  if (state.edge) return { parts: new Set([state.edge.from, state.edge.to]), edges: new Set([lineKey(state.edge.from, state.edge.to)]) };
+  if (state.part !== null) return state.trace ? traced(links, state.part, state.trace) : neighbourhood(links, state.part);
+  if (state.only.length > 0) return named(findings, state.only, bypassed);
+  return null;
+}
+
+export interface Neighbour {
+  id: string;
+  key: string;
+  references: number;
+}
+
+export function callsOf(links: readonly (Link & { references: number })[], id: string, way: "out" | "in"): Neighbour[] {
+  return links
+    .filter((link) => (way === "out" ? link.from === id : link.to === id) && link.from !== link.to)
+    .map((link) => ({ id: way === "out" ? link.to : link.from, key: lineKey(link.from, link.to), references: link.references }))
+    .sort((a, b) => b.references - a.references || (a.id < b.id ? -1 : 1));
+}
+
+export function findingCall(finding: ArchFinding, calls: readonly CallModel[]): CallModel | null {
+  if (finding.kind !== "port_bypass" || finding.parts.length < 2) return null;
+  const [from, port] = finding.parts;
+  return calls.find((call) => call.bypass && call.from === from && call.port === port) ?? null;
+}

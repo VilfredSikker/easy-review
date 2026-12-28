@@ -25,8 +25,8 @@ afterEach(async () => {
 
 const MAP_KEY = { kind: "arch_map", remote: "northwind/ledger", root: LEDGER_ROOT };
 
-async function open(map: object = ledgerMap, extra: Partial<FakeScenario> = {}) {
-  app = await openApp(browser, server, "/repo/ledger/architecture", {
+async function open(map: object = ledgerMap, extra: Partial<FakeScenario> = {}, path = "/repo/ledger/architecture") {
+  app = await openApp(browser, server, path, {
     scenario: {
       files: 3, lines: 2, tabs: 1, projects: [{ id: "ledger", remote: "northwind/ledger" }],
       arch: { map, overlays: { 421: ledgerOverlay } }, ...extra,
@@ -140,35 +140,29 @@ describe("repo architecture page", () => {
     expect(app.errors).toEqual([]);
   }, 60_000);
 
-  it("turns the PR overlay on and off, offering only PRs whose head is here", async () => {
+  it("turns the PR lens on and off, offering only PRs whose head is here", async () => {
     await open();
     expect(await fetched("arch_overlay")).toBe(0);
+    expect(await page.getByTestId("arch-pr-overlay").count()).toBe(0);
+
+    await page.getByRole("button", { name: "Compare to a PR" }).click();
+    await page.waitForURL(server.url("/repo/ledger/architecture?lens=pr&pr=421"));
     const picker = page.getByTestId("arch-pr-overlay");
     expect(await picker.locator('option[value="433"]').isDisabled()).toBe(true);
     expect(await picker.locator('option[value="433"]').textContent()).toContain("open the PR to fetch it");
-
-    await picker.selectOption("421");
     await page.waitForSelector('[data-testid="arch-tile"][data-part="payments"][data-tone="changed"]');
     expect(await metaRows("payments")).toEqual(["changed in PR #421"]);
-    expect(await page.getByText("Green: calls it adds. Red dashed: a call that skips the declared port.").count()).toBe(1);
     expect(await tile("web").getAttribute("data-tone")).toBe("importing");
-
-    await page.getByRole("button", { name: "Doc freshness" }).click();
-    await page.waitForFunction(() => document.querySelectorAll('[data-part="payments"] [data-testid="arch-tile-meta"]').length === 2);
-    expect(await metaRows("payments")).toEqual(["changed in PR #421", "doc aging"]);
-    expect(await metaRows("web")).toEqual(["imports a change", "no doc"]);
-    const fills = await tile("payments").getByTestId("arch-tile-meta").evaluateAll((rows) => rows.map((row) => (row as SVGElement).style.fill));
-    expect(fills).toEqual(["var(--color-risk-med)", "var(--color-warning)"]);
-    const rowBoxes = await tile("payments").getByTestId("arch-tile-meta").evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().toJSON() as DOMRect));
-    const tileBox = await tile("payments").locator("rect").boundingBox();
-    expect(rowBoxes[0].bottom).toBeLessThanOrEqual(rowBoxes[1].top + 1);
-    expect(rowBoxes[1].bottom).toBeLessThanOrEqual(tileBox!.y + tileBox!.height);
-    await page.getByRole("button", { name: "Doc freshness" }).click();
+    expect(await page.getByTestId("arch-legend").textContent()).toContain("Changed by the PR");
     expect(await page.locator('[data-testid="arch-edge"][data-added="true"]').count()).toBe(1);
     expect(await page.getByTestId("arch-review-gets").textContent()).toContain("PR #421 changes payments and API service");
     expect(await fetched("arch_overlay")).toBeGreaterThan(0);
 
-    await picker.selectOption("");
+    await tile("payments").click();
+    expect(await page.getByTestId("arch-part-panel").textContent()).toContain("Changed in PR #421");
+
+    await page.getByRole("button", { name: "Map", exact: true }).click();
+    await page.waitForURL(server.url("/repo/ledger/architecture"));
     await page.waitForSelector('[data-testid="arch-tile"][data-part="payments"][data-tone="plain"]');
     expect(await metaRows("payments")).toEqual(["77 files"]);
     expect(await page.locator('[data-testid="arch-edge"][data-added="true"]').count()).toBe(0);
@@ -178,21 +172,115 @@ describe("repo architecture page", () => {
   it("shows doc freshness and asks for the release compare once", async () => {
     await open();
     await page.getByRole("button", { name: "Doc freshness" }).click();
+    await page.waitForURL(server.url("/repo/ledger/architecture?lens=docs"));
     expect(await page.getByRole("button", { name: "Doc freshness" }).getAttribute("aria-pressed")).toBe("true");
     expect(await metaRows("ledger-store")).toEqual(["doc out of date"]);
     expect(await metaRows("web")).toEqual(["no doc"]);
 
-    const release = page.getByRole("button", { name: "Main vs release/v1.0.0" });
+    const release = page.getByRole("button", { name: "Since release/v1.0.0" });
     await release.click();
     await page.getByText("Extracting release/v1.0.0…").waitFor();
     await release.click();
+    await page.getByRole("button", { name: "Doc freshness" }).click();
     await release.click();
+    await page.waitForURL(server.url("/repo/ledger/architecture?lens=release"));
     expect(await sent("compare_arch")).toBe(1);
 
     await page.getByRole("button", { name: "Extract again" }).click();
     await page.waitForFunction(() =>
       (Reflect.get(window, "__fakeBackend") as { requests: { command: string | null }[] }).requests.some((r) => r.command === "extract_arch"),
     );
+    expect(app.errors).toEqual([]);
+  }, 60_000);
+
+  it("selects a part, dims what it does not touch, widens to its chain and closes on Escape", async () => {
+    await open();
+    await tile("api").click();
+    await page.waitForURL(server.url("/repo/ledger/architecture/api"));
+    const panel = page.getByTestId("arch-part-panel");
+    expect(await panel.getAttribute("data-part")).toBe("api");
+    expect(await panel.textContent()).toContain("Calls 2 parts");
+    expect(await panel.textContent()).toContain("Called by 3 parts");
+    expect(await tile("api").getAttribute("class")).toContain("sel");
+    expect(await tile("ledger-store").getAttribute("class")).toContain("dim");
+    expect(await tile("web").getAttribute("class")).not.toContain("dim");
+
+    await page.getByRole("button", { name: "What it reaches" }).click();
+    await page.waitForURL(server.url("/repo/ledger/architecture/api?trace=down"));
+    expect(await tile("ledger-store").getAttribute("class")).not.toContain("dim");
+    expect(await tile("web").getAttribute("class")).toContain("dim");
+
+    await page.getByRole("link", { name: /api-service/ }).waitFor();
+    expect(await page.getByTestId("arch-panel-doc").getAttribute("href")).toBe("/repo/ledger/knowledge/api-service");
+
+    await page.keyboard.press("Escape");
+    await page.waitForURL(server.url("/repo/ledger/architecture"));
+    await page.getByTestId("arch-overview").waitFor();
+    expect(await tile("ledger-store").getAttribute("class")).not.toContain("dim");
+    await page.goBack();
+    await page.waitForURL(server.url("/repo/ledger/architecture/api?trace=down"));
+    await page.goBack();
+    await page.waitForURL(server.url("/repo/ledger/architecture/api"));
+    expect(app.errors).toEqual([]);
+  }, 60_000);
+
+  it("opens a call from the URL and names the rule it breaks", async () => {
+    await open(ledgerMap, {}, "/repo/ledger/architecture?edge=mobile%3Ex-svc-stripe");
+    const panel = page.getByTestId("arch-call-panel");
+    await panel.waitFor();
+    expect(await panel.textContent()).toContain("Mobile app → stripe");
+    expect(await page.getByTestId("arch-call-rule").textContent()).toContain("stripe's declared port is payments");
+    expect(await page.locator('[data-testid="arch-call"][data-call-from="mobile"][data-call-to="x-svc-stripe"]').getAttribute("class")).toContain("sel");
+    expect(await tile("cli").getAttribute("class")).toContain("dim");
+
+    await page.getByRole("button", { name: "Go to Mobile app" }).click();
+    await page.waitForURL(server.url("/repo/ledger/architecture/mobile"));
+    await page.getByTestId("arch-panel-call").filter({ hasText: "API service" }).click();
+    await page.waitForURL(server.url("/repo/ledger/architecture?edge=mobile%3Eapi"));
+    expect(app.errors).toEqual([]);
+  }, 60_000);
+
+  it("selects with the keyboard and finds a part with /", async () => {
+    await open();
+    await tile("cli").focus();
+    await page.keyboard.press("Enter");
+    await page.waitForURL(server.url("/repo/ledger/architecture/cli"));
+
+    await page.keyboard.press("/");
+    expect(await page.evaluate(() => document.activeElement?.getAttribute("data-testid"))).toBe("arch-search");
+    await page.keyboard.type("ledger");
+    await page.getByTestId("arch-search-list").waitFor();
+    expect(await page.getByTestId("arch-search-hit").allTextContents()).toEqual(["ledger-core Domain", "ledger-store Storage"]);
+    await page.waitForURL((url) => url.searchParams.get("q") === "ledger");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Enter");
+    await page.waitForURL(server.url("/repo/ledger/architecture/ledger-store"));
+    expect(await page.getByTestId("arch-search-list").count()).toBe(0);
+    expect(await page.getByTestId("arch-part-panel").getAttribute("data-part")).toBe("ledger-store");
+
+    await page.keyboard.press("Escape");
+    await page.waitForURL(server.url("/repo/ledger/architecture"));
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => !location.pathname.includes("/architecture"));
+    expect(app.errors).toEqual([]);
+  }, 60_000);
+
+  it("hides layers and dims everything a finding does not name, replacing history", async () => {
+    await open();
+    await page.getByTestId("arch-layer-chip").filter({ hasText: "Front ends" }).click();
+    await page.waitForURL(server.url("/repo/ledger/architecture?hide=Front+ends"));
+    expect(await page.getByTestId("arch-row-label").allTextContents()).toEqual(["Service", "Domain", "Storage", "Outside systems"]);
+    expect(await tile("web").count()).toBe(0);
+
+    await page.getByTestId("arch-finding-chip").filter({ hasText: "Skips a port" }).click();
+    await page.waitForURL(server.url("/repo/ledger/architecture?hide=Front+ends&only=port_bypass"));
+    expect(await tile("payments").getAttribute("class")).not.toContain("dim");
+    expect(await tile("api").getAttribute("class")).toContain("dim");
+
+    await page.getByTestId("arch-finding-show").first().click();
+    await page.waitForURL((url) => url.searchParams.get("edge") === "mobile>x-svc-stripe");
+    await page.goBack();
+    await page.waitForURL(server.url("/repo/ledger/architecture?hide=Front+ends&only=port_bypass"));
     expect(app.errors).toEqual([]);
   }, 60_000);
 

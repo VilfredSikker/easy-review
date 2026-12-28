@@ -405,6 +405,12 @@ references between them. It is too big when it also holds a large share of the
 code.
 _Avoid_: hub (see **Hub**), core, god module
 
+**Map lens**:
+One way of colouring the er Map at a time: the plain map, a PR, the release
+compare, or doc freshness. Told apart from **Lens**, which names who produced a
+finding.
+_Avoid_: bare "lens" outside the er Map, overlay, view, mode
+
 **Port bypass**:
 A call to git, the disk or an outside service from a part other than the one
 the repo's model names as the port for it, unless an exception allows it.

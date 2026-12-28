@@ -1,9 +1,13 @@
 <script lang="ts">
   import type { Attachment } from "svelte/attachments";
   import type { PillTone } from "$lib/pillTone";
+  import type { Focus } from "./archFocus";
   import { META_LINE, type LineModel, type MapLayout, type TileModel } from "./archLayout";
+  import { lineKey } from "./archRoute";
+  import type { EdgeRef } from "./archState";
   import { clipText, tileMeta, tileTone, type Overlays } from "./archText";
   import {
+    bringIntoView,
     cameraTransform,
     centreAt,
     fitCamera,
@@ -19,11 +23,19 @@
     type Camera,
   } from "./mapCamera";
 
+  export type MapTarget = { part: string } | { edge: EdgeRef } | null;
+
   interface Props {
     layout: MapLayout;
     overlays: Overlays;
+    resetKey?: string;
+    focus?: Focus | null;
+    part?: string | null;
+    edge?: EdgeRef | null;
+    hits?: ReadonlySet<string>;
+    onselect?: (target: MapTarget) => void;
   }
-  const { layout, overlays }: Props = $props();
+  const { layout, overlays, resetKey = "", focus = null, part = null, edge = null, hits = new Set(), onselect = () => {} }: Props = $props();
 
   const uid = $props.id();
   const DRAG_SLOP = 3;
@@ -41,23 +53,65 @@
   let height = $state(0);
   let moved = $state<{ key: string; camera: Camera } | null>(null);
   let drag = $state<{ x: number; y: number; camera: Camera; panning: boolean } | null>(null);
+  let shownTarget = $state<string | null>(null);
+  let panned = false;
 
   const view = $derived({ width, height });
-  const fitKey = $derived(`${layout.bounds.x},${layout.bounds.y},${layout.bounds.width},${layout.bounds.height}`);
+  const fitKey = $derived(`${resetKey}|${layout.bounds.x},${layout.bounds.y},${layout.bounds.width},${layout.bounds.height}`);
   const fitted = $derived(fitCamera(layout.bounds, view));
   const floor = $derived(Math.min(MIN_ZOOM, fitted.k));
-  const camera = $derived(moved !== null && moved.key === fitKey ? moved.camera : fitted);
-  const mini = $derived(minimap(layout.bounds, camera, view));
   const tiles = $derived(layout.bands.flatMap((band) => band.tiles));
+  const targetId = $derived(part ?? edge?.from ?? null);
+  const aimed = $derived(targetId === null ? undefined : tiles.find((tile) => tile.id === targetId));
+  const targetKey = $derived(aimed ? `${fitKey}|${aimed.id}` : null);
+  const base = $derived(moved !== null && moved.key === fitKey ? moved.camera : fitted);
+  const camera = $derived(aimed && targetKey !== shownTarget ? bringIntoView(base, { x: aimed.x, y: aimed.y, width: aimed.w, height: aimed.h }, view) : base);
+  const mini = $derived(minimap(layout.bounds, camera, view));
+  const edgeId = $derived(edge ? lineKey(edge.from, edge.to) : null);
 
   function move(next: Camera) {
     moved = { key: fitKey, camera: next };
+    shownTarget = targetKey;
   }
 
   function fit() {
     moved = null;
+    shownTarget = targetKey;
   }
 
+  function clicked(event: MouseEvent) {
+    if (panned) {
+      panned = false;
+      return;
+    }
+    if (!(event.target instanceof Element) || event.target.closest("[data-map-control]")) return;
+    const tile = event.target.closest<SVGGElement>("[data-part]");
+    const call = event.target.closest<SVGGElement>("[data-call-from]");
+    if (tile?.dataset.part !== undefined) onselect(tile.dataset.part === part ? null : { part: tile.dataset.part });
+    else if (call?.dataset.callFrom !== undefined && call.dataset.callTo !== undefined) onselect({ edge: { from: call.dataset.callFrom, to: call.dataset.callTo } });
+    else if (part !== null || edge !== null) onselect(null);
+  }
+
+  function entered(event: KeyboardEvent, chosen: MapTarget) {
+    if (event.key !== "Enter" && event.key !== " ") return;
+    event.preventDefault();
+    onselect(chosen);
+  }
+
+  const tileClass = (tile: TileModel, tone: string) =>
+    [
+      "tile",
+      tile.outside ? "outside" : tone,
+      tile.id === part ? "sel" : "",
+      focus && !focus.parts.has(tile.id) ? "dim" : "",
+      part === null && edge === null && hits.has(tile.id) ? "hit" : "",
+    ].join(" ");
+
+  const callClass = (line: LineModel) => {
+    if (line.key === edgeId) return "call sel";
+    if (!focus) return "call";
+    return focus.edges.has(line.key) ? "call hot" : "call dim";
+  };
   const wheel: Attachment<HTMLDivElement> = (el) => {
     const onWheel = (event: WheelEvent) => {
       event.preventDefault();
@@ -70,20 +124,22 @@
 
   function pressed(event: PointerEvent & { currentTarget: HTMLDivElement }) {
     if (event.button !== 0 || (event.target instanceof Element && event.target.closest("[data-map-control]"))) return;
+    panned = false;
     drag = { x: event.clientX, y: event.clientY, camera, panning: false };
-    event.currentTarget.setPointerCapture?.(event.pointerId);
   }
 
-  function dragged(event: PointerEvent) {
+  function dragged(event: PointerEvent & { currentTarget: HTMLDivElement }) {
     if (!drag) return;
     const dx = event.clientX - drag.x;
     const dy = event.clientY - drag.y;
     if (!drag.panning && Math.abs(dx) + Math.abs(dy) <= DRAG_SLOP) return;
+    if (!drag.panning) event.currentTarget.setPointerCapture?.(event.pointerId);
     drag.panning = true;
     move(panBy(drag.camera, dx, dy));
   }
 
   function released() {
+    panned = drag?.panning ?? false;
     drag = null;
   }
 
@@ -112,6 +168,14 @@
     return line.added ? "add" : "plain";
   };
 
+  const marker = (line: LineModel, stroke: string) => {
+    if (line.key === edgeId) return "sel";
+    if (stroke === "plain" && focus?.edges.has(line.key)) return "hot";
+    return stroke;
+  };
+
+  const tileName = (tile: TileModel) => (tile.label === tile.id ? tile.id : `${tile.label} (${tile.id})`);
+
   const labelMax = (tile: TileModel) => (tile.w > 150 ? 20 : 17);
   const metaMax = (tile: TileModel) => Math.floor((tile.w - 12) / 5.8);
   const labelY = (tile: TileModel) => (tile.h - (layout.metaRows - 1) * META_LINE) / 2 - 3;
@@ -123,7 +187,7 @@
 
 <svelte:window onkeydown={keyed} />
 
-<!-- svelte-ignore a11y_no_static_element_interactions (pointer pan and wheel zoom surface; the zoom buttons and the 0, + and - keys do the same) -->
+<!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events (pointer pan and wheel zoom surface; the zoom buttons and the 0, + and - keys do the same, and each tile and call takes Enter) -->
 <div
   class="arch-canvas relative h-full w-full touch-none select-none overflow-hidden {drag?.panning ? 'cursor-grabbing' : 'cursor-grab'}"
   bind:clientWidth={width}
@@ -133,11 +197,12 @@
   onpointermove={dragged}
   onpointerup={released}
   onpointercancel={released}
+  onclick={clicked}
   data-testid="arch-graph"
 >
   <svg class="absolute inset-0 h-full w-full {layout.big ? 'big' : ''}" role="img" aria-label="How the parts call each other" data-testid="arch-svg">
     <defs>
-      {#each [["plain", "var(--color-muted)"], ["bad", "var(--color-error)"], ["add", "var(--color-success)"]] as [name, fill] (name)}
+      {#each [["plain", "var(--color-muted)"], ["bad", "var(--color-error)"], ["add", "var(--color-success)"], ["hot", "var(--color-fg-3)"], ["sel", "var(--color-fg)"]] as [name, fill] (name)}
         <marker id="{uid}-{name}" viewBox="0 0 8 8" refX="7" refY="4" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="9" orient="auto-start-reverse">
           <path d="M0 0 L8 4 L0 8 Z" {fill} />
         </marker>
@@ -154,26 +219,44 @@
       {/each}
       {#each layout.lines as line (line.key)}
         {@const stroke = lineStroke(line)}
-        <path
-          class="edge {stroke}"
-          d={line.path}
-          stroke-width={line.added ? line.weight + 0.4 : line.weight}
-          marker-end="url(#{uid}-{stroke})"
-          data-testid="arch-edge"
-          data-kind={line.kind}
-          data-bypass={line.bypass ? "true" : "false"}
-          data-added={line.added ? "true" : "false"}
-        ><title>{line.label}</title></path>
+        <g
+          class={callClass(line)}
+          role="button"
+          tabindex="0"
+          aria-label={line.label}
+          aria-pressed={line.key === edgeId}
+          data-call-from={line.from}
+          data-call-to={line.to}
+          data-testid="arch-call"
+          onkeydown={(event) => entered(event, { edge: { from: line.from, to: line.to } })}
+        >
+          <path
+            class="edge {stroke}"
+            d={line.path}
+            stroke-width={line.added ? line.weight + 0.4 : line.weight}
+            marker-end="url(#{uid}-{marker(line, stroke)})"
+            data-testid="arch-edge"
+            data-kind={line.kind}
+            data-bypass={line.bypass ? "true" : "false"}
+            data-added={line.added ? "true" : "false"}
+          />
+          <path class="hit" d={line.path}><title>{line.label}</title></path>
+        </g>
       {/each}
       {#each tiles as tile (tile.id)}
         {@const tone = tileTone(tile, overlays.overlay)}
         {@const meta = tileMeta(tile, overlays)}
         <g
-          class="tile {tile.outside ? 'outside' : tone}"
+          class={tileClass(tile, tone)}
           transform="translate({tile.x} {tile.y})"
+          role="button"
+          tabindex="0"
+          aria-label={tileName(tile)}
+          aria-pressed={tile.id === part}
           data-testid="arch-tile"
           data-part={tile.id}
           data-tone={tone}
+          onkeydown={(event) => entered(event, tile.id === part ? null : { part: tile.id })}
         >
           <rect width={tile.w} height={tile.h} rx={tile.outside ? tile.h / 2 : 7} />
           <text class="tile-label" x={tile.w / 2} y={labelY(tile)} text-anchor="middle">{clipText(tile.label, labelMax(tile))}</text>
@@ -187,7 +270,7 @@
               data-testid="arch-tile-meta">{clipText(row.text, metaMax(tile))}</text
             >
           {/each}
-          <title>{tile.label === tile.id ? tile.id : `${tile.label} (${tile.id})`}{meta.title ? `, ${meta.title}` : ""}</title>
+          <title>{tileName(tile)}{meta.title ? `, ${meta.title}` : ""}</title>
         </g>
       {/each}
     </g>
@@ -199,8 +282,6 @@
     <button type="button" class="border-r border-border px-2.5 py-1 hover:bg-hover" title="Zoom in (+)" aria-label="Zoom in" onclick={() => move(zoomStep(camera, view, 1, floor))}>+</button>
     <button type="button" class="px-2.5 py-1 hover:bg-hover" title="Fit to screen (0)" onclick={fit} data-testid="arch-fit">Fit</button>
   </div>
-
-  <p class="pointer-events-none absolute bottom-2 left-3 m-0 text-[11px] text-muted">Drag to pan, scroll to zoom, <kbd>0</kbd> to fit</p>
 
   {#if !mini.whole}
     <div
@@ -254,6 +335,30 @@
     stroke: var(--color-success);
     stroke-opacity: 1;
   }
+  .call {
+    cursor: pointer;
+    outline: none;
+  }
+  .call .hit {
+    fill: none;
+    stroke: transparent;
+    stroke-width: 10;
+  }
+  .call.dim {
+    opacity: 0.07;
+  }
+  .call.hot .edge.plain {
+    stroke: var(--color-fg-3);
+    stroke-opacity: 1;
+  }
+  .call.sel .edge {
+    stroke: var(--color-fg);
+    stroke-opacity: 1;
+    stroke-width: 2.4;
+  }
+  .call:focus-visible .hit {
+    stroke: color-mix(in srgb, var(--color-accent) 35%, transparent);
+  }
   .tile rect {
     fill: var(--color-surface);
     stroke: var(--color-border);
@@ -291,5 +396,28 @@
     fill: none;
     stroke: var(--color-accent);
     stroke-width: 1.2;
+  }
+  .tile {
+    cursor: pointer;
+    outline: none;
+  }
+  .tile:hover rect {
+    stroke: var(--color-muted);
+  }
+  .tile.dim {
+    opacity: 0.2;
+  }
+  .tile.hit rect {
+    stroke: var(--color-accent);
+    stroke-width: 1.6;
+  }
+  .tile.sel rect,
+  .tile.sel:hover rect {
+    stroke: var(--color-fg);
+    stroke-width: 2;
+  }
+  .tile:focus-visible rect {
+    stroke: var(--color-accent);
+    stroke-width: 2;
   }
 </style>
