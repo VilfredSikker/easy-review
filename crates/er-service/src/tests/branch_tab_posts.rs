@@ -80,6 +80,7 @@ fn commands(bucket: &str) -> Vec<Command> {
             context: context(),
             target: line_two(),
             body: "for b".to_string(),
+            client_id: None,
         },
         Command::AddComment {
             context: context(),

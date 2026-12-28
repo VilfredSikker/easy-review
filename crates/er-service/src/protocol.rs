@@ -21,7 +21,6 @@ use er_core::freshness::RemoteTips;
 pub enum Command {
     OpenTarget {
         target: OpenTarget,
-        replace: bool,
     },
     #[cfg(test)]
     Ping,
@@ -277,6 +276,7 @@ pub enum Command {
         context: TabContext,
         target: ReviewLineTarget,
         body: String,
+        client_id: Option<String>,
     },
     SubmitGithubPrDecision {
         context: TabContext,

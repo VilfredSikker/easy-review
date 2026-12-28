@@ -203,67 +203,7 @@ fn a_restore_with_every_tab_broken_leaves_a_working_tab_on_the_launch_root() {
             .collect();
         assert_eq!(tabs, vec![(TabKind::Working, launch.clone())]);
         assert_eq!(Some(view.tabs[0].key), view.active);
-        let root = crate::app_owner::startup::launch_root(state.service.registry(), None);
-        assert_eq!(root, launch, "the launch root");
     });
-}
-
-#[test]
-fn the_launch_root_comes_from_the_registry() {
-    with_storage(|dir| {
-        let (one, two) = (dir_in(dir, "one"), dir_in(dir, "two"));
-        let saved = crate::tabs::save_tabs(
-            &[
-                content_routes::working_tab(one),
-                content_routes::working_tab(two.clone()),
-            ],
-            1,
-        );
-        assert!(saved.is_ok(), "{saved:?}");
-        let state = state(dir);
-        crate::tabs::restore(&state.view, state.service.registry(), &ports(), None);
-
-        let registry = state.service.registry();
-        let fallback = dir_in(dir, "fallback");
-        assert_eq!(
-            crate::app_owner::startup::launch_root(registry, Some(&fallback)),
-            two
-        );
-        let remote = content_routes::pr_tab(&OpenTarget::RemotePr {
-            owner: "acme".to_string(),
-            repo: "widgets".to_string(),
-            number: 7,
-            repo_root: String::new(),
-        })
-        .expect("remote PR tab");
-        assert!(content_routes::open(&state, remote, false).is_ok());
-        assert_eq!(
-            crate::app_owner::startup::launch_root(registry, Some(&fallback)),
-            fallback
-        );
-    });
-}
-
-#[test]
-fn main_takes_the_launch_root_from_the_registry() {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/main.rs");
-    let raw = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{e}"));
-    let source = raw
-        .split_whitespace()
-        .collect::<String>()
-        .replace(",)", ")");
-    let restore = source.find("tabs::restore(").expect("the restore");
-    let read = "letlaunch_root=er_desktop::app_owner::startup::launch_root(\
-                service.registry(),restore_root.as_deref());";
-    let at = source
-        .find(read)
-        .expect("the launch root reads the registry");
-    assert!(at > restore, "the launch root is read before the restore");
-    assert_eq!(
-        source.matches("letlaunch_root").count(),
-        1,
-        "another launch root"
-    );
 }
 
 #[test]

@@ -25,6 +25,21 @@ export interface ReviewLineTarget {
   side: "LEFT" | "RIGHT" | null;
 }
 
+export interface SingleCommentDraft {
+  key: string;
+  id: string;
+}
+
+export function singleCommentDraft(
+  held: SingleCommentDraft | null,
+  scope: string | null,
+  target: ReviewLineTarget,
+  fresh: () => string,
+): SingleCommentDraft {
+  const key = JSON.stringify([scope, target.file, target.lineNum, target.lineNumEnd, target.side]);
+  return held?.key === key ? held : { key, id: fresh() };
+}
+
 export type ReviewDecision = "comment" | "approve" | "changes";
 
 export const REVIEW_DECISIONS: readonly {

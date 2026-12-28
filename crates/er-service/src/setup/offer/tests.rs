@@ -41,7 +41,7 @@ fn shown(setups: &RepoSetups, root: &str) -> String {
 
 fn checked(setups: &RepoSetups, root: &str) -> wire::RepoSetup {
     until(setups, root, |view| {
-        view.status != wire::RepoSetupStatus::Checking
+        view.status != wire::RepoSetupStatus::Checking && !setups.lock().checking.contains_key(root)
     })
 }
 
@@ -363,7 +363,7 @@ fn a_run_that_fails_at_once_does_not_stay_running_and_can_be_started_again() {
         });
         assert!(failed.reason.is_some());
 
-        until(&setups, &root, |view| view.plan.is_some());
+        checked(&setups, &root);
         let agent = Arc::new(Agent::new(two_rules("")));
         let again = setups.start_with(&root, &shown(&setups, &root), &host, &hooks(), agent);
         assert!(again.is_ok(), "{again:?}");
@@ -646,6 +646,62 @@ fn a_burst_of_head_moves_runs_one_more_check_not_one_each() {
         let view = checked(&setups, &root);
         assert_eq!(view.status, wire::RepoSetupStatus::NeverSetUp, "{view:#?}");
         assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 2);
+    });
+}
+
+#[test]
+fn a_recheck_keeps_the_last_offer_on_screen_and_refuses_a_start_until_it_settles() {
+    let fixture = fixture();
+    er_store::root::with_process_test_storage_root(&fixture.storage, || {
+        let root = root(&fixture);
+        let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let (release, gate) = std::sync::mpsc::channel::<()>();
+        let gate = Mutex::new(gate);
+        let counted = Arc::clone(&calls);
+        let (setups, _moved) = setups();
+        let setups = setups.with_suggest(move || {
+            if counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 1 {
+                let _ = gate.lock().unwrap().recv();
+            }
+            RepoSetupConfig::default()
+        });
+        let host = watched(&setups);
+        setups.check(&root);
+        let offered = checked(&setups, &root);
+        assert!(offered.offer, "{offered:#?}");
+        let commit = shown(&setups, &root);
+
+        setups.recheck(&root);
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while calls.load(std::sync::atomic::Ordering::SeqCst) < 2 {
+            assert!(Instant::now() < deadline, "the recheck never started");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let during = setups.view(&root);
+        assert_eq!(
+            during.status,
+            wire::RepoSetupStatus::NeverSetUp,
+            "{during:#?}"
+        );
+        assert!(during.offer);
+        assert_eq!(during.plan, offered.plan);
+        let agent = Arc::new(Agent::new(two_rules("")));
+        let refused = setups
+            .start_with(&root, &commit, &host, &hooks(), agent.clone())
+            .unwrap_err();
+        assert!(refused.message.contains("still checking"), "{refused:?}");
+        assert!(host.rows().is_empty());
+        release.send(()).unwrap();
+
+        let after = checked(&setups, &root);
+        assert_eq!(
+            after.status,
+            wire::RepoSetupStatus::NeverSetUp,
+            "{after:#?}"
+        );
+        assert!(setups
+            .start_with(&root, &commit, &host, &hooks(), agent)
+            .is_ok());
     });
 }
 

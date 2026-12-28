@@ -60,6 +60,7 @@ fn the_pr_level_posts_round_trip() -> anyhow::Result<()> {
             context: pr_tab(&bucket),
             target: line_two(),
             body: "here".to_string(),
+            client_id: None,
         };
         assert_eq!(handle.send_and_wait_with(line, WAIT)?, posted);
         assert_eq!(
@@ -117,6 +118,7 @@ fn a_line_comment_is_refused_while_a_review_is_pending() -> anyhow::Result<()> {
             context: pr_tab(&dir.path().to_string_lossy()),
             target: line_two(),
             body: "here".to_string(),
+            client_id: None,
         };
         let reply = handle.send_and_wait_with(line, WAIT);
         let refused = reply
@@ -128,6 +130,45 @@ fn a_line_comment_is_refused_while_a_review_is_pending() -> anyhow::Result<()> {
             "the refused comment was posted: {:?}",
             github.calls()
         );
+        Ok(())
+    })
+}
+
+#[test]
+fn a_line_comment_resent_after_an_unknown_outcome_reconciles_instead_of_posting_again(
+) -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let github = Arc::new(
+        FakeGitHub::default()
+            .with_pr_diff_remote(Ok(RAW.to_string()))
+            .with_pending_review(Ok(PendingReview::default()))
+            .with_pr_head_oid(Ok("abc123".to_string()))
+            .with_post_line_comment(Err(GhError::Timeout)),
+    );
+    er_store::root::with_process_test_storage_root(dir.path(), || -> anyhow::Result<()> {
+        let handle = actor(&github);
+        let line = |client_id: &str| Command::PostGithubLineComment {
+            context: pr_tab(&dir.path().to_string_lossy()),
+            target: line_two(),
+            body: "here".to_string(),
+            client_id: Some(client_id.to_string()),
+        };
+        let first = handle.send_and_wait_with(line("line-1"), WAIT);
+        assert!(first.is_err(), "{first:?}");
+        assert_eq!(calls_named(&github, &["post_line_comment"]).len(), 1);
+
+        let resent = handle.send_and_wait_with(line("line-1"), WAIT);
+        assert!(resent.is_err(), "{resent:?}");
+        assert_eq!(
+            calls_named(&github, &["post_line_comment"]).len(),
+            1,
+            "the resend posted a second copy: {:?}",
+            github.calls()
+        );
+
+        let other = handle.send_and_wait_with(line("line-2"), WAIT);
+        assert!(other.is_err(), "{other:?}");
+        assert_eq!(calls_named(&github, &["post_line_comment"]).len(), 2);
         Ok(())
     })
 }

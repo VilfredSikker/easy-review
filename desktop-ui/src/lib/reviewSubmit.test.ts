@@ -13,6 +13,7 @@ import {
   samePendingReview,
   reviewGate,
   singleCommentBlockedReason,
+  singleCommentDraft,
   submitBlockedReason,
   submitFootnote,
   submittedToast,
@@ -158,5 +159,25 @@ describe("singleCommentBlockedReason", () => {
     expect(singleCommentBlockedReason({ enabled: false, reason: NO_PR_REASON }, review({ review_id: 5 }))).toBe(
       NO_PR_REASON,
     );
+  });
+});
+
+describe("singleCommentDraft", () => {
+  const target = { file: "src/ledger.rs", lineNum: 4, lineNumEnd: null, side: "RIGHT" as const };
+  let n = 0;
+  const fresh = () => `c-${++n}`;
+
+  it("keeps the client id for a resend to the same line, so the service can reconcile it", () => {
+    const first = singleCommentDraft(null, "northwind/ledger#7", target, fresh);
+    expect(singleCommentDraft(first, "northwind/ledger#7", target, fresh)).toBe(first);
+  });
+
+  it("starts a new client id for another line or another PR", () => {
+    const first = singleCommentDraft(null, "northwind/ledger#7", target, fresh);
+    const moved = singleCommentDraft(first, "northwind/ledger#7", { ...target, lineNum: 5 }, fresh);
+    const other = singleCommentDraft(first, "northwind/ledger#8", target, fresh);
+    expect(moved.id).not.toBe(first.id);
+    expect(other.id).not.toBe(first.id);
+    expect(moved.id).not.toBe(other.id);
   });
 });
