@@ -146,7 +146,7 @@ describe("groupUsagesByFile", () => {
   });
 
   it("handles empty input", () => {
-    expect(groupUsagesByFile([])).toEqual({ groups: [], total: 0, shown: 0 });
+    expect(groupUsagesByFile([])).toEqual({ groups: [], total: 0, matches: 0, shown: 0 });
   });
 });
 
@@ -417,27 +417,27 @@ describe("usagesPopoverKeyAction", () => {
 });
 
 describe("usage count labels", () => {
-  it("marks a capped list with the cap it hit", () => {
+  it("marks a capped list as a lower bound", () => {
     expect(usageCountLabel(1, false)).toBe("1 usage");
-    expect(usageCountLabel(1, true)).toBe("5000+ usages");
-    expect(usageCountLabel(3200, true)).toBe("5000+ usages");
-    expect(usageCountLabel(7, true, 7)).toBe("7+ usages");
+    expect(usageCountLabel(1, true)).toBe("1+ usages");
     expect(usageCountLabel(120, false)).toBe("120 usages");
     expect(usageOverflowLabel(20, false)).toBe("+20 more");
     expect(usageOverflowLabel(20, true)).toBe("20+ more");
   });
 
-  it("labels the cap collectMatches stops at", () => {
+  it("counts the matches, so a capped list reads as the cap collectMatches stopped at", () => {
     const sources = Array.from({ length: 3 }, (_, i) => src(i, "src/ledger.ts", i + 1, "x x x"));
     const out = collectMatches(sources, "x", { wordBoundary: false, caseSensitive: false }, 4);
+    const grouped = groupUsagesByFile(out.lines);
     expect(out.capped).toBe(true);
-    expect(out.lines.length).toBe(2);
-    expect(usageCountLabel(out.lines.length, out.capped, 4)).toBe("4+ usages");
+    expect(grouped.total).toBe(2);
+    expect(grouped.matches).toBe(4);
+    expect(usageCountLabel(grouped.matches, out.capped)).toBe("4+ usages");
   });
 
   it("is what the popover draws, with the capped flag", () => {
     const popover = readFileSync(new URL("./components/ReferenceUsagesPopover.svelte", import.meta.url), "utf8");
-    expect(popover).toContain("usageCountLabel(grouped.total, capped)");
+    expect(popover).toContain("usageCountLabel(grouped.matches, capped)");
     expect(popover).toContain("usageOverflowLabel(overflow, capped)");
   });
 });
