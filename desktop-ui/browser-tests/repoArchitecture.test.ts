@@ -325,12 +325,13 @@ describe("repo architecture page", () => {
     expect(Math.abs(middle(zoom) - middle(full))).toBeLessThan(2);
     expect(zoom.x + zoom.width).toBeLessThanOrEqual(full.x);
     expect(zoom.y + zoom.height).toBeLessThanOrEqual((await box("arch-graph")).y);
+    expect(Math.abs(middle(await box("arch-lenses")) - middle(full))).toBeLessThan(2);
 
     expect(await page.getByTestId("arch-finding-chip").filter({ hasText: "Goes up a layer" }).count()).toBe(1);
     const rows = await page.getByTestId("arch-chips").locator("button").evaluateAll((all) => all.map((el) => Math.round(el.getBoundingClientRect().top)));
     expect(new Set(rows).size).toBe(1);
     expect(Math.abs(middle(await box("arch-map-stamp")) - middle(await box("arch-layer-chip")))).toBeLessThan(2);
-    expect(await page.getByTestId("arch-map-stamp").getAttribute("aria-label")).toBe("Map at 4f2c9a1");
+    expect(await page.getByTestId("arch-map-stamp").locator(".sr-only").textContent()).toBe("Map at 4f2c9a1");
     expect(Math.round((await box("arch-map-stamp-label")).y)).toBe(Math.round((await box("arch-map-stamp")).y));
 
     const items = page.getByTestId("arch-strip-items");
@@ -344,6 +345,24 @@ describe("repo architecture page", () => {
     const badge = await box("arch-tile-new", tile("refund-queue"));
     const flag = await box("arch-tile-flag", tile("refund-queue"));
     expect(flag.x + flag.width <= badge.x || flag.x >= badge.x + badge.width || flag.y + flag.height <= badge.y || flag.y >= badge.y + badge.height).toBe(true);
+    expect(app.errors).toEqual([]);
+  }, 60_000);
+
+  it("wraps the toolbar rather than run its end off a narrow window", async () => {
+    await open(ledgerMap, { arch: { map: ledgerMap, overlays: { 421: ledgerPrOverlay } } }, "/repo/ledger/architecture?lens=pr&pr=421");
+    await page.setViewportSize({ width: 1100, height: 900 });
+    await page.waitForSelector('[data-testid="arch-tile"][data-part="refund-queue"][data-tone="new"]');
+    const inside = async (testid: string) => {
+      const held = (await page.getByTestId(testid).first().boundingBox())!;
+      expect(held.x).toBeGreaterThanOrEqual(0);
+      expect(held.x + held.width).toBeLessThanOrEqual(1100);
+    };
+    await inside("arch-zoom-controls");
+    await inside("arch-full-enter");
+    await page.getByTestId("arch-full-enter").click();
+    await page.waitForSelector('[data-testid="arch-full-exit"]');
+    await inside("arch-zoom-controls");
+    await inside("arch-full-exit");
     expect(app.errors).toEqual([]);
   }, 60_000);
 

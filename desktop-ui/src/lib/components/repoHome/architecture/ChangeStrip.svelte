@@ -72,6 +72,7 @@
         class="min-w-0 overflow-x-auto pb-0.5"
         style="scrollbar-width:thin"
         style:mask-image={mask}
+        style:-webkit-mask-image={mask}
         {@attach overflow}
         data-testid="arch-strip-items"
         data-before={edges.before}

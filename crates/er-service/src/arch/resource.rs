@@ -276,12 +276,11 @@ fn percent(share: f64) -> String {
     format!("{:.0}%", share * 100.0)
 }
 
-fn upward_text(references: u64, share: f64) -> String {
-    let count = (share * layering_count(references)).round();
-    match count {
-        c if c < 0.5 => "none go up a layer".to_owned(),
-        c if c < 1.5 => "1 goes up a layer".to_owned(),
-        c => format!("{c:.0} go up a layer"),
+fn upward_text(up: u64) -> String {
+    match up {
+        0 => "none go up a layer".to_owned(),
+        1 => "1 goes up a layer".to_owned(),
+        n => format!("{n} go up a layer"),
     }
 }
 
@@ -295,10 +294,6 @@ fn sideways_text(share: f64) -> String {
     } else {
         format!("{shown:.0}% go sideways")
     }
-}
-
-fn layering_count(references: u64) -> f64 {
-    f64::from(u32::try_from(references).unwrap_or(u32::MAX))
 }
 
 fn finding(kind: wire::ArchFindingKind, summary: String) -> wire::ArchFinding {
@@ -329,7 +324,7 @@ fn findings(found: &Findings, layers_declared: bool) -> Vec<wire::ArchFinding> {
                 format!(
                     "{verdict}: of {} references, {} and {}",
                     layering.references,
-                    upward_text(layering.references, layering.up_share),
+                    upward_text(layering.up),
                     sideways_text(layering.side_share)
                 ),
             )

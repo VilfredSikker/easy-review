@@ -264,7 +264,7 @@
   {:else if !map}
     <p class="m-0 p-6 text-[13px] text-muted">Loading the er Map…</p>
   {:else}
-    <div class="flex min-h-11 items-center gap-2 border-b border-line px-3.5 py-1.5">
+    <div class="flex min-h-11 flex-wrap items-center gap-2 border-b border-line px-3.5 py-1.5" data-testid="arch-toolbar">
       {#if at.full && project}
         <span class="mr-1 flex items-center gap-2 text-[13px] font-semibold text-fg" data-testid="arch-full-title">
           <span
@@ -284,7 +284,7 @@
       </div>
       {#if lens === "pr"}
         <select
-          class="w-72 min-w-36 shrink rounded-md border border-border bg-bg px-2 py-[3px] text-[12.5px] text-fg"
+          class="w-36 max-w-72 grow rounded-md border border-border bg-bg px-2 py-[3px] text-[12.5px] text-fg"
           value={chosenPr}
           onchange={choosePr}
           aria-label="PR"
@@ -298,7 +298,7 @@
           {/each}
         </select>
       {/if}
-      <div class="relative w-52 min-w-36 shrink">
+      <div class="relative w-36 max-w-52 grow">
         <svg class="pointer-events-none absolute top-[7px] left-2" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
           <circle cx="5" cy="5" r="3.8" stroke="var(--color-muted)" stroke-width="1.4" fill="none" />
           <path d="M8 8l3 3" stroke="var(--color-muted)" stroke-width="1.4" />
@@ -352,22 +352,23 @@
           </div>
         {/if}
       </div>
-      <span class="flex-1"></span>
-      {#if canvas}
-        <div class="flex shrink-0 items-center overflow-hidden rounded-md border border-border text-[12.5px] text-fg-2" role="group" aria-label="Zoom" data-testid="arch-zoom-controls">
-          <button type="button" class="border-r border-border bg-surface px-[9px] py-1 hover:bg-hover" title="Zoom out (-)" aria-label="Zoom out" onclick={() => canvas?.zoom(-1)}>−</button>
-          <span class="flex min-w-12 items-center justify-center self-stretch border-r border-border px-2 font-mono text-[11.5px] text-fg-3" data-testid="arch-zoom">{canvas.percent()}</span>
-          <button type="button" class="border-r border-border bg-surface px-[9px] py-1 hover:bg-hover" title="Zoom in (+)" aria-label="Zoom in" onclick={() => canvas?.zoom(1)}>+</button>
-          <button type="button" class="bg-surface px-[9px] py-1 hover:bg-hover" title="Fit to screen (0)" onclick={() => canvas?.fit()} data-testid="arch-fit">Fit</button>
-        </div>
-      {/if}
-      {#if at.full}
-        <button type="button" class={BUTTON} title="Exit full screen (Esc)" onclick={() => onchange({ full: false })} data-testid="arch-full-exit"
-          >Exit full screen <kbd class="ml-1 rounded border border-border bg-surface px-1 font-mono text-[10.5px] text-muted">Esc</kbd></button
-        >
-      {:else}
-        <button type="button" class={BUTTON} title="Full screen (F)" onclick={() => onchange({ full: true })} data-testid="arch-full-enter">⤢ Full screen</button>
-      {/if}
+      <div class="ml-auto flex shrink-0 items-center gap-2" data-testid="arch-toolbar-end">
+        {#if canvas}
+          <div class="flex shrink-0 items-center overflow-hidden rounded-md border border-border text-[12.5px] text-fg-2" role="group" aria-label="Zoom" data-testid="arch-zoom-controls">
+            <button type="button" class="border-r border-border bg-surface px-[9px] py-1 hover:bg-hover" title="Zoom out (-)" aria-label="Zoom out" onclick={() => canvas?.zoom(-1)}>−</button>
+            <span class="flex min-w-12 items-center justify-center self-stretch border-r border-border px-2 font-mono text-[11.5px] text-fg-3" data-testid="arch-zoom">{canvas.percent()}</span>
+            <button type="button" class="border-r border-border bg-surface px-[9px] py-1 hover:bg-hover" title="Zoom in (+)" aria-label="Zoom in" onclick={() => canvas?.zoom(1)}>+</button>
+            <button type="button" class="bg-surface px-[9px] py-1 hover:bg-hover" title="Fit to screen (0)" onclick={() => canvas?.fit()} data-testid="arch-fit">Fit</button>
+          </div>
+        {/if}
+        {#if at.full}
+          <button type="button" class={BUTTON} title="Exit full screen (Esc)" onclick={() => onchange({ full: false })} data-testid="arch-full-exit"
+            >Exit full screen <kbd class="ml-1 rounded border border-border bg-surface px-1 font-mono text-[10.5px] text-muted">Esc</kbd></button
+          >
+        {:else}
+          <button type="button" class={BUTTON} title="Full screen (F)" onclick={() => onchange({ full: true })} data-testid="arch-full-enter">⤢ Full screen</button>
+        {/if}
+      </div>
     </div>
 
     {#if layout && layout.layers.length > 0 && at.open === null}
@@ -406,9 +407,9 @@
           <span
             class="ml-auto flex h-[18px] min-w-0 flex-row-reverse flex-wrap items-center gap-x-1 overflow-hidden whitespace-nowrap text-fg-3"
             title="Map at {map.commit.slice(0, 7)}"
-            aria-label="Map at {map.commit.slice(0, 7)}"
             data-testid="arch-map-stamp"
           >
+            <span class="sr-only">Map at {map.commit.slice(0, 7)}</span>
             <span class="font-mono leading-[18px]" aria-hidden="true">{map.commit.slice(0, 7)}</span>
             <span class="leading-[18px]" aria-hidden="true" data-testid="arch-map-stamp-label">Map at</span>
           </span>

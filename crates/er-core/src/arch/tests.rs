@@ -114,6 +114,7 @@ fn layering_is_judged_on_the_ledger_fixture() {
     assert_eq!(layering.status, LayeringStatus::Partly);
     assert!(layering.declared);
     assert!(layering.up_share > 0.02 && layering.up_share <= 0.1);
+    assert!(layering.up > 0 && layering.up < layering.references);
     assert_eq!(findings(&parsed(INFERRED)).layering, None);
 }
 
@@ -212,6 +213,7 @@ fn events_that_answer_a_command_do_not_count_against_the_layers() {
     let layering = findings(&facts).layering.unwrap();
     assert_eq!(layering.status, LayeringStatus::Holds);
     assert!(layering.up_share.abs() < f64::EPSILON);
+    assert_eq!(layering.up, 0);
 }
 
 #[test]
