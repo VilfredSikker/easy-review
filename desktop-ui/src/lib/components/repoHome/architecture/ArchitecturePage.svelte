@@ -18,7 +18,7 @@
   import { prChange, releaseChange, staleBehind } from "./archChange";
   import { focusOf, type Link } from "./archFocus";
   import { insideState } from "./archInside";
-  import { layoutMap } from "./archLayout";
+  import { layerKey, layoutMap } from "./archLayout";
   import { lineKey } from "./archRoute";
   import { fileQuery, matches, marked, SEARCH_DEBOUNCE_MS, searchOptions, type OptionGroup } from "./archSearch";
   import { CLEAR, escapePatch, leavePart, openPart, select, selectEdge, toggled, type MapLens, type ArchState, type Patch } from "./archState";
@@ -193,7 +193,8 @@
     draft = null;
     searching = false;
     search?.blur();
-    const layer = map?.parts.find((part) => part.id === id)?.layer;
+    const chosen = map?.parts.find((part) => part.id === id);
+    const layer = chosen ? layerKey(chosen.layer) : undefined;
     const own = opened?.parts.some((part) => part.id === id && !opened.doors.has(id)) ?? false;
     onchange({ ...select(id), open: own ? at.open : null, q: "", ...(layer !== undefined && at.hide.includes(layer) ? { hide: at.hide.filter((held) => held !== layer) } : {}) });
   }
@@ -250,7 +251,7 @@
     const part = map.parts.find((held) => held.id === id);
     if (!part) return "Outside system";
     const layer = part.layer || "Unlayered";
-    return at.hide.includes(part.layer) ? `${layer}, hidden` : `${layer}, ${filesText(part.files)}`;
+    return at.hide.includes(layerKey(part.layer)) ? `${layer}, hidden` : `${layer}, ${filesText(part.files)}`;
   };
 </script>
 
@@ -363,14 +364,14 @@
     {#if layout && layout.layers.length > 0 && at.open === null}
       <div class="flex flex-wrap items-center gap-1.5 border-b border-line px-3.5 py-1.5 text-[12px] text-muted" data-testid="arch-chips">
         <span>Layers</span>
-        {#each layout.layers as layer (layer)}
-          {@const shown = !at.hide.includes(layer)}
+        {#each layout.layers as layer (layer.key)}
+          {@const shown = !at.hide.includes(layer.key)}
           <button
             type="button"
             class="{chipClass} {shown ? 'border-border text-fg-3' : 'border-dashed border-border text-muted line-through'}"
             aria-pressed={shown}
-            onclick={() => onchange({ hide: toggled(at.hide, layer) })}
-            data-testid="arch-layer-chip">{layer}</button
+            onclick={() => onchange({ hide: toggled(at.hide, layer.key) })}
+            data-testid="arch-layer-chip">{layer.label}</button
           >
         {/each}
         {#if chips.length > 0}

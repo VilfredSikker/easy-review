@@ -79,7 +79,16 @@ export interface MapLayout {
   big: boolean;
   metaRows: number;
   calls: CallModel[];
-  layers: string[];
+  layers: LayerChip[];
+}
+
+export interface LayerChip {
+  key: string;
+  label: string;
+}
+
+export function layerKey(layer: string): string {
+  return `layer:${layer || "Unlayered"}`;
 }
 
 export interface LayoutInput {
@@ -150,7 +159,7 @@ function partBands(parts: readonly ArchPart[]): Band[] {
     ranks.set(label, Math.min(ranks.get(label) ?? Infinity, part.rank));
     const band = bands.find((held) => held.label === label);
     if (band) band.ids.push(part.id);
-    else bands.push({ key: `layer:${label}`, label, outside: false, ids: [part.id] });
+    else bands.push({ key: layerKey(label), label, outside: false, ids: [part.id] });
   }
   return bands.sort((a, b) => (ranks.get(a.label) ?? 0) - (ranks.get(b.label) ?? 0));
 }
@@ -285,7 +294,7 @@ export function layoutMap(input: LayoutInput): MapLayout {
   const outside = outsideIds(input.parts, edges);
   if (outside.length > 0) all.push({ key: "outside", label: OUTSIDE_ROW, outside: true, ids: outside });
   const hidden = new Set(input.hide ?? []);
-  const grouped = all.filter((band) => !hidden.has(band.label));
+  const grouped = all.filter((band) => !hidden.has(band.key));
   const big = input.parts.length > BIG_MAP;
   const base = big ? BIG_METRICS : METRICS;
   const metaRows = Math.max(1, input.metaRows ?? 1);
@@ -348,6 +357,6 @@ export function layoutMap(input: LayoutInput): MapLayout {
     big,
     metaRows,
     calls,
-    layers: all.map((band) => band.label),
+    layers: all.map(({ key, label }) => ({ key, label })),
   };
 }
