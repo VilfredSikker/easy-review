@@ -50,7 +50,7 @@ import { emptyFindingsStatus } from "./findingsPanel";
 import type { DetachedItem } from "$lib/types";
 import { findingPlaceTags } from "$lib/diffAnnotations";
 import { groupRiskRows, riskRows, tierCounts, tierHeading, unreviewedHigh } from "$lib/risksPanel";
-import { migrateLegacyStoredTab, migrateRightPanelTab, isSecondaryTab } from "$lib/rightPanelTabs";
+import { parseRightPanelTab, isSecondaryTab } from "$lib/rightPanelTabs";
 
 function finding(over: Partial<FlatFinding>): FlatFinding {
   return {
@@ -113,19 +113,17 @@ class MemoryStorage {
 }
 
 describe("right panel tabs", () => {
-  it("maps the retired tab names onto the tabs that hold their content", () => {
-    expect(migrateRightPanelTab("review")).toBe("findings");
-    expect(migrateRightPanelTab("notes")).toBe("comments");
-    expect(migrateRightPanelTab("context")).toBe("diagrams");
-    expect(migrateRightPanelTab("diagrams")).toBe("diagrams");
-    expect(migrateRightPanelTab("branch")).toBe("branch");
-    expect(migrateRightPanelTab("bogus")).toBe("findings");
-    expect(migrateRightPanelTab(null)).toBe("findings");
+  it("reads a stored tab name and opens anything else on Findings", () => {
+    expect(parseRightPanelTab("diagrams")).toBe("diagrams");
+    expect(parseRightPanelTab("branch")).toBe("branch");
+    expect(parseRightPanelTab("bogus")).toBe("findings");
+    expect(parseRightPanelTab(null)).toBe("findings");
   });
 
-  it("opens a stored four-tab default on Findings", () => {
-    expect(migrateLegacyStoredTab("branch")).toBe("findings");
-    expect(migrateLegacyStoredTab("notes")).toBe("comments");
+  it("no longer maps the retired four-tab names", () => {
+    expect(parseRightPanelTab("review")).toBe("findings");
+    expect(parseRightPanelTab("notes")).toBe("findings");
+    expect(parseRightPanelTab("context")).toBe("findings");
   });
 
   it("knows which tabs live behind More", () => {
@@ -421,10 +419,6 @@ describe("risksPanel", () => {
     );
     expect(rows[0].shown).toBe("high");
     expect(rows[0].aiReason).toBeNull();
-  });
-
-  it("reads a file without a snapshot tier as ai", () => {
-    expect(riskRows([{ path: "x.ts", reviewed: false }], [])[0].shown).toBe("ai");
   });
 
   it("groups by tier and counts the unreviewed high files", () => {

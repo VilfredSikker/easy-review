@@ -180,7 +180,7 @@ function handleEscape(e: KeyboardEvent, ctx: KeyContext): boolean {
     highlight.closeSearch();
     return handled(e);
   }
-  if (selection.active) {
+  if (selection.hasSelection) {
     selection.clear();
     return handled(e);
   }

@@ -20,14 +20,14 @@ interface FileLike {
   path: string;
   reviewed: boolean;
   risk?: FileRiskView["risk"] | null;
-  risk_tier?: RiskTier;
+  risk_tier: RiskTier;
   risk_rule?: MatchedRiskRule | null;
 }
 
 export function riskRows(files: readonly FileLike[], aiRisks: readonly FileRiskView[]): RiskRow[] {
   const aiByPath = new Map(aiRisks.map((r) => [r.path, r]));
   const rows = files.map((file): RiskRow => {
-    const tier = file.risk_tier ?? "ai";
+    const tier = file.risk_tier;
     const ai = aiByPath.get(file.path);
     const aiRating = ai?.risk ?? file.risk ?? null;
     const aiSets = tier === "ai" && aiRating !== null;
