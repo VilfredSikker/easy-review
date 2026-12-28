@@ -38,6 +38,13 @@ describe("fitCamera", () => {
     expect(reserved.x + (map.x + map.width) * reserved.k).toBeLessThanOrEqual(500);
   });
 
+  it("keeps the map below a reserved strip at the top", () => {
+    const reserved = fitCamera(map, view, 0, 60);
+    expect(reserved.y + map.y * reserved.k).toBeGreaterThanOrEqual(60);
+    expect(reserved.y + (map.y + map.height) * reserved.k).toBeLessThanOrEqual(600);
+    expect(reserved.k).toBeLessThanOrEqual(fitCamera(map, view).k);
+  });
+
   it("still contains a map too big for the zoom floor, and lets the zoom go down to that fit", () => {
     const tall = { x: 0, y: 0, width: 1098, height: 2110 };
     const canvas = { width: 1072, height: 525 };

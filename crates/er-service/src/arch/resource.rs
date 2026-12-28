@@ -276,6 +276,26 @@ fn percent(share: f64) -> String {
     format!("{:.0}%", share * 100.0)
 }
 
+fn upward_text(up: u64) -> String {
+    match up {
+        0 => "none go up a layer".to_owned(),
+        1 => "1 goes up a layer".to_owned(),
+        n => format!("{n} go up a layer"),
+    }
+}
+
+fn sideways_text(share: f64) -> String {
+    if share <= 0.0 {
+        return "none go sideways".to_owned();
+    }
+    let shown = (share * 100.0).round();
+    if shown < 1.0 {
+        "under 1% go sideways".to_owned()
+    } else {
+        format!("{shown:.0}% go sideways")
+    }
+}
+
 fn finding(kind: wire::ArchFindingKind, summary: String) -> wire::ArchFinding {
     wire::ArchFinding {
         kind,
@@ -302,10 +322,10 @@ fn findings(found: &Findings, layers_declared: bool) -> Vec<wire::ArchFinding> {
             ..finding(
                 wire::ArchFindingKind::Layering,
                 format!(
-                    "{verdict}: of {} references, {} go up and {} sideways",
+                    "{verdict}: of {} references, {} and {}",
                     layering.references,
-                    percent(layering.up_share),
-                    percent(layering.side_share)
+                    upward_text(layering.up),
+                    sideways_text(layering.side_share)
                 ),
             )
         });

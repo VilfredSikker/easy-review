@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
-import { chromium, type Browser, type Page } from "playwright";
+import { chromium, type Browser, type Locator, type Page } from "playwright";
 import { builtDist, openApp, serveDist, type AppPage, type DistServer } from "./app/harness";
 import type { FakeScenario } from "./app/fakeBackend";
 import {
@@ -312,6 +312,77 @@ describe("repo architecture page", () => {
     expect(app.errors).toEqual([]);
   }, 60_000);
 
+  it("keeps the toolbar, chips and change strip to the design at 1440 wide", async () => {
+    await open(ledgerMap, { arch: { map: ledgerMap, overlays: { 421: ledgerPrOverlay } } }, "/repo/ledger/architecture?lens=pr&pr=421");
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.waitForSelector('[data-testid="arch-tile"][data-part="refund-queue"][data-tone="new"]');
+    const box = async (testid: string, within: Page | Locator = page) => (await within.getByTestId(testid).first().boundingBox())!;
+    const middle = (held: { y: number; height: number }) => held.y + held.height / 2;
+
+    expect(await page.getByTestId("arch-graph").getByTestId("arch-zoom-controls").count()).toBe(0);
+    const zoom = await box("arch-zoom-controls");
+    const full = await box("arch-full-enter");
+    expect(Math.abs(middle(zoom) - middle(full))).toBeLessThan(2);
+    expect(zoom.x + zoom.width).toBeLessThanOrEqual(full.x);
+    expect(zoom.y + zoom.height).toBeLessThanOrEqual((await box("arch-graph")).y);
+    expect(Math.abs(middle(await box("arch-lenses")) - middle(full))).toBeLessThan(2);
+
+    expect(await page.getByTestId("arch-finding-chip").filter({ hasText: "Goes up a layer" }).count()).toBe(1);
+    const rows = await page.getByTestId("arch-chips").locator("button").evaluateAll((all) => all.map((el) => Math.round(el.getBoundingClientRect().top)));
+    expect(new Set(rows).size).toBe(1);
+    expect(Math.abs(middle(await box("arch-map-stamp")) - middle(await box("arch-layer-chip")))).toBeLessThan(2);
+    expect(await page.getByTestId("arch-map-stamp").locator(".sr-only").textContent()).toBe("Map at 4f2c9a1");
+    expect(Math.round((await box("arch-map-stamp-label")).y)).toBe(Math.round((await box("arch-map-stamp")).y));
+
+    const items = page.getByTestId("arch-strip-items");
+    expect(await items.getAttribute("data-after")).toBe("true");
+    expect(await items.evaluate((el) => getComputedStyle(el).maskImage)).toContain("gradient");
+    await items.evaluate((el) => (el.scrollLeft = el.scrollWidth));
+    await page.waitForSelector('[data-testid="arch-strip-items"][data-after="false"][data-before="true"]');
+
+    expect((await page.getByTestId("arch-change-panel").locator("span").first().textContent())?.trim()).toBe("This tab's PR");
+
+    const badge = await box("arch-tile-new", tile("refund-queue"));
+    const flag = await box("arch-tile-flag", tile("refund-queue"));
+    expect(flag.x + flag.width <= badge.x || flag.x >= badge.x + badge.width || flag.y + flag.height <= badge.y || flag.y >= badge.y + badge.height).toBe(true);
+    expect(app.errors).toEqual([]);
+  }, 60_000);
+
+  it("wraps the toolbar rather than run its end off a narrow window", async () => {
+    await open(ledgerMap, { arch: { map: ledgerMap, overlays: { 421: ledgerPrOverlay } } }, "/repo/ledger/architecture?lens=pr&pr=421");
+    await page.setViewportSize({ width: 1100, height: 900 });
+    await page.waitForSelector('[data-testid="arch-tile"][data-part="refund-queue"][data-tone="new"]');
+    const inside = async (testid: string) => {
+      const held = (await page.getByTestId(testid).first().boundingBox())!;
+      expect(held.x).toBeGreaterThanOrEqual(0);
+      expect(held.x + held.width).toBeLessThanOrEqual(1100);
+    };
+    await inside("arch-zoom-controls");
+    await inside("arch-full-enter");
+    await page.getByTestId("arch-full-enter").click();
+    await page.waitForSelector('[data-testid="arch-full-exit"]');
+    await inside("arch-zoom-controls");
+    await inside("arch-full-exit");
+    expect(app.errors).toEqual([]);
+  }, 60_000);
+
+  it("fades the release lens's unchanged calls as the PR lens does", async () => {
+    await open({ ...ledgerMap, compare: ledgerCompare }, {}, "/repo/ledger/architecture?lens=release");
+    await page.waitForSelector('[data-testid="arch-tile"][data-part="batch"][data-tone="gone"]');
+    const opacity = (from: string, to: string) =>
+      page.locator(`[data-testid="arch-call"][data-call-from="${from}"][data-call-to="${to}"]`).evaluate((el) => getComputedStyle(el).opacity);
+    expect(await opacity("web", "api")).toBe("0.45");
+    expect(await opacity("mobile", "api")).toBe("1");
+    expect(await opacity("mobile", "x-svc-stripe")).toBe("1");
+    expect(app.errors).toEqual([]);
+  }, 60_000);
+
+  it("says the layers finding as counts, with none when nothing goes up", async () => {
+    await open();
+    expect(await page.getByTestId("arch-panel").textContent()).toContain("of 152 references, none go up a layer and 4% go sideways");
+    expect(app.errors).toEqual([]);
+  }, 60_000);
+
   it("draws the part gone since the release as a ghost in its old layer", async () => {
     await open({ ...ledgerMap, compare: ledgerCompare }, {}, "/repo/ledger/architecture?lens=release");
     await page.waitForSelector('[data-testid="arch-tile"][data-part="batch"][data-tone="gone"]');
@@ -445,6 +516,8 @@ describe("repo architecture page", () => {
     await page.getByTestId("arch-docs-panel").waitFor();
     expect(await tile("ledger-store").getByTestId("arch-tile-fresh").getAttribute("data-freshness")).toBe("out_of_date");
     expect(await tile("web").getByTestId("arch-tile-fresh").getAttribute("data-freshness")).toBe("none");
+    const bar = await tile("web").getByTestId("arch-tile-fresh").evaluate((el) => getComputedStyle(el).stroke);
+    expect(bar).not.toBe(await tile("web").locator("rect").first().evaluate((el) => getComputedStyle(el).stroke));
     expect(await tile("x-svc-stripe").getByTestId("arch-tile-fresh").count()).toBe(0);
     const counts = await page.getByTestId("arch-docs-count").evaluateAll((rows) => rows.map((row) => [row.getAttribute("data-state"), row.textContent?.replace(/\s+/g, " ").trim()]));
     expect(counts).toEqual([
@@ -534,7 +607,7 @@ describe("repo architecture page", () => {
     expect(await panel.getAttribute("data-floating")).toBe("true");
     const shown = await panel.boundingBox();
     const zoom = await page.getByTestId("arch-zoom").boundingBox();
-    expect(zoom!.x + zoom!.width).toBeLessThan(shown!.x);
+    expect(zoom!.y + zoom!.height).toBeLessThanOrEqual(shown!.y);
     const api = await tile("api").boundingBox();
     expect(api!.x + api!.width).toBeLessThan(shown!.x);
 
@@ -563,6 +636,9 @@ describe("repo architecture page", () => {
     await page.waitForURL(server.url("/repo/ledger/architecture?open=ledger-core"));
     await page.getByTestId("arch-crumbs").waitFor();
     expect(await page.getByTestId("arch-crumbs").textContent()).toContain("All parts › ledger-core");
+    const crumbs = (await page.getByTestId("arch-crumbs").boundingBox())!;
+    const firstBand = (await page.getByTestId("arch-band").first().locator("rect").boundingBox())!;
+    expect(crumbs.y + crumbs.height).toBeLessThanOrEqual(firstBand.y);
     expect(await page.getByTestId("arch-row-label").allTextContents()).toEqual([
       "Called from", "Entry", "Used by the entry", "Deeper inside", "Calls into", "Outside systems",
     ]);
