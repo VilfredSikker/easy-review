@@ -22,6 +22,8 @@ pub(super) const REPO: &str = "widgets";
 pub(super) struct Agent {
     pub(super) digest: Mutex<serde_json::Value>,
     pub(super) importance: Mutex<Option<serde_json::Value>>,
+    pub(super) replies: Mutex<String>,
+    pub(super) replies_prompt: Mutex<Option<String>>,
     kinds: Mutex<Vec<String>>,
     staged: Mutex<BTreeMap<String, String>>,
 }
@@ -36,6 +38,8 @@ impl Agent {
                 "rules": {"docs/**": {"tier": "low", "label": "Docs"}},
                 "report": "ranked",
             }))),
+            replies: Mutex::new(String::new()),
+            replies_prompt: Mutex::new(None),
             kinds: Mutex::new(Vec::new()),
             staged: Mutex::new(BTreeMap::new()),
         }
@@ -54,6 +58,10 @@ impl Agent {
             }
             let body = self.digest.lock().unwrap().clone();
             return format!("{SETUP_DIGEST_JSON_BEGIN}\n{body}\n{SETUP_DIGEST_JSON_END}");
+        }
+        if kind == er_agent::feedback_condense_prompt::FEEDBACK_CONDENSE_TASK_KIND {
+            *self.replies_prompt.lock().unwrap() = Some(spec.prompt.clone());
+            return self.replies.lock().unwrap().clone();
         }
         match self.importance.lock().unwrap().clone() {
             Some(table) => format!("{IMPORTANCE_JSON_BEGIN}\n{table}\n{IMPORTANCE_JSON_END}"),
@@ -162,6 +170,7 @@ pub(super) fn claude_config() -> ErConfig {
     config.ai_hub.providers.clear();
     config.agent.command = "claude".into();
     config.agent.args = vec!["--print".into(), "{prompt}".into()];
+    config.repo_setup.github_feedback = false;
     config
 }
 
@@ -199,6 +208,8 @@ pub(super) fn setup_on(
             sink: agent,
             handle: AgentRunHandle::new(),
             log: &log,
+            feedback: FeedbackChoice::Config,
+            github_left: &|| None,
         })
     })
 }
@@ -655,9 +666,13 @@ fn headless(fixture: &Fixture, agent: &Agent) -> anyhow::Result<(SetupOutcome, V
         let outcome = run_headless_with(
             &ports(),
             &plan,
-            &claude_config(),
-            agent,
-            &no_map(),
+            &Headless {
+                config: &claude_config(),
+                sink: agent,
+                arch: &no_map(),
+                feedback: FeedbackChoice::Config,
+                github_left: &|| None,
+            },
             &|line| {
                 lines.lock().unwrap().push(line.to_string());
             },
@@ -684,7 +699,10 @@ fn the_plan_names_the_repo_the_commit_and_the_instruction_files_and_starts_no_ag
         ["CLAUDE.md", "docs/adr/0001-why.md"]
     );
     assert!(!plan.unchanged);
-    assert_eq!(plan.agent_calls(), 2);
+    assert_eq!(
+        plan.agent_calls(&RepoSetupConfig::default(), FeedbackChoice::Config),
+        2
+    );
     Ok(())
 }
 
@@ -705,7 +723,10 @@ fn a_headless_run_writes_then_a_second_is_unchanged_and_writes_nothing() -> anyh
         plan(&ports(), fixture.repo.to_str().unwrap())
     })?;
     assert!(plan.unchanged);
-    assert_eq!(plan.agent_calls(), 0);
+    assert_eq!(
+        plan.agent_calls(&RepoSetupConfig::default(), FeedbackChoice::Config),
+        0
+    );
 
     let before = mtimes(&fixture.storage);
     let (second, _) = headless(&fixture, &agent)?;
@@ -817,9 +838,13 @@ fn a_run_reads_the_planned_commit_even_after_the_branch_moves() -> anyhow::Resul
         run_headless_with(
             &ports(),
             &planned,
-            &claude_config(),
-            &agent,
-            &no_map(),
+            &Headless {
+                config: &claude_config(),
+                sink: &agent,
+                arch: &no_map(),
+                feedback: FeedbackChoice::Config,
+                github_left: &|| None,
+            },
             &|_| {},
         )
     })?;
@@ -896,16 +921,20 @@ fn a_cli_run_is_one_journal_entry_with_a_row_per_step() -> anyhow::Result<()> {
             (STEP_MAP, None, &StepResult::Skipped),
             (STEP_DIGEST, Some("claude"), &StepResult::Done),
             (STEP_RANK, Some("claude"), &StepResult::Done),
+            (STEP_GITHUB_FEEDBACK, None, &StepResult::Skipped),
             (STEP_WRITE, None, &StepResult::Done),
         ]
     );
-    assert_eq!(entry.steps[4].wrote, [MEMORY_SUBJECT, PROFILE_SUBJECT]);
+    assert_eq!(entry.steps[4].note.as_deref(), Some("turned_off"));
+    assert_eq!(entry.steps[5].wrote, [MEMORY_SUBJECT, PROFILE_SUBJECT]);
     let shown = er_store::root::with_test_storage_root(&fixture.storage, || {
         offer::last_run(&er_store::layout::store(), OWNER, REPO)
     })
     .expect("the run is shown as the last run");
     assert_eq!(shown.entry_id, entry.id);
-    assert_eq!(shown.steps.len(), 5);
+    assert_eq!(shown.steps.len(), 6);
+    assert_eq!(shown.steps[4].note.as_deref(), Some("turned off"));
+    assert_eq!(shown.steps[4].action.as_deref(), Some("read_again"));
     Ok(())
 }
 

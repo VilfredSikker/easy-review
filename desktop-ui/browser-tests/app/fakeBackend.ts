@@ -169,7 +169,7 @@ export function installFakeBackend(scenario: FakeScenario): void {
 
   const memory = (scenario.memory ?? []).map(({ id, text, fromContributor }) => ({
     id, text, source: "learned", enabled: false, edited: false, sent: false, updatedAt: "2026-12-20T10:00:00Z",
-    evidence: 0, status: "waiting", evidenceDetail: null, proposedBy: { flow: "review", pr: 12 },
+    evidence: 0, status: "waiting", evidenceDetail: null, proposedBy: { flow: "review", pr: 12, prs: [] },
     fromContributor: fromContributor ?? false, used30d: null, lastUsed: null, scope: null, kind: null,
   }));
 

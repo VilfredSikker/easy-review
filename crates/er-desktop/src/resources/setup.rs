@@ -23,6 +23,11 @@ pub fn apply(desktop: &DesktopState, command: Command) -> Routed {
             let ran = setups.start(&root, &commit, desktop.service.tasks(), &hooks);
             (root, ran.map(|_| true))
         }
+        Command::ReadGithubFeedback { root } => {
+            let hooks = crate::task_hooks::hooks(desktop);
+            let ran = setups.read_again(&root, desktop.service.tasks(), &hooks);
+            (root, ran.map(|_| true))
+        }
         Command::DismissRepoSetup { root } => {
             let ran = setups.dismiss(&root);
             (root, ran.map(|()| false))
@@ -86,6 +91,7 @@ pub fn set_settings(
         suggest_on_instruction_files: settings.suggest_on_instruction_files,
         suggest_on_out_of_date_docs: settings.suggest_on_out_of_date_docs,
         suggest_on_flagged_docs: settings.suggest_on_flagged_docs,
+        github_feedback_agent_pass: settings.github_feedback_agent_pass,
     };
     let toggles = !patch.is_empty();
     save_suggest(desktop, patch)?;

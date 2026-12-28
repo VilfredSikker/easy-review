@@ -26,6 +26,7 @@ fn plan(unchanged: bool) -> SetupPlan {
         left_out: Vec::new(),
         instruction_files: vec!["CLAUDE.md".into(), "docs/adr/0001-why.md".into()],
         unchanged,
+        first_setup: !unchanged,
     }
 }
 
@@ -36,6 +37,15 @@ struct Ran {
     started: bool,
 }
 
+fn args(yes: bool) -> SetupArgs {
+    SetupArgs {
+        yes,
+        github_feedback: false,
+        no_github_feedback: false,
+        github_feedback_only: false,
+    }
+}
+
 fn drive(
     yes: bool,
     tty: bool,
@@ -43,28 +53,42 @@ fn drive(
     plan: &SetupPlan,
     outcome: Result<SetupOutcome>,
 ) -> Ran {
+    drive_with(&args(yes), tty, answer, plan, outcome).0
+}
+
+fn drive_with(
+    args: &SetupArgs,
+    tty: bool,
+    answer: &str,
+    plan: &SetupPlan,
+    outcome: Result<SetupOutcome>,
+) -> (Ran, Option<FeedbackChoice>) {
     let (mut out, mut err) = (Vec::new(), Vec::new());
-    let ran = Cell::new(false);
+    let ran = Cell::new(None);
     let code = execute(
-        &SetupArgs { yes },
+        args,
         plan,
+        &RepoSetupConfig::default(),
         Io {
             tty,
             input: &mut answer.as_bytes(),
             out: &mut out,
             err: &mut err,
         },
-        || {
-            ran.set(true);
+        |feedback| {
+            ran.set(Some(feedback));
             outcome
         },
     );
-    Ran {
-        out: String::from_utf8(out).unwrap(),
-        err: String::from_utf8(err).unwrap(),
-        code,
-        started: ran.get(),
-    }
+    (
+        Ran {
+            out: String::from_utf8(out).unwrap(),
+            err: String::from_utf8(err).unwrap(),
+            code,
+            started: ran.get().is_some(),
+        },
+        ran.get(),
+    )
 }
 
 fn written() -> SetupOutcome {
@@ -74,16 +98,74 @@ fn written() -> SetupOutcome {
         docs: 3,
         memory: true,
         profile: true,
+        feedback: 4,
         before: Box::default(),
     })
 }
 
 #[test]
 fn yes_is_off_unless_given() {
-    assert_eq!(parse(&[]).unwrap(), SetupArgs { yes: false });
-    assert_eq!(parse(&["--yes"]).unwrap(), SetupArgs { yes: true });
-    assert_eq!(parse(&["-y"]).unwrap(), SetupArgs { yes: true });
+    assert_eq!(parse(&[]).unwrap(), args(false));
+    assert_eq!(parse(&["--yes"]).unwrap(), args(true));
+    assert_eq!(parse(&["-y"]).unwrap(), args(true));
     assert!(parse(&["--nope"]).is_err());
+}
+
+#[test]
+fn the_github_feedback_flags_choose_the_step_and_refuse_each_other() {
+    let choice = |flags: &[&str], unchanged: bool| parse(flags).unwrap().feedback(unchanged);
+    assert_eq!(choice(&[], false), FeedbackChoice::Config);
+    assert_eq!(choice(&["--github-feedback"], false), FeedbackChoice::On);
+    assert_eq!(choice(&["--github-feedback"], true), FeedbackChoice::Only);
+    assert_eq!(
+        choice(&["--no-github-feedback"], false),
+        FeedbackChoice::Off
+    );
+    assert_eq!(
+        choice(&["--github-feedback-only"], false),
+        FeedbackChoice::Only
+    );
+    for clash in [
+        ["--github-feedback", "--no-github-feedback"],
+        ["--github-feedback", "--github-feedback-only"],
+        ["--no-github-feedback", "--github-feedback-only"],
+    ] {
+        assert!(parse(&clash).is_err(), "{clash:?}");
+    }
+}
+
+#[test]
+fn a_first_setup_names_the_github_reads_and_no_github_feedback_drops_them() {
+    let ran = drive(true, false, "", &plan(false), Ok(written()));
+    assert!(
+        ran.out.contains(
+            "Reads GitHub feedback from up to 100 closed pull requests: about 111 GraphQL points"
+        ),
+        "{}",
+        ran.out
+    );
+    assert!(ran.out.contains("4 from GitHub feedback"), "{}", ran.out);
+    let mut off = args(true);
+    off.no_github_feedback = true;
+    let (ran, choice) = drive_with(&off, false, "", &plan(false), Ok(written()));
+    assert!(!ran.out.contains("GraphQL"), "{}", ran.out);
+    assert_eq!(choice, Some(FeedbackChoice::Off));
+}
+
+#[test]
+fn github_feedback_only_runs_on_an_unchanged_plan_with_no_agent() {
+    let mut only = args(true);
+    only.github_feedback_only = true;
+    let (ran, choice) = drive_with(&only, false, "", &plan(true), Ok(SetupOutcome::Unchanged));
+    assert_eq!(choice, Some(FeedbackChoice::Only));
+    assert_eq!(ran.code, EXIT_OK);
+    assert!(
+        ran.out.contains("Runs only the GitHub feedback step"),
+        "{}",
+        ran.out
+    );
+    assert!(ran.out.contains("about 111 GraphQL points"), "{}", ran.out);
+    assert!(!ran.out.contains("agent call"), "{}", ran.out);
 }
 
 #[test]

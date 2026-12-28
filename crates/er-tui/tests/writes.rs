@@ -183,6 +183,7 @@ const WRITERS: [&str; 153] = [
     "record_setup_dismissal",
     "clear_setup_dismissal",
     "run_setup",
+    "run_feedback_again",
     "workflow_record::save",
     "workflow_record::update",
     "panel_run::save",

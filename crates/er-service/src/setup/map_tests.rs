@@ -102,7 +102,14 @@ fn map_step(entry: &ActivityEntry) -> &ActivityStep {
     let steps: Vec<&str> = entry.steps.iter().map(|step| step.step.as_str()).collect();
     assert_eq!(
         steps,
-        [STEP_READ, STEP_MAP, STEP_DIGEST, STEP_RANK, STEP_WRITE]
+        [
+            STEP_READ,
+            STEP_MAP,
+            STEP_DIGEST,
+            STEP_RANK,
+            STEP_GITHUB_FEEDBACK,
+            STEP_WRITE
+        ]
     );
     &entry.steps[1]
 }
@@ -192,7 +199,7 @@ fn with_no_runtime_the_step_is_skipped_with_an_import_offer_and_the_run_succeeds
     assert!(shown
         .steps
         .iter()
-        .filter(|row| row.step != STEP_MAP)
+        .filter(|row| row.step != STEP_MAP && row.step != STEP_GITHUB_FEEDBACK)
         .all(|row| row.note.is_none() && row.action.is_none()));
     Ok(())
 }

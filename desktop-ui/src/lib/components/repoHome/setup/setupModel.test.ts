@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
-import { duration, instructionRows, profileRows, runLine, stepSource, thresholdFrom, wroteLine } from "./setupModel";
-import { summary } from "$lib/repoSetupFixture";
+import { duration, instructionRows, profileRows, runLine, stepLabel, stepSource, thresholdFrom, wroteLine } from "./setupModel";
+import { githubReads } from "$lib/repoSetup";
+import { plan, summary } from "$lib/repoSetupFixture";
 import { lastRun } from "./setupFixture";
 
 describe("setup model", () => {
@@ -26,6 +27,13 @@ describe("setup model", () => {
       ["docs/adr/ (2)", "1 new"],
     ]);
     expect(instructionRows(files, false).map((row) => row.label)).toEqual(["Not read yet", "Not read yet", "Not read yet"]);
+  });
+
+  it("names the GitHub feedback step and the reads the plan expects", () => {
+    expect(stepLabel("read_github_feedback")).toBe("GitHub feedback");
+    expect(stepLabel("condense_github_replies")).toBe("Condense GitHub replies");
+    expect(githubReads(plan({ githubCalls: 111 }))).toBe("GitHub reads: about 111");
+    expect(githubReads(plan())).toBeNull();
   });
 
   it("leaves empty profile rows out and reads a threshold", () => {

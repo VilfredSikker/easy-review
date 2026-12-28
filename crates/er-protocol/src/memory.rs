@@ -68,6 +68,15 @@ pub struct MemoryProposedBy {
     pub flow: String,
     #[ts(type = "number | null")]
     pub pr: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub votes_up: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub votes_down: Option<u32>,
+    #[serde(default)]
+    #[ts(type = "Array<number>")]
+    pub prs: Vec<u64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]

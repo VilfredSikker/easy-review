@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::cli::graphql_args;
+use crate::feedback::full_database_id;
 use crate::review::{review_batch_entry, review_comment_json};
 use crate::{default_handle, CliGitHub, GhError};
 
@@ -27,6 +28,20 @@ pub struct GitHubComment {
     pub diff_hunk: Option<String>,
     #[serde(default)]
     pub outdated: bool,
+    #[serde(default)]
+    pub reactions: Option<VoteCounts>,
+    #[serde(default)]
+    pub author_association: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+pub struct VoteCounts {
+    #[serde(rename = "+1", default)]
+    pub plus_one: u32,
+    #[serde(rename = "-1", default)]
+    pub minus_one: u32,
+    #[serde(default)]
+    pub total_count: u32,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -368,16 +383,29 @@ struct ReviewThreadComments {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ReviewThreadComment {
-    database_id: Option<u64>,
+    #[serde(default, deserialize_with = "full_database_id")]
+    full_database_id: Option<u64>,
+    #[serde(default)]
+    reaction_groups: Vec<ThreadReactionGroup>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ThreadReactionGroup {
+    content: String,
+    #[serde(default)]
+    viewer_has_reacted: bool,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ReviewThreadState {
     pub resolved: bool,
     pub outdated: bool,
+    pub viewer_up: bool,
+    pub viewer_down: bool,
 }
 
-const THREAD_STATES_QUERY: &str = "query($owner:String!,$name:String!,$pr:Int!,$after:String){repository(owner:$owner,name:$name){pullRequest(number:$pr){reviewThreads(first:100,after:$after){pageInfo{hasNextPage endCursor} nodes{isResolved isOutdated comments(first:100){nodes{databaseId}}}}}}}";
+pub(crate) const THREAD_STATES_QUERY: &str = "query($owner:String!,$name:String!,$pr:Int!,$after:String){repository(owner:$owner,name:$name){pullRequest(number:$pr){reviewThreads(first:100,after:$after){pageInfo{hasNextPage endCursor} nodes{isResolved isOutdated comments(first:100){nodes{fullDatabaseId reactionGroups{content viewerHasReacted}}}}}}}}";
 
 const MAX_THREAD_PAGES: usize = 10;
 
@@ -533,12 +561,20 @@ pub(crate) fn parse_review_threads_response(json: &str) -> Result<ThreadPage, Gh
     let mut states = HashMap::new();
     for thread in &threads.nodes {
         for comment in &thread.comments.nodes {
-            if let Some(id) = comment.database_id {
+            if let Some(id) = comment.full_database_id {
+                let viewer = |content: &str| {
+                    comment
+                        .reaction_groups
+                        .iter()
+                        .any(|group| group.content == content && group.viewer_has_reacted)
+                };
                 states.insert(
                     id,
                     ReviewThreadState {
                         resolved: thread.is_resolved,
                         outdated: thread.is_outdated,
+                        viewer_up: viewer("THUMBS_UP"),
+                        viewer_down: viewer("THUMBS_DOWN"),
                     },
                 );
             }

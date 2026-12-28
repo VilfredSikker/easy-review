@@ -315,6 +315,27 @@ fn a_setup_entry_keeps_its_steps_through_a_round_trip() {
 }
 
 #[test]
+fn a_step_note_round_trips_and_a_note_that_is_not_an_id_is_refused() {
+    let mut journal = ActivityJournal::empty("northwind/ledger");
+    let mut held = entry("memory");
+    let mut noted = step("read_github_feedback", None, StepResult::Skipped);
+    noted.note = Some("budget_low".to_string());
+    held.steps = vec![noted, step("write_results", None, StepResult::Done)];
+    journal.append(held).unwrap();
+    let value = serde_json::to_value(&journal).unwrap();
+    assert_eq!(value["entries"][0]["steps"][0]["note"], "budget_low");
+    assert!(value["entries"][0]["steps"][1].get("note").is_none());
+    let back: ActivityJournal = serde_json::from_value(value).unwrap();
+    assert_eq!(back.entries[0].steps[0].note.as_deref(), Some("budget_low"));
+
+    let mut bad = entry("m2");
+    let mut odd = step("read_github_feedback", None, StepResult::Skipped);
+    odd.note = Some("not an id\u{202e}".to_string());
+    bad.steps = vec![odd];
+    assert!(journal.append(bad).is_err());
+}
+
+#[test]
 fn an_entry_without_steps_stores_no_steps_field() {
     let mut journal = ActivityJournal::empty("northwind/ledger");
     journal.append(entry("m1")).unwrap();

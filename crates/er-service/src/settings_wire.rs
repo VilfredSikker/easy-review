@@ -275,6 +275,7 @@ pub fn settings_command(command: wire::Command) -> Result<SettingsCommand, Box<w
         | wire::Command::RunMemoryCondense { .. }
         | wire::Command::CheckRepoSetup { .. }
         | wire::Command::StartRepoSetup { .. }
+        | wire::Command::ReadGithubFeedback { .. }
         | wire::Command::DismissRepoSetup { .. }
         | wire::Command::AcceptRepoSetup { .. }
         | wire::Command::GenerateDiagram { .. }

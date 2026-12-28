@@ -39,11 +39,15 @@ pub fn memory_text(raw: &str) -> Result<String> {
     line_text(raw, "memory entry text", MAX_MEMORY_CHARS)
 }
 
-pub fn line_text(raw: &str, what: &str, max_chars: usize) -> Result<String> {
-    let text = cleaned(raw)
+pub fn one_line(raw: &str) -> String {
+    cleaned(raw)
         .split_whitespace()
         .collect::<Vec<_>>()
-        .join(" ");
+        .join(" ")
+}
+
+pub fn line_text(raw: &str, what: &str, max_chars: usize) -> Result<String> {
+    let text = one_line(raw);
     if text.is_empty() {
         bail!("{what} must be non-empty");
     }

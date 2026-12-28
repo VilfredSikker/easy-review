@@ -456,6 +456,10 @@ impl PostSession {
         let location = &ticket.location;
         let is_reply = location.in_reply_to.is_some();
         let new_comment = er_core::annotations::GithubComment {
+            votes_up: None,
+            votes_down: None,
+            viewer_vote: None,
+            author_association: None,
             id: store_id.clone(),
             timestamp: created_at,
             file: location.file.clone(),

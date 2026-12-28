@@ -14,9 +14,9 @@ use crate::runner::{GhCall, GhRunner};
 use crate::types::ThreadAddressingSummary;
 use crate::GitHub;
 use crate::{
-    BranchPrProbe, CheckRun, CreatedComment, GhNotification, GitHubComment, IssueComment,
-    NewLineComment, PrCommentBundle, PrListState, PrLookup, PrOverviewData, PrRepository,
-    PrStatusBundle, PrSummary, ReviewThreadState,
+    BranchPrProbe, CheckRun, CommentVoters, CreatedComment, FeedbackPr, GhNotification,
+    GitHubComment, IssueComment, NewLineComment, PrCommentBundle, PrFeedback, PrListState,
+    PrLookup, PrOverviewData, PrRepository, PrStatusBundle, PrSummary, ReviewThreadState,
 };
 use std::collections::HashMap;
 
@@ -1080,6 +1080,18 @@ impl GitHub for CliGitHub {
 
     fn cached_pr_template(&self, owner: &str, repo: &str, git_ref: &str) -> Option<String> {
         CliGitHub::cached_pr_template(self, owner, repo, git_ref)
+    }
+
+    fn pr_list(&self, owner: &str, repo: &str, limit: usize) -> Result<Vec<FeedbackPr>, GhError> {
+        CliGitHub::pr_list(self, owner, repo, limit)
+    }
+
+    fn pr_feedback(&self, owner: &str, repo: &str, number: u64) -> Result<PrFeedback, GhError> {
+        CliGitHub::pr_feedback(self, owner, repo, number)
+    }
+
+    fn reactors(&self, node_ids: &[String]) -> Result<Vec<CommentVoters>, GhError> {
+        CliGitHub::reactors(self, node_ids)
     }
 
     fn background(&self) -> Arc<dyn GitHub> {

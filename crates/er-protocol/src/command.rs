@@ -557,6 +557,9 @@ pub enum Command {
         root: String,
         commit: String,
     },
+    ReadGithubFeedback {
+        root: String,
+    },
     DismissRepoSetup {
         root: String,
     },

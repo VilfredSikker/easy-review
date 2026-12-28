@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::comments::CommentType;
 use crate::diff::{DiffFile, DiffHunk};
+use crate::github_feedback::Vote;
 
 static ANNOTATION_SEQ: AtomicU64 = AtomicU64::new(0);
 
@@ -203,6 +204,20 @@ pub struct GithubComment {
     /// "LEFT" for old-side (deleted lines) or "RIGHT" for new-side/unified (default)
     #[serde(default = "default_review_side")]
     pub side: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub votes_up: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub votes_down: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub viewer_vote: Option<Vote>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub author_association: Option<String>,
+}
+
+impl GithubComment {
+    pub fn shown_text(&self) -> &str {
+        crate::pr_bot_post::without_marker(&self.comment)
+    }
 }
 
 fn default_source() -> String {

@@ -519,6 +519,7 @@ pub fn send(desktop: &DesktopState, command: Command) -> Result<Ack, ErError> {
         | Command::RunMemoryCondense { .. }
         | Command::CheckRepoSetup { .. }
         | Command::StartRepoSetup { .. }
+        | Command::ReadGithubFeedback { .. }
         | Command::DismissRepoSetup { .. }
         | Command::AcceptRepoSetup { .. }
         | Command::GenerateDiagram { .. }

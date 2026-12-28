@@ -144,6 +144,9 @@ fn wire_memory(
                 .map(|proposal| wire::MemoryProposedBy {
                     flow: proposal.flow.clone(),
                     pr: proposal.pr,
+                    votes_up: proposal.votes_up,
+                    votes_down: proposal.votes_down,
+                    prs: proposal.prs.clone(),
                 }),
             from_contributor: entry
                 .proposal
