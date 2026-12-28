@@ -8,16 +8,19 @@
   import { themeByName } from "$lib/themes";
   import ArchFindings from "./ArchFindings.svelte";
   import CallPanel from "./CallPanel.svelte";
+  import ChangePanel from "./ChangePanel.svelte";
+  import ChangeStrip from "./ChangeStrip.svelte";
   import DocsPanel from "./DocsPanel.svelte";
   import MapCanvas, { type MapTarget } from "./MapCanvas.svelte";
   import PartPanel from "./PartPanel.svelte";
+  import { prChange, releaseChange, staleBehind } from "./archChange";
   import { focusOf, type Link } from "./archFocus";
   import { layoutMap } from "./archLayout";
   import { lineKey } from "./archRoute";
   import { fileQuery, matches, marked, SEARCH_DEBOUNCE_MS, searchOptions, type OptionGroup } from "./archSearch";
   import { CLEAR, escapePatch, select, selectEdge, toggled, type MapLens, type ArchState, type Patch } from "./archState";
-  import { BUTTON } from "./archStyle";
-  import { compareNote, FINDING_CHIP, FINDING_TONE, filesText, legendItems, metaRowCount, nameOf, overlayNote, runtimeHint, UPWARD } from "./archText";
+  import { BUTTON, BUTTON_PRIMARY } from "./archStyle";
+  import { compareNote, FINDING_CHIP, FINDING_TONE, filesText, legendItems, metaRowCount, nameOf, overlayNote, runtimeHint, staleText, UPWARD } from "./archText";
   import type { ArchView } from "./archView.svelte";
 
   interface Props {
@@ -27,8 +30,9 @@
     docHref?: (id: string) => string;
     draftHref?: string;
     project?: { name: string; remote?: string | null } | null;
+    onopenpr?: (pr: number, file?: string) => void;
   }
-  const { view, state: at, onchange, docHref = () => "#", draftHref = "#", project = null }: Props = $props();
+  const { view, state: at, onchange, docHref = () => "#", draftHref = "#", project = null, onopenpr = () => {} }: Props = $props();
 
   const KINDS: readonly ArchFindingKind[] = ["port_bypass", "layering", "unreferenced_folder", "central_part"];
   const PANEL_RESERVE = 352;
@@ -38,22 +42,33 @@
   const overlay = $derived(view.overlay);
   const compare = $derived(view.compare);
   const drawn = $derived(overlay?.available && !overlay.extracting && !overlay.error ? overlay : null);
-  const overlays = $derived({ overlay: drawn, docs: view.docs, compare });
+  const shownCompare = $derived(compare && !compare.extracting && !compare.error ? compare : null);
+  const change = $derived.by(() => {
+    if (!map) return null;
+    if (drawn) return prChange(drawn, map);
+    return shownCompare ? releaseChange(shownCompare, map) : null;
+  });
+  const overlays = $derived({ change, docs: view.docs });
   const layout = $derived(
     map
       ? layoutMap({
-          parts: map.parts,
+          parts: change ? [...map.parts, ...change.extraParts] : map.parts,
           edges: map.edges,
           findings: map.findings,
-          addedEdges: drawn?.newEdges,
-          addedBypasses: drawn?.newBypasses,
+          addedEdges: change?.newCalls,
+          addedBypasses: change?.breaks.filter((held) => held.rule === "bypass").map((held) => held.edge),
+          goneEdges: change?.goneCalls,
           metaRows: metaRowCount(overlays),
           hide: at.hide,
           layersDeclared: map.layersDeclared,
         })
       : null,
   );
-  const shownCompare = $derived(compare && !compare.extracting && !compare.error ? compare : null);
+  const unfetched = $derived(at.lens === "pr" && at.pr !== null ? (map?.prs.find((choice) => choice.number === at.pr && !choice.available) ?? null) : null);
+  const behind = $derived(map && at.lens === "pr" ? staleBehind(drawn, map) : null);
+  let dismissed = $state<string | null>(null);
+  const staleKey = $derived(drawn ? `${drawn.pr}|${drawn.mergeBase ?? ""}` : null);
+  const staleShown = $derived(behind !== null && staleKey !== dismissed);
   const bypassed = $derived(new Map<string, Link>((layout?.calls ?? []).filter((call) => call.bypass).map((call) => [call.key, call])));
   const upward = $derived(new Map<string, Link>((layout?.calls ?? []).filter((call) => call.upward !== null).map((call) => [call.key, call])));
   const upwardKind = $derived(layout?.calls.find((call) => call.upward !== null)?.upward ?? null);
@@ -72,7 +87,10 @@
   const selectedPart = $derived.by(() => {
     const id = at.part;
     if (id === null || !map) return null;
-    const known = map.parts.some((part) => part.id === id) || (layout?.calls.some((call) => call.to === id || call.from === id) ?? false);
+    const known =
+      map.parts.some((part) => part.id === id) ||
+      (change?.extraParts.some((part) => part.id === id) ?? false) ||
+      (layout?.calls.some((call) => call.to === id || call.from === id) ?? false);
     return known ? id : null;
   });
   const focus = $derived(
@@ -96,11 +114,12 @@
     return out;
   });
   const lens = $derived(lenses.some((item) => item.lens === at.lens) ? at.lens : "map");
+  const legend = $derived(legendItems(lens, upwardKind));
   const chosenPr = $derived(at.pr !== null && map?.prs.some((choice) => choice.number === at.pr) ? String(at.pr) : "");
   const notes = $derived(
     [
       overlayNote(overlay),
-      lens === "pr" && view.pr === null && map && map.prs.length > 0 ? "Choose a PR whose head is in this clone." : null,
+      lens === "pr" && view.pr === null && unfetched === null && map && map.prs.length > 0 ? "Choose a PR whose head is in this clone." : null,
       view.compareOn && map?.release ? compareNote(compare, map.release, view.compareAsked) : null,
       view.failure,
     ].filter((note): note is string => note !== null),
@@ -377,10 +396,20 @@
       </div>
     {/if}
 
+    {#if change && !unfetched}
+      <ChangeStrip {map} {change} state={at} {onchange} />
+    {/if}
+
     <div class="relative flex min-h-0 flex-1">
       <div class="flex min-w-0 flex-1 flex-col">
         <div class="relative min-h-[320px] min-w-0 flex-1">
-          {#if layout && layout.bands.length > 0}
+          {#if unfetched}
+            <div class="mx-auto flex max-w-[330px] flex-col items-center gap-2.5 p-5 pt-16 text-center" data-testid="arch-unfetched">
+              <h3 class="m-0 text-[14px] font-semibold text-fg">PR #{unfetched.number}'s head is not in this clone</h3>
+              <p class="m-0 text-[12.5px] text-fg-3">Repo Home does not fetch. Open the PR once and its head comes down with it; the map then reads it.</p>
+              <button type="button" class={BUTTON_PRIMARY} onclick={() => onopenpr(unfetched.number)}>Open PR #{unfetched.number}</button>
+            </div>
+          {:else if layout && layout.bands.length > 0}
             <MapCanvas
               {layout}
               {overlays}
@@ -392,6 +421,19 @@
               {hits}
               onselect={selected}
             />
+            {#if staleShown && drawn && behind !== null && map.commit && drawn.mergeBase}
+              <div
+                class="absolute top-2.5 right-3 left-3 z-10 flex flex-col items-start gap-1.5 rounded-lg border border-warning/35 bg-[color-mix(in_srgb,var(--color-warning)_12%,var(--color-bg))] px-3 py-[7px] text-[12.5px] text-warning"
+                style:right="{(at.full && panelShown ? PANEL_RESERVE : 0) + 12}px"
+                data-testid="arch-stale"
+              >
+                <span><span class="font-semibold">The map is older than this PR's base.</span> {staleText(drawn.pr, map.commit, drawn.mergeBase, behind)}</span>
+                <span class="flex flex-wrap gap-1.5">
+                  <button type="button" class={BUTTON_PRIMARY} disabled={map.extracting} onclick={() => view.extract()}>Extract again at main's head</button>
+                  <button type="button" class={BUTTON} onclick={() => (dismissed = staleKey)}>Show it anyway</button>
+                </span>
+              </div>
+            {/if}
           {:else if layout && layout.layers.length > 0}
             <p class="m-0 p-6 text-[13px] text-muted">Every layer is hidden. Turn one back on above.</p>
           {:else if map.commit}
@@ -401,7 +443,7 @@
           {/if}
         </div>
         <div class="flex flex-none items-center gap-4 border-t border-line bg-bg px-3.5 py-1.5 text-[11.5px] text-fg-3" data-testid="arch-legend">
-          {#each legendItems(lens, upwardKind) as item (item.text)}
+          {#each legend as item (item.text)}
             <span class="flex items-center gap-1.5 whitespace-nowrap">
               {#if item.mark === "box"}
                 <span class="inline-block h-[9px] w-3 rounded-[3px] border-[1.5px]" style:border-color={item.color}></span>
@@ -411,9 +453,11 @@
               {item.text}
             </span>
           {/each}
-          <span class="ml-auto truncate text-muted" title="Drag to pan, scroll to zoom, 0 fit, / find, F full screen"
-            >Drag to pan, scroll to zoom, <kbd>0</kbd> fit, <kbd>/</kbd> find, <kbd>F</kbd> full screen</span
-          >
+          {#if legend.length <= 3}
+            <span class="ml-auto truncate text-muted" title="Drag to pan, scroll to zoom, 0 fit, / find, F full screen"
+              >Drag to pan, scroll to zoom, <kbd>0</kbd> fit, <kbd>/</kbd> find, <kbd>F</kbd> full screen</span
+            >
+          {/if}
         </div>
       </div>
 
@@ -427,16 +471,16 @@
         data-floating={at.full}
       >
         {#if selectedCall}
-          <CallPanel call={selectedCall} {map} overlay={drawn} {onchange} />
+          <CallPanel call={selectedCall} {map} {change} {onchange} {onopenpr} />
         {:else if selectedPart !== null && layout}
-          <PartPanel id={selectedPart} {map} calls={layout.calls} overlay={drawn} trace={at.trace} {docHref} {draftHref} {onchange} />
+          <PartPanel id={selectedPart} {map} calls={layout.calls} {change} trace={at.trace} {docHref} {draftHref} {onchange} {onopenpr} />
+        {:else if change}
+          <ChangePanel {map} {change} overlay={drawn} {onchange} {onopenpr} />
         {:else if lens === "docs"}
           <DocsPanel {map} onrefresh={(ids) => view.refreshDocs(ids)} />
         {:else}
           <ArchFindings
             {map}
-            overlay={drawn}
-            compare={shownCompare}
             calls={layout?.calls ?? []}
             {onchange}
             onextract={() => view.extract()}

@@ -18,6 +18,7 @@ export type { AnchorUpdatePayload } from "./protocol/generated/AnchorUpdatePaylo
 export type { Annotations } from "./protocol/generated/Annotations";
 export type { AppUpdate } from "./protocol/generated/AppUpdate";
 export type { ArchCall } from "./protocol/generated/ArchCall";
+export type { ArchChangedPart } from "./protocol/generated/ArchChangedPart";
 export type { ArchCompare } from "./protocol/generated/ArchCompare";
 export type { ArchDirection } from "./protocol/generated/ArchDirection";
 export type { ArchEdge } from "./protocol/generated/ArchEdge";

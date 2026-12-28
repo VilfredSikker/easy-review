@@ -304,14 +304,22 @@ fn a_head_that_does_not_resolve_here_is_unavailable_and_not_an_error() {
     let bin = world.path("bin");
     let marker = world.dir.path().join("node.ran");
     fake_node(&bin, &format!("echo ran > '{}'", marker.display()));
-    let resources = Arc::new(ArchResources::new(world.runner(&bin, TIMEOUT)));
+    let resources = Arc::new(ArchResources::in_store(
+        world.runner(&bin, TIMEOUT),
+        world.store.clone(),
+    ));
     let (wake, _rx) = waker();
     let target = overlay_target(&CliGit, &root, tip(&missing));
-    let (version, overlay) = resources.overlay(&key(&root, 7), target.clone(), wake.clone());
+    let (version, overlay) = resources.overlay(
+        Arc::new(CliGit),
+        &key(&root, 7),
+        target.clone(),
+        wake.clone(),
+    );
     assert!(!overlay.available && !overlay.extracting);
     assert_eq!(overlay.unavailable_reason.as_deref(), Some(FETCH_IT));
     assert_eq!(overlay.error, None);
-    let (again, _) = resources.overlay(&key(&root, 7), target.clone(), wake);
+    let (again, _) = resources.overlay(Arc::new(CliGit), &key(&root, 7), target.clone(), wake);
     assert_eq!(again, version);
     assert_eq!(
         resources.overlay_version(&key(&root, 7), &point_of(&target)),
@@ -360,7 +368,10 @@ fn a_head_that_becomes_local_or_moves_moves_the_watched_version_with_no_fetch() 
     let (root, head) = ledger(&world);
     let fetched = fork_commit(&world, &root);
     let root_text = root.to_string_lossy().into_owned();
-    let resources = Arc::new(ArchResources::new(no_runtime(&world)));
+    let resources = Arc::new(ArchResources::in_store(
+        no_runtime(&world),
+        world.store.clone(),
+    ));
     let (wake, _rx) = waker();
     let target = overlay_target(&CliGit, &root_text, tip(&fetched));
     assert_eq!(target, Err(FETCH_IT.to_string()));
@@ -368,7 +379,8 @@ fn a_head_that_becomes_local_or_moves_moves_the_watched_version_with_no_fetch() 
         resources.heads_here(&CliGit, &root_text, &[&fetched, &head]),
         [false, true]
     );
-    let (fetched_version, _) = resources.overlay(&key(&root_text, 7), target, wake);
+    let (fetched_version, _) =
+        resources.overlay(Arc::new(CliGit), &key(&root_text, 7), target, wake);
     let missing = watched_version(&resources, &root_text, &fetched);
     assert_eq!(missing, fetched_version);
     assert_eq!(watched_version(&resources, &root_text, &fetched), missing);
@@ -398,7 +410,7 @@ fn a_head_that_becomes_local_or_moves_moves_the_watched_version_with_no_fetch() 
 #[test]
 fn the_pr_choices_move_the_map_version_only_when_they_change() {
     let world = World::new();
-    let resources = ArchResources::new(no_runtime(&world));
+    let resources = ArchResources::in_store(no_runtime(&world), world.store.clone());
     let first = resources.see_choices(REMOTE, vec![(7, false)]);
     assert_eq!(resources.see_choices(REMOTE, vec![(7, false)]), first);
     assert!(resources.see_choices(REMOTE, vec![(7, true)]) > first);
@@ -412,35 +424,163 @@ fn a_failed_overlay_is_kept_until_the_next_map_run_then_retried() {
     let root = root.to_string_lossy().into_owned();
     let bin = world.path("bin");
     fake_node(&bin, "echo broken >&2; exit 3");
-    let resources = Arc::new(ArchResources::new(world.runner(&bin, TIMEOUT)));
+    let resources = Arc::new(ArchResources::in_store(
+        world.runner(&bin, TIMEOUT),
+        world.store.clone(),
+    ));
     let (wake, rx) = waker();
     let target = overlay_target(&CliGit, &root, tip(&head));
-    resources.overlay(&key(&root, 7), target.clone(), wake.clone());
+    resources.overlay(
+        Arc::new(CliGit),
+        &key(&root, 7),
+        target.clone(),
+        wake.clone(),
+    );
     rx.recv_timeout(WAIT).unwrap();
 
-    let (failed, overlay) = resources.overlay(&key(&root, 7), target.clone(), wake.clone());
+    let (failed, overlay) = resources.overlay(
+        Arc::new(CliGit),
+        &key(&root, 7),
+        target.clone(),
+        wake.clone(),
+    );
     assert!(overlay.error.is_some() && !overlay.extracting);
-    let (still, _) = resources.overlay(&key(&root, 7), target.clone(), wake.clone());
+    let (still, _) = resources.overlay(
+        Arc::new(CliGit),
+        &key(&root, 7),
+        target.clone(),
+        wake.clone(),
+    );
     assert_eq!(still, failed);
     assert!(rx.try_recv().is_err());
 
     resources.import(&world.store, REMOTE, DECLARED).unwrap();
     let retried = watched_version(&resources, &root, &head);
     assert!(retried > failed);
-    let (_, again) = resources.overlay(&key(&root, 7), target, wake);
+    let (_, again) = resources.overlay(Arc::new(CliGit), &key(&root, 7), target, wake);
     assert!(again.extracting && again.error.is_none());
     rx.recv_timeout(WAIT).unwrap();
 }
 
 #[test]
-fn an_extract_with_no_change_block_is_an_error_not_an_empty_overlay() {
+fn an_extract_with_no_change_block_changes_no_part_unless_the_base_failed() {
     let at = OverlayAt {
         head: commit_of(DECLARED),
         merge_base: "a".repeat(40),
         model: EMPTY_MODEL.to_vec(),
     };
-    let error = overlay_of(DECLARED, &at).unwrap_err();
+    let quiet = overlay_of(DECLARED, &at).unwrap();
+    assert!(quiet.available && quiet.touched.is_empty() && quiet.new_edges.is_empty());
+
+    let mut warned: Value = serde_json::from_str(DECLARED).unwrap();
+    warned["warnings"] = serde_json::json!(["--base main: not a commit this repository knows."]);
+    let error = overlay_of(&warned.to_string(), &at).unwrap_err();
     assert!(error.starts_with("No change was computed"), "{error}");
+    assert!(error.contains("--base main"), "{error}");
+}
+
+#[test]
+fn a_change_compares_the_head_with_its_base_and_names_what_no_part_covers() {
+    let at = OverlayAt {
+        head: commit_of(CHANGE),
+        merge_base: "a".repeat(40),
+        model: EMPTY_MODEL.to_vec(),
+    };
+    let (head, overlay) = read_overlay(CHANGE, &at).unwrap();
+    assert!(overlay
+        .changed
+        .iter()
+        .any(|part| part.part == "ledger" && part.files as usize == part.paths.len()));
+    let base = er_core::arch::ArchFacts::parse(DECLARED).unwrap();
+    let paths = vec![
+        "src/ledger/post.ts".to_string(),
+        "docs/notes.md".to_string(),
+        "README.md".to_string(),
+    ];
+    let map = MapAt {
+        commit: Some("b".repeat(40)),
+        behind: Some(6),
+    };
+
+    let found = change::with_change(overlay.clone(), &head, Ok(&base), &at, Some(&paths), map);
+
+    let compare = found.change.as_ref().unwrap();
+    assert_eq!(compare.other_ref, MERGE_BASE);
+    assert_eq!(compare.other_commit, at.merge_base);
+    assert_eq!(compare.commit.as_deref(), Some(at.head.as_str()));
+    assert_eq!(compare.error, None);
+    assert!(!compare.gone_parts.is_empty());
+    assert!(compare.gone_parts.iter().all(|part| !part.layer.is_empty()));
+    assert_eq!(found.unowned, ["README.md", "docs/notes.md"]);
+    assert_eq!(found.unowned_more, 0);
+    assert_eq!(found.map_behind, Some(6));
+    assert_eq!(found.map_commit, Some("b".repeat(40)));
+
+    let failed = change::with_change(
+        overlay,
+        &head,
+        Err("The base map was not read".to_string()),
+        &at,
+        None,
+        MapAt::default(),
+    );
+    let compare = failed.change.unwrap();
+    assert_eq!(compare.error.as_deref(), Some("The base map was not read"));
+    assert!(compare.new_edges.is_empty() && failed.unowned.is_empty());
+}
+
+#[test]
+fn the_base_is_the_stored_map_when_the_merge_base_is_its_commit() {
+    let world = World::new();
+    let resources = ArchResources::in_store(no_runtime(&world), world.store.clone());
+    let facts = er_core::arch::ArchFacts::parse(DECLARED).unwrap();
+    let commit = facts.commit.clone();
+    let main = (commit.clone(), facts);
+
+    let found = resources
+        .base_facts(REMOTE, "/nowhere", &commit, Some(&main))
+        .unwrap();
+    assert_eq!(found.commit, commit);
+    let missed = resources
+        .base_facts(REMOTE, "/nowhere", &"d".repeat(40), Some(&main))
+        .unwrap_err();
+    assert_eq!(missed, NO_RUNTIME);
+}
+
+#[test]
+fn the_base_map_must_be_of_the_merge_base() {
+    let commit = commit_of(DECLARED);
+    assert!(change::read_base(DECLARED, &commit).is_ok());
+    let error = change::read_base(DECLARED, &"c".repeat(40)).unwrap_err();
+    assert!(error.starts_with("The base map is of commit"), "{error}");
+    assert!(change::read_base("{}", &commit).is_err());
+}
+
+#[cfg(unix)]
+#[test]
+fn the_map_behind_counts_the_commits_from_the_map_to_the_merge_base() {
+    let world = World::new();
+    let (root, head) = ledger(&world);
+    let main = git(&root, &["rev-parse", "main"]);
+    let root = root.to_string_lossy().into_owned();
+    assert_eq!(change::map_behind(&CliGit, &root, &main, &main), Some(0));
+    assert_eq!(change::map_behind(&CliGit, &root, &main, &head), Some(1));
+    assert_eq!(change::map_behind(&CliGit, &root, &head, &main), Some(0));
+    let at = OverlayAt {
+        head: head.clone(),
+        merge_base: main,
+        model: EMPTY_MODEL.to_vec(),
+    };
+    let mut paths = change::changed_paths(&CliGit, &root, &at).unwrap();
+    paths.sort();
+    assert_eq!(
+        paths,
+        [
+            "architecture.json",
+            "src/core/clock.ts",
+            "src/ledger/post.ts"
+        ]
+    );
 }
 
 #[cfg(unix)]
@@ -458,13 +598,22 @@ fn an_overlay_extracts_the_pr_head_against_its_merge_base_with_the_base_model() 
     assert!(String::from_utf8_lossy(&target.model).contains("\"ledger\""));
 
     for (name, bin) in real_runtimes(&world) {
-        let resources = Arc::new(ArchResources::new(world.runner(&bin, TIMEOUT)));
+        let resources = Arc::new(ArchResources::in_store(
+            world.runner(&bin, TIMEOUT),
+            world.store.clone(),
+        ));
         let (wake, rx) = waker();
-        let (first, started) = resources.overlay(&key(&root, 7), Ok(target.clone()), wake.clone());
+        let (first, started) = resources.overlay(
+            Arc::new(CliGit),
+            &key(&root, 7),
+            Ok(target.clone()),
+            wake.clone(),
+        );
         assert!(started.available && started.extracting, "{name}");
 
         rx.recv_timeout(WAIT).unwrap();
-        let (version, overlay) = resources.overlay(&key(&root, 7), Ok(target.clone()), wake);
+        let (version, overlay) =
+            resources.overlay(Arc::new(CliGit), &key(&root, 7), Ok(target.clone()), wake);
 
         assert!(version > first, "{name}");
         assert_eq!(overlay.error, None, "{name}");
@@ -477,6 +626,20 @@ fn an_overlay_extracts_the_pr_head_against_its_merge_base_with_the_base_model() 
             "{name}"
         );
         assert_eq!(overlay.merge_base, Some(target.merge_base.clone()));
+        let change = overlay.change.as_ref().unwrap();
+        assert_eq!(change.error, None, "{name}");
+        assert_eq!(change.other_commit, target.merge_base, "{name}");
+        assert_eq!(
+            ends(&change.new_bypasses),
+            [("ledger", "x-disk", 1)],
+            "{name}"
+        );
+        assert!(
+            change.parts_added.is_empty() && change.parts_removed.is_empty(),
+            "{name}"
+        );
+        assert_eq!(overlay.unowned, ["architecture.json"], "{name}");
+        assert_eq!(overlay.map_commit, None, "{name}");
         assert_eq!(
             resources.overlay_versions(),
             [(key(&root, 7), version)],
@@ -499,7 +662,10 @@ fn an_extract_moves_the_map_version_and_stores_the_map() {
     std::fs::write(&file, map.to_string()).unwrap();
     let bin = world.path("bin");
     fake_node(&bin, &format!("cp '{}' \"$out\"", file.display()));
-    let resources = Arc::new(ArchResources::new(world.runner(&bin, TIMEOUT)));
+    let resources = Arc::new(ArchResources::in_store(
+        world.runner(&bin, TIMEOUT),
+        world.store.clone(),
+    ));
     let (wake, rx) = waker();
     let before = resources.map_version(REMOTE);
 
@@ -539,7 +705,10 @@ fn an_extract_with_no_runtime_says_what_to_install() {
     let world = World::new();
     let (root, _) = ledger(&world);
     let root_text = root.to_string_lossy().into_owned();
-    let resources = Arc::new(ArchResources::new(no_runtime(&world)));
+    let resources = Arc::new(ArchResources::in_store(
+        no_runtime(&world),
+        world.store.clone(),
+    ));
     let (wake, rx) = waker();
 
     resources.start_extract(
@@ -559,7 +728,7 @@ fn an_extract_with_no_runtime_says_what_to_install() {
 #[test]
 fn an_import_moves_the_map_version() {
     let world = World::new();
-    let resources = ArchResources::new(no_runtime(&world));
+    let resources = ArchResources::in_store(no_runtime(&world), world.store.clone());
     let before = resources.map_version(REMOTE);
     resources.import(&world.store, REMOTE, DECLARED).unwrap();
     assert!(resources.map_version(REMOTE) > before);

@@ -5,3 +5,5 @@ export const ROW = "flex w-full items-baseline gap-2 rounded px-1.5 py-[3px] tex
 export const HEADING = "m-0 mb-1 text-[12.5px] font-semibold text-fg-2";
 export const FINDING_BORDER = { error: "border-error", warning: "border-warning", info: "border-fg-3" } as const;
 export const PATHS = "font-mono text-[11.5px] leading-[1.6] text-fg-2";
+export const BUTTON_PRIMARY =
+  "rounded-md border border-accent bg-accent px-2.5 py-1 text-[12.5px] font-semibold whitespace-nowrap text-on-accent hover:opacity-90 disabled:opacity-50";

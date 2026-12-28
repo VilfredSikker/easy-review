@@ -2,7 +2,17 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
 import { chromium, type Browser, type Page } from "playwright";
 import { builtDist, openApp, serveDist, type AppPage, type DistServer } from "./app/harness";
 import type { FakeScenario } from "./app/fakeBackend";
-import { archEdge, archFinding, LEDGER_ROOT, ledgerFiles, ledgerLargeMap, ledgerMap, ledgerOverlay } from "../src/lib/components/repoHome/architecture/archFixture";
+import {
+  archEdge,
+  archFinding,
+  LEDGER_ROOT,
+  ledgerCompare,
+  ledgerFiles,
+  ledgerLargeMap,
+  ledgerMap,
+  ledgerOverlay,
+  ledgerPrOverlay,
+} from "../src/lib/components/repoHome/architecture/archFixture";
 
 let server: DistServer;
 let browser: Browser;
@@ -25,7 +35,7 @@ afterEach(async () => {
 
 const MAP_KEY = { kind: "arch_map", remote: "northwind/ledger", root: LEDGER_ROOT };
 
-async function open(map: object = ledgerMap, extra: Partial<FakeScenario> = {}, path = "/repo/ledger/architecture") {
+async function open(map: object = ledgerMap, extra: Partial<FakeScenario> = {}, path = "/repo/ledger/architecture", ready = "arch-graph") {
   app = await openApp(browser, server, path, {
     scenario: {
       files: 3, lines: 2, tabs: 1, projects: [{ id: "ledger", remote: "northwind/ledger" }],
@@ -33,7 +43,7 @@ async function open(map: object = ledgerMap, extra: Partial<FakeScenario> = {}, 
     },
   });
   page = app.page;
-  await page.getByTestId("arch-graph").waitFor();
+  await page.getByTestId(ready).waitFor();
 }
 
 const tile = (id: string) => page.locator(`[data-testid="arch-tile"][data-part="${id}"]`);
@@ -174,7 +184,7 @@ describe("repo architecture page", () => {
     expect(await picker.locator('option[value="433"]').isDisabled()).toBe(true);
     expect(await picker.locator('option[value="433"]').textContent()).toContain("open the PR to fetch it");
     await page.waitForSelector('[data-testid="arch-tile"][data-part="payments"][data-tone="changed"]');
-    expect(await metaRows("payments")).toEqual(["changed in PR #421"]);
+    expect(await metaRows("payments")).toEqual(["changed, 6 files"]);
     expect(await tile("web").getAttribute("data-tone")).toBe("importing");
     expect(await page.getByTestId("arch-legend").textContent()).toContain("Changed by the PR");
     expect(await page.locator('[data-testid="arch-edge"][data-added="true"]').count()).toBe(1);
@@ -189,6 +199,85 @@ describe("repo architecture page", () => {
     await page.waitForSelector('[data-testid="arch-tile"][data-part="payments"][data-tone="plain"]');
     expect(await metaRows("payments")).toEqual(["77 files"]);
     expect(await page.locator('[data-testid="arch-edge"][data-added="true"]').count()).toBe(0);
+    expect(app.errors).toEqual([]);
+  }, 60_000);
+
+  it("draws what a PR adds, breaks and removes, and jumps to each from the change strip", async () => {
+    await open(ledgerMap, { arch: { map: ledgerMap, overlays: { 421: ledgerPrOverlay } } }, "/repo/ledger/architecture?lens=pr&pr=421");
+    await page.waitForSelector('[data-testid="arch-tile"][data-part="refund-queue"][data-tone="new"]');
+    expect(await page.getByTestId("arch-strip-say").textContent()).toBe(
+      "PR #421 adds 1 part and 4 calls, removes 1 call and changes 2 parts. It breaks 2 rules and fixes 1.",
+    );
+    expect(await tile("refund-queue").getByTestId("arch-tile-new").count()).toBe(1);
+    expect(await metaRows("refund-queue")).toEqual(["new in #421, 9 files"]);
+    expect(await page.getByTestId("arch-edge-breaks").count()).toBe(2);
+    expect(await page.locator('[data-testid="arch-edge"][data-gone="true"]').count()).toBe(1);
+    expect(await page.getByTestId("arch-edge-removed").count()).toBe(1);
+    const panel = page.getByTestId("arch-change-panel");
+    expect(await panel.getByTestId("arch-change-commits").textContent()).toBe("head c0ffee1 against base 4f2c9a1");
+    expect(await panel.getByTestId("arch-change-break").count()).toBe(2);
+    expect(await panel.getByTestId("arch-change-fix").textContent()).toContain("Mobile app no longer calls Stripe around payments.");
+    expect(await panel.getByTestId("arch-change-check").textContent()).toContain("Nothing reaches src/payments/legacy-refunds after this PR.");
+    expect(await page.getByTestId("arch-legend").textContent()).toContain("New call that breaks a rule");
+
+    await page.getByTestId("arch-strip-item").first().click();
+    await page.waitForURL((url) => url.searchParams.get("edge") === "refund-queue>x-svc-stripe");
+    expect(await page.getByTestId("arch-strip-item").first().getAttribute("aria-pressed")).toBe("true");
+    expect(await page.getByTestId("arch-call-panel").textContent()).toContain("new in #421");
+
+    await page.getByTestId("arch-strip-item").filter({ hasText: "fixes a skipped port" }).click();
+    await page.waitForURL((url) => url.searchParams.get("edge") === "mobile>x-svc-stripe");
+    expect(await page.getByTestId("arch-call-panel").textContent()).toContain("Fixes a rule break");
+
+    await page.getByTestId("arch-strip-item").filter({ hasText: /^\+refund-queue$/ }).click();
+    await page.waitForURL(server.url("/repo/ledger/architecture/refund-queue?lens=pr&pr=421"));
+    expect(await page.getByTestId("arch-part-panel").textContent()).toContain("New in PR #421");
+    expect(app.errors).toEqual([]);
+  }, 60_000);
+
+  it("keeps the map drawn while a PR is read, warns when the map is older than its base, and opens a PR not fetched", async () => {
+    await open(ledgerMap, { arch: { map: ledgerMap, overlays: { 421: { ...ledgerOverlay, extracting: true } } } }, "/repo/ledger/architecture?lens=pr&pr=421");
+    await page.getByText("Reading PR #421 at c0ffee1 against its base 4f2c9a1. This takes up to a minute.").waitFor();
+    expect(await page.getByTestId("arch-tile").count()).toBe(9);
+    await page.close();
+
+    await open(ledgerMap, { arch: { map: ledgerMap, overlays: { 421: { ...ledgerOverlay, mergeBase: "7d3e5b2a90", mapBehind: 4 } } } }, "/repo/ledger/architecture?lens=pr&pr=421");
+    const stale = page.getByTestId("arch-stale");
+    expect(await stale.textContent()).toContain("drawn at 4f2c9a1, and PR #421 branched from 7d3e5b2, 4 commits later");
+    await stale.getByRole("button", { name: "Show it anyway" }).click();
+    expect(await page.getByTestId("arch-stale").count()).toBe(0);
+    await page.close();
+
+    await open(ledgerMap, {}, "/repo/ledger/architecture?lens=pr&pr=433", "arch-unfetched");
+    const unfetched = page.getByTestId("arch-unfetched");
+    expect(await unfetched.textContent()).toContain("PR #433's head is not in this clone");
+    expect(await page.getByTestId("arch-strip").count()).toBe(0);
+    await unfetched.getByRole("button", { name: "Open PR #433" }).click();
+    await page.waitForFunction(() =>
+      (Reflect.get(window, "__fakeBackend") as { requests: { command: string | null }[] }).requests.some((r) => r.command === "open_pr_review"),
+    );
+    expect(app.errors).toEqual([]);
+  }, 60_000);
+
+  it("says a PR that changes only files no part covers moves nothing on the map", async () => {
+    const quiet = { ...ledgerOverlay, touched: [], importing: [], newEdges: [], changed: [], unowned: ["docs/setup.md", "README.md"] };
+    await open(ledgerMap, { arch: { map: ledgerMap, overlays: { 421: quiet } } }, "/repo/ledger/architecture?lens=pr&pr=421");
+    expect(await page.getByTestId("arch-strip-say").textContent()).toBe(
+      "PR #421 changes only files no part covers: docs/setup.md, README.md. Nothing on the map moves.",
+    );
+    expect(await page.getByTestId("arch-strip-item").count()).toBe(0);
+    expect(app.errors).toEqual([]);
+  }, 60_000);
+
+  it("draws the part gone since the release as a ghost in its old layer", async () => {
+    await open({ ...ledgerMap, compare: ledgerCompare }, {}, "/repo/ledger/architecture?lens=release");
+    await page.waitForSelector('[data-testid="arch-tile"][data-part="batch"][data-tone="gone"]');
+    expect(await metaRows("batch")).toEqual(["gone since v1.0.0"]);
+    expect(await tile("payments").getAttribute("data-tone")).toBe("moved");
+    expect(await page.getByTestId("arch-strip-say").textContent()).toBe(
+      "Since release/v1.0.0: 1 part new, 1 gone, 1 moved layer, 1 call new, 1 call gone. 1 new rule break.",
+    );
+    expect(await page.getByTestId("arch-change-panel").textContent()).toContain("Main against release/v1.0.0");
     expect(app.errors).toEqual([]);
   }, 60_000);
 

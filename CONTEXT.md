@@ -428,6 +428,13 @@ answered command or request allows. With inferred layers it only points up;
 only layers declared in `architecture.json` make it break a rule.
 _Avoid_: layering violation, back edge, reverse dependency
 
+**Change strip**:
+The sentence and row of items above the er Map in the PR and release
+**Map lenses**: what the change adds, removes, moves and breaks, each item a
+jump to the part or call it names. The parts and calls it lists are read at
+both sides, the PR's head against its merge base or main against the release.
+_Avoid_: summary bar, diff bar, change list
+
 **Call site**:
 A file and line where one part references another on the er Map. A call
 between two parts keeps a few of its sites, from its busiest files first.

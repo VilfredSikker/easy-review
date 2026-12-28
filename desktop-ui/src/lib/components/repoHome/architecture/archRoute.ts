@@ -29,6 +29,7 @@ export interface RoutedLine {
   path: string;
   start: Point;
   end: Point;
+  mid: Point;
 }
 
 interface Curve {
@@ -190,7 +191,8 @@ export function routeLines(
     const obstacles = all.filter((tile) => tile !== from && tile !== to);
     const curve = from.y === to.y ? levelCurve(start, end) : crossCurve(start, end, from.y > to.y, from.w, obstacles);
     extent = uniteBounds(extent, curveBounds(curve));
-    lines.push({ key, from: edge.from, to: edge.to, kind: lineKind(from, to), path: curvePath(curve), start, end });
+    const kind = lineKind(from, to);
+    lines.push({ key, from: edge.from, to: edge.to, kind, path: curvePath(curve), start, end, mid: pointAt(curve, kind === "up" ? 0.3 : 0.5) });
   }
   return { lines, extent };
 }

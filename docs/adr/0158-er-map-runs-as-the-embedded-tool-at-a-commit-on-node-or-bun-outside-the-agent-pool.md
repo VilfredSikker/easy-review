@@ -4,6 +4,8 @@ _Area: agents-jobs._
 
 _Amended by ADR 0212: the map resource sends more read from the stored run, and a file search reads that run by query._
 
+_Amended by ADR 0213: a PR overlay also reads its merge base, and diffs the head against it._
+
 Repo Home's Architecture tab shows the er Map of a repository. The map comes from `tools/er-arch-map/er-arch-extract.mjs`, which is Node code with no dependencies. The app runs that script itself rather than a Rust port of it, and keeps its output as a regenerable cache. The runner lives in `crates/er-service/src/arch.rs`, the hardened spawn in `crates/er-agent/src/script_run.rs`, and the cache rules in `er_core::arch_map`.
 
 ## Decision

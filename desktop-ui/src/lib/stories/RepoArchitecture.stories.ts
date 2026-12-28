@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/svelte";
 import ArchitectureHarness from "./ArchitectureHarness.svelte";
-import { ledgerCompare, ledgerFiles, ledgerLargeMap, ledgerMap, ledgerOverlay } from "$lib/components/repoHome/architecture/archFixture";
+import { ledgerCompare, ledgerFiles, ledgerLargeMap, ledgerMap, ledgerOverlay, ledgerPrOverlay } from "$lib/components/repoHome/architecture/archFixture";
+import type { ArchOverlay } from "$lib/protocol/generated/ArchOverlay";
 import type { ArchBackend } from "$lib/components/repoHome/architecture/archView.svelte";
 import type { ArchMap } from "$lib/protocol/generated/ArchMap";
 import type { Resource } from "$lib/protocol/generated/Resource";
@@ -15,7 +16,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-function backend(map: ArchMap): ArchBackend {
+function backend(map: ArchMap, overlay: ArchOverlay = ledgerPrOverlay): ArchBackend {
   return {
     resources: {
       read(key: ResourceKey) {
@@ -23,7 +24,7 @@ function backend(map: ArchMap): ArchBackend {
           key.kind === "arch_map"
             ? { kind: "arch_map", ...map }
             : key.kind === "arch_overlay"
-              ? { kind: "arch_overlay", ...ledgerOverlay }
+              ? { kind: "arch_overlay", ...overlay }
               : key.kind === "arch_files"
                 ? { kind: "arch_files", query: key.query, files: ledgerFiles.filter((file) => file.path.includes(key.query.toLowerCase())), more: false }
                 : undefined;
@@ -50,7 +51,24 @@ export const FullScreenNothingSelected: Story = { args: { backend: backend(ledge
 
 export const LargeMap: Story = { args: { backend: backend(ledgerLargeMap), start: { q: "recon" } } };
 
-export const PrLens: Story = { args: { backend: backend(ledgerMap), start: { lens: "pr", pr: 421, part: "payments" } } };
+export const PrLens: Story = { args: { backend: backend(ledgerMap), start: { lens: "pr", pr: 421 } } };
+
+export const PrPartSelected: Story = { args: { backend: backend(ledgerMap), start: { lens: "pr", pr: 421, part: "payments" } } };
+
+export const PrRuleBreak: Story = { args: { backend: backend(ledgerMap), start: { lens: "pr", pr: 421, edge: { from: "refund-queue", to: "x-svc-stripe" } } } };
+
+export const PrLoading: Story = { args: { backend: backend(ledgerMap, { ...ledgerOverlay, extracting: true }), start: { lens: "pr", pr: 421 } } };
+
+export const PrStaleMap: Story = { args: { backend: backend(ledgerMap, { ...ledgerPrOverlay, mergeBase: "7d3e5b2a90", mapBehind: 4 }), start: { lens: "pr", pr: 421 } } };
+
+export const PrNotFetched: Story = { args: { backend: backend(ledgerMap), start: { lens: "pr", pr: 433 } } };
+
+export const PrChangesNothing: Story = {
+  args: {
+    backend: backend(ledgerMap, { ...ledgerOverlay, touched: [], importing: [], newEdges: [], changed: [], unowned: ["docs/setup.md", "README.md"] }),
+    start: { lens: "pr", pr: 421 },
+  },
+};
 
 export const CallSites: Story = { args: { backend: backend(ledgerMap), start: { edge: { from: "mobile", to: "x-svc-stripe" } } } };
 
