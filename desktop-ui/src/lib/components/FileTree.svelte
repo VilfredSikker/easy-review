@@ -113,6 +113,7 @@
     else app.cmd("clear_filter");
   }
 
+  const unread = $derived(pickerMode ? [] : (diff.filter_unread ?? []));
   const suggestions = $derived(
     pickerMode ? [] : visibleSuggestions(diff.filter_suggestions ?? [], filterDraft),
   );
@@ -382,6 +383,11 @@
         />
         <span class="kbd">/</span>
       </div>
+      {#if unread.length > 0}
+        <p class="m-0 mt-1 px-0.5 text-[11px] text-warning truncate" role="status" title="Not read: {unread.join(', ')}">
+          Not read: <span class="mono">{unread.join(", ")}</span>
+        </p>
+      {/if}
       {#if !pickerMode && inputFocused && suggestions.length > 0}
         <div
           class="mt-1.5 grid p-1 rounded-lg border border-hairline bg-card shadow-lg max-h-48 overflow-y-auto"

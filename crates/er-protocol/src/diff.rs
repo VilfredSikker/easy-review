@@ -13,6 +13,9 @@ pub struct TabDiff {
     pub total_count: u64,
     pub diff_stats: DiffLineStats,
     pub filter: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub filter_unread: Option<Vec<String>>,
     pub filter_suggestions: Vec<FilterSuggestion>,
     pub preview_context_key: String,
     pub review_bucket_er_dir: String,

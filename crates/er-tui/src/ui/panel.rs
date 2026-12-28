@@ -56,11 +56,8 @@ pub fn render(f: &mut Frame, area: Rect, screen: &Screen) {
     render_panel(f, area, screen, panel_content);
 }
 
-fn render_panel(f: &mut Frame, area: Rect, screen: &Screen, content: PanelContent) {
-    let tab = &screen.tab;
+fn push_panel_tabs(lines: &mut Vec<Line<'_>>, area: Rect, screen: &Screen, content: PanelContent) {
     let ai = screen.data.ai;
-    let mut lines: Vec<Line> = Vec::new();
-
     let has_ai = ai.has_data() || !screen.data.detached.is_empty();
     let has_pr = screen.data.pr.is_some();
 
@@ -120,11 +117,20 @@ fn render_panel(f: &mut Frame, area: Rect, screen: &Screen, content: PanelConten
         horizontal_rule(area.width.saturating_sub(2) as usize),
         Style::default().fg(styles::BORDER()),
     )]));
+}
+
+fn render_panel(f: &mut Frame, area: Rect, screen: &Screen, content: PanelContent) {
+    let tab = &screen.tab;
+    let ai = screen.data.ai;
+    let mut lines: Vec<Line> = Vec::new();
+    push_panel_tabs(&mut lines, area, screen, content);
 
     match content {
         PanelContent::FileDetail => render_file_detail(&mut lines, area, screen),
         PanelContent::PrOverview => render_pr_overview(&mut lines, area, screen),
-        PanelContent::AiSummary => render_ai_summary(&mut lines, area, screen, ai),
+        PanelContent::AiSummary => {
+            render_ai_summary(&mut lines, area, screen, ai);
+        }
         PanelContent::AgentLog => render_agent_log(&mut lines, area, screen),
     }
 
@@ -847,16 +853,36 @@ fn push_finding(
     lines.push(Line::from(""));
 }
 
+#[derive(Default)]
+struct SummaryRows {
+    files: usize,
+    checklist: usize,
+}
+
+pub fn ai_summary_section_row(screen: &Screen, focus: ReviewFocus) -> u16 {
+    let area = Rect::new(0, 0, screen.tab.panel_width, 0);
+    let mut lines = Vec::new();
+    push_panel_tabs(&mut lines, area, screen, PanelContent::AiSummary);
+    let rows = render_ai_summary(&mut lines, area, screen, screen.data.ai);
+    let row = match focus {
+        ReviewFocus::Detached => 0,
+        ReviewFocus::Files => rows.files,
+        ReviewFocus::Checklist => rows.checklist,
+    };
+    u16::try_from(row).unwrap_or(u16::MAX)
+}
+
 fn render_ai_summary<'a>(
     lines: &mut Vec<Line<'a>>,
     area: Rect,
     screen: &'a Screen<'a>,
     ai: &'a er_service::front_end::ai::AiState,
-) {
+) -> SummaryRows {
     let tab = &screen.tab;
+    let mut rows = SummaryRows::default();
     push_detached_section(lines, area, screen);
     if !ai.has_data() && !screen.data.detached.is_empty() {
-        return;
+        return rows;
     }
     let ai_stale = ai.is_stale;
     let stale_tag = if ai_stale { " [stale]" } else { "" };
@@ -955,6 +981,7 @@ fn render_ai_summary<'a>(
     } else {
         Style::default().fg(styles::BORDER())
     };
+    rows.files = lines.len();
     lines.push(Line::from(vec![Span::styled(
         " ─── File Risk Overview ───",
         files_header_style,
@@ -1045,6 +1072,7 @@ fn render_ai_summary<'a>(
             .fg(styles::CYAN())
             .add_modifier(Modifier::BOLD)
     };
+    rows.checklist = lines.len();
     lines.push(Line::from(vec![Span::styled(
         " ─── Review Checklist ───",
         checklist_header_style,
@@ -1112,6 +1140,7 @@ fn render_ai_summary<'a>(
             Style::default().fg(styles::MUTED()),
         )]));
     }
+    rows
 }
 
 const fn kind_label(kind: AnnotationKind) -> &'static str {
@@ -1661,6 +1690,54 @@ mod tests {
             .chunks(100)
             .map(|row| row.iter().map(|cell| cell.symbol()).collect::<String>() + "\n")
             .collect()
+    }
+
+    #[test]
+    fn a_summary_section_jump_puts_its_header_at_the_top_of_the_panel() {
+        use ratatui::{backend::TestBackend, Terminal};
+        let mut scene = crate::service::golden_tests::section_scene();
+        let long = "The ledger totals now round half to even, which moves every monthly report by a cent. ";
+        let json = serde_json::json!({
+            "triage": {
+                "version": 1, "diff_hash": "h",
+                "verdict": {"primary": "general", "confidence": "high", "rationale": long.repeat(3)},
+            },
+            "review": {
+                "version": 1, "diff_hash": "h",
+                "files": {"src/a.rs": {"risk": "high", "findings": []}, "src/b.rs": {"risk": "low", "findings": []}}
+            },
+            "checklist": {
+                "version": 1, "diff_hash": "h",
+                "items": [{"id": "c1", "text": "Check the rounding", "related_files": ["src/a.rs"]}]
+            },
+        });
+        scene.ai(|state| {
+            state.triage = Some(serde_json::from_value(json["triage"].clone()).unwrap());
+            state.review = Some(serde_json::from_value(json["review"].clone()).unwrap());
+            state.checklist = Some(serde_json::from_value(json["checklist"].clone()).unwrap());
+            state.summary = Some(format!("# Summary\n{}\n\n{}", long.repeat(4), long));
+        });
+        scene.state.panel = Some(PanelContent::AiSummary);
+        let width = scene.state.panel_width;
+        for (focus, header) in [
+            (ReviewFocus::Files, "File Risk Overview"),
+            (ReviewFocus::Checklist, "Review Checklist"),
+        ] {
+            let screen = crate::service::golden_tests::screen_of(&scene);
+            let row = ai_summary_section_row(&screen, focus);
+            scene.state.panel_scroll = row;
+            let screen = crate::service::golden_tests::screen_of(&scene);
+            let mut terminal = Terminal::new(TestBackend::new(width, 12)).unwrap();
+            terminal.draw(|f| render(f, f.area(), &screen)).unwrap();
+            let buffer = terminal.backend().buffer();
+            let top: String = buffer.content[..usize::from(width)]
+                .iter()
+                .map(|cell| cell.symbol())
+                .collect();
+            assert!(top.contains(header), "{focus:?} at {row}: {top:?}");
+        }
+        let screen = crate::service::golden_tests::screen_of(&scene);
+        assert_eq!(ai_summary_section_row(&screen, ReviewFocus::Detached), 0);
     }
 
     #[test]

@@ -613,6 +613,7 @@ export interface PageView {
   selected_file: number;
   current_hunk: number | null;
   filter: string | null;
+  filter_unread?: string[];
   reviewed_count: number;
   total_count: number;
   diff_stats?: {
