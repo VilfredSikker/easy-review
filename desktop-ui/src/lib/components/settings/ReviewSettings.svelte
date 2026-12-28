@@ -15,7 +15,7 @@
     riskDefault: RiskTier;
     riskFiles: RiskFileRow[];
     onpatch: (key: string, value: ConfigFieldValue) => Promise<void>;
-    onriskedit: (edit: string) => Promise<RiskRuleRow[] | null>;
+    onriskedit: (edit: string) => Promise<string | null>;
     onpropose: () => void;
   }
 

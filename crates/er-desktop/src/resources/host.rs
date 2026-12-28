@@ -412,6 +412,7 @@ pub fn send(desktop: &DesktopState, command: Command) -> Result<Ack, ErError> {
         }
         other @ (Command::ReloadSettings
         | Command::ApplyConfigPatch { .. }
+        | Command::ApplyConfigPatches { .. }
         | Command::SetReviewFlowModels { .. }
         | Command::RefreshAiModels { .. }
         | Command::UpsertAiProvider { .. }

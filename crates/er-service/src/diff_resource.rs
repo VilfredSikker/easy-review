@@ -183,6 +183,7 @@ fn file_row(
 ) -> wire::FileRow {
     let ai = &content.ai.state;
     let declared = inputs.risk_rules.resolve(&file.path);
+    let disk = content.diff.meta.stamps.on_disk.get(&file.path);
     wire::FileRow {
         path: file.path.clone(),
         status: status_str(&file.status),
@@ -217,7 +218,14 @@ fn file_row(
         source_index: count(index),
         cache_key: crate::hunks::row_hash(content, file),
         preview_key: preview_key::file_preview_key(keys, &file.path),
+        modified_at_ms: disk.and_then(|stat| unix_ms(stat.modified)),
+        size_bytes: disk.map(|stat| stat.size),
     }
+}
+
+fn unix_ms(at: SystemTime) -> Option<u64> {
+    let ms = at.duration_since(SystemTime::UNIX_EPOCH).ok()?.as_millis();
+    u64::try_from(ms).ok()
 }
 
 fn suggestions(files: &[&DiffFile], inputs: &DiffInputs<'_>) -> Vec<wire::FilterSuggestion> {

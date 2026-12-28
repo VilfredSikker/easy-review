@@ -61,13 +61,29 @@ pub fn validate_config_text_field(key: &str, value: &str) -> Option<String> {
     }
 }
 
+fn apply_risk_rule_patch(config: &mut ErConfig, value: ConfigFieldValue) -> Result<(), String> {
+    let ConfigFieldValue::String(json) = value else {
+        return Err("A risk rule edit must be text.".into());
+    };
+    let edit = serde_json::from_str::<RiskRuleEdit>(&json)
+        .map_err(|e| format!("The risk rule edit does not read: {e}"))?;
+    apply_risk_rule_edit(config, edit)
+}
+
+pub fn apply_config_patch(
+    config: &mut ErConfig,
+    key: &str,
+    value: ConfigFieldValue,
+) -> Result<bool, String> {
+    if key == RISK_RULE_PATCH_KEY {
+        return apply_risk_rule_patch(config, value).map(|()| false);
+    }
+    Ok(apply_config_field(config, key, value))
+}
+
 pub fn apply_config_field(config: &mut ErConfig, key: &str, value: ConfigFieldValue) -> bool {
     if key == RISK_RULE_PATCH_KEY {
-        if let ConfigFieldValue::String(json) = value {
-            if let Ok(edit) = serde_json::from_str::<RiskRuleEdit>(&json) {
-                let _ = apply_risk_rule_edit(config, edit);
-            }
-        }
+        let _ = apply_risk_rule_patch(config, value);
         return false;
     }
     if let Some(kind) = key.strip_prefix("inbox.show.") {
@@ -628,5 +644,50 @@ mod tests {
             ConfigFieldValue::String(remove.into()),
         );
         assert!(config.risk.items["er"].rules.is_empty());
+    }
+
+    #[test]
+    fn a_refused_risk_rule_patch_says_why_and_changes_nothing() {
+        let mut config = ErConfig::default();
+        let before = config.risk.items.clone();
+        let tier = apply_config_patch(
+            &mut config,
+            RISK_RULE_PATCH_KEY,
+            ConfigFieldValue::String(
+                r#"{"source":"project","repo":"er","pattern":"db/**","tier":"critical"}"#.into(),
+            ),
+        )
+        .unwrap_err();
+        assert!(tier.contains("not a usable rule"), "{tier}");
+        let unread = apply_config_patch(
+            &mut config,
+            RISK_RULE_PATCH_KEY,
+            ConfigFieldValue::String("not json".into()),
+        )
+        .unwrap_err();
+        assert!(
+            unread.starts_with("The risk rule edit does not read"),
+            "{unread}"
+        );
+        let repo = apply_config_patch(
+            &mut config,
+            RISK_RULE_PATCH_KEY,
+            ConfigFieldValue::String(
+                r#"{"source":"project","repo":" ","pattern":"db/**","tier":"high"}"#.into(),
+            ),
+        )
+        .unwrap_err();
+        assert!(repo.contains("needs the repo"), "{repo}");
+        assert_eq!(config.risk.items, before);
+
+        assert_eq!(
+            apply_config_patch(
+                &mut config,
+                "features.view_branch",
+                ConfigFieldValue::Bool(false)
+            ),
+            Ok(false)
+        );
+        assert!(!config.features.view_branch);
     }
 }

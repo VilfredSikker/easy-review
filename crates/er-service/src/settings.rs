@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use crate::uninstall::{UninstallOptions, UninstallPreview, UninstallResult};
 use er_core::config::{
-    apply_config_field, risk_rules_view, ConfigFieldValue, RepoSetupPatch, ReviewModelGroups,
+    apply_config_patch, risk_rules_view, ConfigFieldValue, RepoSetupPatch, ReviewModelGroups,
     RiskFilesView, RiskRulesView,
 };
 use er_core::config::{normalize_effort, AiSelection, ErConfig};
@@ -28,6 +28,9 @@ pub enum SettingsCommand {
     ApplyConfigPatch {
         key: String,
         value: ConfigFieldValue,
+    },
+    ApplyConfigPatches {
+        patches: Vec<(String, ConfigFieldValue)>,
     },
     SaveConfig,
     SetReviewFlowModels {
@@ -501,7 +504,12 @@ fn handle_command(
     };
     let warnings = match command {
         SettingsCommand::ApplyConfigPatch { key, value } => edit(state, &|config| {
-            apply_config_field(config, &key, value.clone());
+            apply_config_patch(config, &key, value.clone()).map(|_| Vec::new())
+        }),
+        SettingsCommand::ApplyConfigPatches { patches } => edit(state, &|config| {
+            for (key, value) in &patches {
+                apply_config_patch(config, key, value.clone())?;
+            }
             Ok(Vec::new())
         }),
         SettingsCommand::SaveConfig => Ok(Vec::new()),

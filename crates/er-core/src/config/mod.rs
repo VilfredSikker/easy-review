@@ -20,8 +20,8 @@ pub use crate::people_needed::{PeopleNeededConfig, PeopleNeededRepoConfig};
 pub use crate::risk_rules::{RiskConfig, RiskRuleTable, RiskRules};
 pub use catalog::{persisted_config, remove_ai_model, remove_ai_provider, supplement_ai_hub};
 pub use desktop_settings::{
-    apply_config_field, validate_config_text_field, ConfigFieldValue, ConfigHubFieldDto,
-    RISK_RULE_PATCH_KEY,
+    apply_config_field, apply_config_patch, validate_config_text_field, ConfigFieldValue,
+    ConfigHubFieldDto, RISK_RULE_PATCH_KEY,
 };
 pub use file_kinds::FileKindsConfig;
 pub use flow_models::{ReviewModelGroups, ReviewModelRef, ReviewModelTier};

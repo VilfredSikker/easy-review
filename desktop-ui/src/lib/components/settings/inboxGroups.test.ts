@@ -50,12 +50,12 @@ describe("inbox groups", () => {
   it("All turns on what is off, None turns off what is on, and only sends changes", () => {
     const reviews = groupInboxFields(fields).find((g) => g.title === "Reviews")!;
     expect(groupAllOn(reviews)).toBe(false);
-    expect(groupPatches(reviews, true)).toEqual([["inbox.notify.review_requested", true]]);
+    expect(groupPatches(reviews, true)).toEqual([{ key: "inbox.notify.review_requested", value: true }]);
     const ci = groupInboxFields(fields).find((g) => g.title === "CI & GitHub")!;
     expect(groupAllOn(ci)).toBe(true);
     expect(groupPatches(ci, false)).toEqual([
-      ["inbox.show.ci_failed", false],
-      ["inbox.notify.ci_failed", false],
+      { key: "inbox.show.ci_failed", value: false },
+      { key: "inbox.notify.ci_failed", value: false },
     ]);
   });
 });

@@ -1,6 +1,4 @@
 <script lang="ts">
-  import { untrack } from "svelte";
-  import { SvelteMap } from "svelte/reactivity";
   import { pageView } from "$lib/stores/pageView.svelte";
   import { tabsResource } from "$lib/stores/tabsResource.svelte";
   import "$lib/stores/tasksResource.svelte";
@@ -16,18 +14,6 @@
     return () => clearInterval(handle);
   });
 
-  const commandDoneAt = new SvelteMap<string, number>();
-  $effect(() => {
-    const commands = snapshot?.agent_commands ?? [];
-    untrack(() => {
-      for (const c of commands) {
-        const finished = c.status === "done" || c.status === "failed";
-        if (!finished) commandDoneAt.delete(c.name);
-        else if (!commandDoneAt.has(c.name)) commandDoneAt.set(c.name, Date.now());
-      }
-    });
-  });
-
   const flow = $derived(snapshot?.review_flow ?? null);
   const jobs = $derived(
     aggregateJobs({
@@ -37,7 +23,6 @@
       tabs: tabsResource.tabs,
       activeTabIdx: tabsResource.active,
       nowMs: now,
-      commandDoneAtMs: commandDoneAt,
     }),
   );
   const view = $derived(runningPillView(flow, jobs));

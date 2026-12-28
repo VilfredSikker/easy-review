@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { ConfigFieldValue, ConfigHubField } from "$lib/pageTypes";
+  import type { ConfigPatch } from "$lib/protocol/generated/ConfigPatch";
   import SettingsSection from "./SettingsSection.svelte";
   import SettingsRow from "./SettingsRow.svelte";
   import SettingsButton from "./SettingsButton.svelte";
@@ -13,10 +14,11 @@
     fields: ConfigHubField[];
     testBusy: boolean;
     onpatch: (key: string, value: ConfigFieldValue) => Promise<void>;
+    onpatchall: (patches: ConfigPatch[]) => Promise<void>;
     ontest: () => void;
   }
 
-  const { fields, testBusy, onpatch, ontest }: Props = $props();
+  const { fields, testBusy, onpatch, onpatchall, ontest }: Props = $props();
 
   const query = useSettingsQuery();
   const groups = $derived(groupInboxFields(fields));
@@ -33,9 +35,8 @@
   async function setGroup(group: InboxGroup) {
     busyGroup = group.title;
     try {
-      for (const [key, value] of groupPatches(group, !groupAllOn(group))) {
-        await onpatch(key, value);
-      }
+      const patches = groupPatches(group, !groupAllOn(group));
+      if (patches.length > 0) await onpatchall(patches);
     } finally {
       busyGroup = null;
     }

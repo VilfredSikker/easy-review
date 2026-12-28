@@ -509,3 +509,64 @@ fn a_repo_setup_toggle_over_a_broken_config_writes_nothing() -> anyhow::Result<(
         Ok(())
     })
 }
+
+#[test]
+fn a_refused_risk_rule_patch_answers_with_the_reason_and_saves_nothing() -> anyhow::Result<()> {
+    in_temp_storage(|dir| {
+        let handle = actor(dir);
+        let before = handle.view().revision;
+        let edit = r#"{"source":"user","pattern":"db/**","tier":"critical"}"#;
+        let refused = patch(&handle, RISK_RULE_PATCH_KEY, text(edit))
+            .expect_err("an unusable tier is refused");
+        assert!(
+            refused.to_string().contains("not a usable rule"),
+            "{refused}"
+        );
+        assert_eq!(handle.view().revision, before, "nothing was published");
+        assert!(handle.view().config.user_risk.rules.is_empty());
+        Ok(())
+    })
+}
+
+#[test]
+fn a_batch_patch_lands_every_change_in_one_revision_or_none() -> anyhow::Result<()> {
+    in_temp_storage(|dir| {
+        let handle = actor(dir);
+        let batch = |patches: Vec<(&str, ConfigFieldValue)>| {
+            handle.send_and_wait_with(
+                SettingsCommand::ApplyConfigPatches {
+                    patches: patches
+                        .into_iter()
+                        .map(|(key, value)| (key.to_string(), value))
+                        .collect(),
+                },
+                DEADLINE,
+            )
+        };
+        let before = handle.view().revision;
+        batch(vec![
+            ("inbox.show.ci_failed", ConfigFieldValue::Bool(false)),
+            ("inbox.notify.ci_failed", ConfigFieldValue::Bool(false)),
+        ])?;
+        let view = handle.view();
+        assert_eq!(view.revision, before + 1, "one batch, one revision");
+        assert!(!view.config.inbox.show.get("ci_failed"));
+        assert!(!view.config.inbox.notify.get("ci_failed"));
+
+        let refused = batch(vec![
+            ("inbox.show.ci_failed", ConfigFieldValue::Bool(true)),
+            (
+                RISK_RULE_PATCH_KEY,
+                text(r#"{"source":"user","pattern":"db/**","tier":"critical"}"#),
+            ),
+        ]);
+        assert!(refused.is_err(), "{refused:?}");
+        let view = handle.view();
+        assert_eq!(view.revision, before + 1);
+        assert!(
+            !view.config.inbox.show.get("ci_failed"),
+            "a refused batch applies none of its changes"
+        );
+        Ok(())
+    })
+}

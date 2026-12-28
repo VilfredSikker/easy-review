@@ -50,11 +50,6 @@ export function removeRuleEdit(rule: Pick<RiskRuleRow, "source" | "pattern">, re
   return JSON.stringify({ source: rule.source, repo, pattern: rule.pattern });
 }
 
-export function ruleLanded(rules: RiskRuleRow[], draft: RiskRuleDraft): boolean {
-  const pattern = draft.pattern.trim();
-  return rules.some((r) => r.source === draft.source && r.pattern === pattern && r.tier === draft.tier);
-}
-
 export const RISK_FILE_LIMIT = 40;
 
 export function fileWindow<T>(files: T[], limit: number = RISK_FILE_LIMIT): { shown: T[]; hidden: number } {

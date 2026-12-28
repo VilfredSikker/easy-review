@@ -1,4 +1,5 @@
-import type { ConfigFieldValue, ConfigHubField } from "$lib/pageTypes";
+import type { ConfigHubField } from "$lib/pageTypes";
+import type { ConfigPatch } from "$lib/protocol/generated/ConfigPatch";
 
 type BoolField = Extract<ConfigHubField, { kind: "bool" }>;
 
@@ -71,8 +72,8 @@ export function groupAllOn(group: InboxGroup): boolean {
   return switchesOf(group.rows).every((f) => f.value);
 }
 
-export function groupPatches(group: InboxGroup, value: boolean): [string, ConfigFieldValue][] {
+export function groupPatches(group: InboxGroup, value: boolean): ConfigPatch[] {
   return switchesOf(group.rows)
     .filter((f) => f.value !== value)
-    .map((f) => [f.key, value]);
+    .map((f) => ({ key: f.key, value }));
 }

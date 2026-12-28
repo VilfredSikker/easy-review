@@ -28,7 +28,6 @@ export interface JobsInput {
   tabs: readonly TabSummary[];
   activeTabIdx: number | null;
   nowMs: number;
-  commandDoneAtMs?: ReadonlyMap<string, number>;
 }
 
 function taskStatus(s: string): JobStatus {
@@ -93,10 +92,8 @@ export function aggregateJobs(input: JobsInput): RunningJob[] {
       label: c.name,
       status,
       tabIdx: input.activeTabIdx,
-      startedAtMs: null,
-      finishedAtMs: isActive(status)
-        ? null
-        : (input.commandDoneAtMs?.get(c.name) ?? null),
+      startedAtMs: c.started_at_ms ?? null,
+      finishedAtMs: isActive(status) ? null : (c.finished_at_ms ?? null),
       error: c.error ?? null,
     });
   }

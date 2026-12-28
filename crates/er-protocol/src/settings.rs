@@ -146,6 +146,12 @@ pub enum ConfigFieldValue {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct ConfigPatch {
+    pub key: String,
+    pub value: ConfigFieldValue,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderUpsert {
     pub id: String,

@@ -1,5 +1,6 @@
 <script lang="ts">
   // ADR 0185
+  import { app } from "$lib/stores/app.svelte";
   import SettingsSection from "./SettingsSection.svelte";
   import SettingsRow from "./SettingsRow.svelte";
   import SettingsButton from "./SettingsButton.svelte";
@@ -11,7 +12,6 @@
     fileWindow,
     isRiskTier,
     removeRuleEdit,
-    ruleLanded,
     setRuleEdit,
     tierLabel,
     type RiskFileRow,
@@ -26,7 +26,7 @@
     rules: RiskRuleRow[];
     defaultTier: RiskTier;
     files: RiskFileRow[];
-    onedit: (edit: string) => Promise<RiskRuleRow[] | null>;
+    onedit: (edit: string) => Promise<string | null>;
     onpropose: () => void;
   }
 
@@ -49,9 +49,8 @@
     if (problem) return problem;
     busy = true;
     try {
-      const after = await onedit(setRuleEdit(draft, repo, replaces));
-      if (after === null) return "Could not save the rule.";
-      if (!ruleLanded(after, draft)) return `${draft.pattern.trim()} is not a pattern er can match.`;
+      const refused = await onedit(setRuleEdit(draft, repo, replaces));
+      if (refused !== null) return refused;
       editing = null;
       adding = false;
       return null;
@@ -63,7 +62,8 @@
   async function remove(rule: RiskRuleRow) {
     busy = true;
     try {
-      await onedit(removeRuleEdit(rule, repo));
+      const refused = await onedit(removeRuleEdit(rule, repo));
+      if (refused !== null) app.showToast("error", `Could not remove ${rule.pattern}: ${refused}`);
     } finally {
       busy = false;
     }

@@ -77,16 +77,26 @@ pub fn risk_resource(view: &SettingsView, key: &str) -> Option<wire::Risk> {
     })
 }
 
+fn field_value(value: wire::ConfigFieldValue) -> ConfigFieldValue {
+    match value {
+        wire::ConfigFieldValue::Bool(value) => ConfigFieldValue::Bool(value),
+        wire::ConfigFieldValue::String(value) => ConfigFieldValue::String(value),
+        wire::ConfigFieldValue::Number(value) => ConfigFieldValue::Number(value),
+    }
+}
+
 pub fn settings_command(command: wire::Command) -> Result<SettingsCommand, Box<wire::Command>> {
     Ok(match command {
         wire::Command::ReloadSettings => SettingsCommand::ReloadIfFailed,
         wire::Command::ApplyConfigPatch { key, value } => SettingsCommand::ApplyConfigPatch {
             key,
-            value: match value {
-                wire::ConfigFieldValue::Bool(value) => ConfigFieldValue::Bool(value),
-                wire::ConfigFieldValue::String(value) => ConfigFieldValue::String(value),
-                wire::ConfigFieldValue::Number(value) => ConfigFieldValue::Number(value),
-            },
+            value: field_value(value),
+        },
+        wire::Command::ApplyConfigPatches { patches } => SettingsCommand::ApplyConfigPatches {
+            patches: patches
+                .into_iter()
+                .map(|patch| (patch.key, field_value(patch.value)))
+                .collect(),
         },
         wire::Command::SetReviewFlowModels { groups } => SettingsCommand::SetReviewFlowModels {
             groups: ReviewModelGroups {

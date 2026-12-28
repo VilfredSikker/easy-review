@@ -93,6 +93,7 @@ export type { Command } from "./protocol/generated/Command";
 export type { CommitRow } from "./protocol/generated/CommitRow";
 export type { ConfigFieldValue } from "./protocol/generated/ConfigFieldValue";
 export type { ConfigHubField } from "./protocol/generated/ConfigHubField";
+export type { ConfigPatch } from "./protocol/generated/ConfigPatch";
 export type { DepthReviewCount } from "./protocol/generated/DepthReviewCount";
 export type { DetachedItem } from "./protocol/generated/DetachedItem";
 export type { Diagram } from "./protocol/generated/Diagram";

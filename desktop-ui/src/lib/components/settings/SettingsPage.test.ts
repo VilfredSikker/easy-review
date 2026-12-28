@@ -15,11 +15,13 @@ describe("SettingsPage risk rules", () => {
   });
 
   it("writes rules through the engine's one patch key", () => {
-    expect(page).toContain("send(RISK_RULE_PATCH_KEY, edit)");
+    expect(page).toContain("settingsResource.patch(RISK_RULE_PATCH_KEY, edit)");
   });
 
-  it("checks a write landed, since the engine refuses a bad edit silently", () => {
-    expect(risk).toContain("ruleLanded(after, draft)");
+  it("shows the reason the engine gives for a refused rule, without reading the rule back", () => {
+    expect(page).toContain("return errorText(e);");
+    expect(risk).toContain("if (refused !== null) return refused;");
+    expect(risk).not.toContain("ruleLanded");
   });
 
   it("windows the changed files through the tested helper and counts the rest", () => {

@@ -72,12 +72,19 @@ describe("aggregateJobs", () => {
     expect(jobs.map((j) => j.id)).toEqual(["task:f"]);
   });
 
-  it("uses the recorded finish time for agent commands, else drops them", () => {
-    const base = { agentCommands: [{ name: "c", status: "done" }], tabs, activeTabIdx: 0, nowMs: NOW };
-    expect(aggregateJobs(base)).toHaveLength(0);
-    expect(
-      aggregateJobs({ ...base, commandDoneAtMs: new Map([["c", NOW - 100]]) }),
-    ).toHaveLength(1);
+  it("uses the command's own finish time, else drops it", () => {
+    const base = { tabs, activeTabIdx: 0, nowMs: NOW };
+    expect(aggregateJobs({ ...base, agentCommands: [{ name: "c", status: "done" }] })).toHaveLength(0);
+    const fresh = aggregateJobs({
+      ...base,
+      agentCommands: [{ name: "c", status: "done", started_at_ms: NOW - 900, finished_at_ms: NOW - 100 }],
+    });
+    expect(fresh.map((j) => [j.startedAtMs, j.finishedAtMs])).toEqual([[NOW - 900, NOW - 100]]);
+    const stale = aggregateJobs({
+      ...base,
+      agentCommands: [{ name: "c", status: "done", finished_at_ms: NOW - DONE_WINDOW_MS }],
+    });
+    expect(stale).toHaveLength(0);
   });
 
   it("maps tasks to tabs by PR, then branch, then repo", () => {

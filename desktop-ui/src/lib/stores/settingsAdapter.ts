@@ -1,4 +1,5 @@
 import type { Command } from "$lib/protocol/generated/Command";
+import type { ConfigPatch } from "$lib/protocol/generated/ConfigPatch";
 import type { ErError } from "$lib/protocol/generated/ErError";
 import type { ModelUpsert } from "$lib/protocol/generated/ModelUpsert";
 import type { ProviderUpsert } from "$lib/protocol/generated/ProviderUpsert";
@@ -43,6 +44,10 @@ export class SettingsAdapter {
 
   async patch(key: string, value: ConfigFieldValue): Promise<void> {
     await this.send({ kind: "apply_config_patch", key, value });
+  }
+
+  async patchAll(patches: ConfigPatch[]): Promise<void> {
+    await this.send({ kind: "apply_config_patches", patches });
   }
 
   async setReviewModels(groups: ReviewModelGroups): Promise<void> {

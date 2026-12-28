@@ -105,6 +105,25 @@ describe("SettingsAdapter", () => {
     ]);
   });
 
+  it("sends a batch of switches as one command", async () => {
+    const { backend, settings } = adapter();
+    await settings.open();
+    await settings.patchAll([
+      { key: "inbox.show.ci_failed", value: false },
+      { key: "inbox.notify.ci_failed", value: false },
+    ]);
+    const sent = backend.calls.filter((c) => c.command === "er_send").map((c) => c.args.command);
+    expect(sent.slice(1)).toEqual([
+      {
+        kind: "apply_config_patches",
+        patches: [
+          { key: "inbox.show.ci_failed", value: false },
+          { key: "inbox.notify.ci_failed", value: false },
+        ],
+      },
+    ]);
+  });
+
   it("rejects a refused write with its text", async () => {
     const { backend, settings } = adapter();
     await settings.open();

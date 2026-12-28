@@ -2,7 +2,7 @@
 import type { FileRiskView, FileView, MatchedRiskRule, RiskTier } from "$lib/pageTypes";
 import { riskRows } from "$lib/risksPanel";
 
-export type RiskQueueSort = "risk" | "churn" | "status" | "findings" | "comments" | "path";
+export type RiskQueueSort = "risk" | "churn" | "recent" | "size" | "status" | "findings" | "comments" | "path";
 
 export type RiskQueueRow = {
   path: string;
@@ -17,6 +17,8 @@ export type RiskQueueRow = {
   status: FileView["status"];
   findingCount: number;
   commentCount: number;
+  modifiedAtMs: number | null;
+  sizeBytes: number | null;
 };
 
 const TIER_ORDER: Record<RiskTier, number> = { high: 0, med: 1, low: 2, ai: 3 };
@@ -29,6 +31,13 @@ const STATUS_ORDER: Record<FileView["status"], number> = {
   unmerged: 4,
   modified: 5,
 };
+
+function mostFirst(a: number | null, b: number | null): number {
+  if (a === b) return 0;
+  if (a === null) return 1;
+  if (b === null) return -1;
+  return b - a;
+}
 
 export function riskQueueRows(
   risks: FileRiskView[],
@@ -51,6 +60,8 @@ export function riskQueueRows(
       status: file.status,
       findingCount: file.finding_count ?? 0,
       commentCount: (file.comment_count ?? 0) + (file.question_count ?? 0),
+      modifiedAtMs: file.modified_at_ms ?? null,
+      sizeBytes: file.size_bytes ?? null,
     };
   });
 
@@ -69,12 +80,16 @@ export function riskQueueRows(
       status: "modified",
       findingCount: 0,
       commentCount: 0,
+      modifiedAtMs: null,
+      sizeBytes: null,
     });
   }
 
   return rows.sort((a, b) => {
     const tieBreak = () => a.path.localeCompare(b.path);
     if (sort === "churn") return b.churn - a.churn || tieBreak();
+    if (sort === "recent") return mostFirst(a.modifiedAtMs, b.modifiedAtMs) || tieBreak();
+    if (sort === "size") return mostFirst(a.sizeBytes, b.sizeBytes) || tieBreak();
     if (sort === "path") return tieBreak();
     if (sort === "status") return STATUS_ORDER[a.status] - STATUS_ORDER[b.status] || tieBreak();
     if (sort === "findings") return b.findingCount - a.findingCount || tieBreak();

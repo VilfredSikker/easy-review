@@ -2,7 +2,7 @@ use std::time::SystemTime;
 
 use crate::{FileStatus, Git};
 use er_core::diff::DiffFile;
-use er_core::preview_key::{has_preview, PreviewStamps, StampSource};
+use er_core::preview_key::{has_preview, DiskStat, PreviewStamps, StampSource};
 use er_core::tab_identity::DiffMode;
 
 pub fn capture_stamps<'f>(
@@ -12,11 +12,25 @@ pub fn capture_stamps<'f>(
 ) -> PreviewStamps {
     let root = source.checkout_root.unwrap_or(source.repo_root);
     let mut stamps = PreviewStamps::default();
+    let on_disk = !source.is_remote || source.checkout_root.is_some();
     for file in files {
-        let mtime = std::fs::metadata(format!("{}/{}", root, file.path))
-            .and_then(|m| m.modified())
-            .unwrap_or(SystemTime::UNIX_EPOCH);
-        stamps.mtimes.insert(file.path.clone(), mtime);
+        let meta = std::fs::metadata(format!("{}/{}", root, file.path)).ok();
+        let modified = meta.as_ref().and_then(|m| m.modified().ok());
+        stamps.mtimes.insert(
+            file.path.clone(),
+            modified.unwrap_or(SystemTime::UNIX_EPOCH),
+        );
+        if let (true, Some(meta), Some(modified)) =
+            (on_disk, meta.filter(|m| m.is_file()), modified)
+        {
+            stamps.on_disk.insert(
+                file.path.clone(),
+                DiskStat {
+                    modified,
+                    size: meta.len(),
+                },
+            );
+        }
         if source.is_remote || !has_preview(&file.path) {
             continue;
         }
@@ -143,5 +157,31 @@ mod tests {
         src.checkout_root = checkout.path().to_str();
         let stamps = capture_stamps(&FakeGit::default(), [&file], &src);
         assert_ne!(stamps.mtimes["live.rs"], SystemTime::UNIX_EPOCH);
+    }
+
+    #[test]
+    fn a_local_file_records_its_size_and_a_remote_one_without_a_checkout_records_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().to_str().unwrap();
+        std::fs::write(dir.path().join("ledger.rs"), "12345").unwrap();
+        let here = renamed("ledger.rs", "old.rs");
+        let gone = renamed("gone.rs", "old.rs");
+
+        let local = capture_stamps(
+            &FakeGit::default(),
+            [&here, &gone],
+            &source(root, DiffMode::Branch),
+        );
+        assert_eq!(local.on_disk["ledger.rs"].size, 5);
+        assert_eq!(
+            local.on_disk["ledger.rs"].modified,
+            local.mtimes["ledger.rs"]
+        );
+        assert!(!local.on_disk.contains_key("gone.rs"));
+
+        let mut remote = source(root, DiffMode::PrDiff);
+        remote.is_remote = true;
+        let remote = capture_stamps(&FakeGit::default(), [&here], &remote);
+        assert!(remote.on_disk.is_empty());
     }
 }
