@@ -5,8 +5,8 @@
   import { callsOf } from "./archFocus";
   import type { CallModel } from "./archLayout";
   import { CLEAR, selectEdge, type Patch, type Trace } from "./archState";
-  import { BUTTON, BUTTON_ON, FINDING_BORDER, HEADING, ROW } from "./archStyle";
-  import { FINDING_TONE, FRESHNESS_PILL, filesText, findingTitle, nameOf, partsText, referencesText } from "./archText";
+  import { BUTTON, BUTTON_ON, FINDING_BORDER, HEADING, PATHS, ROW } from "./archStyle";
+  import { FINDING_TONE, FRESHNESS_PILL, filesText, findingText, findingTitle, nameOf, partsText, pathList, referencesText, stampText, UPWARD } from "./archText";
 
   interface Props {
     id: string;
@@ -15,17 +15,19 @@
     overlay: ArchOverlay | null;
     trace: Trace | null;
     docHref: (id: string) => string;
+    draftHref: string;
     onchange: (patch: Patch) => void;
   }
-  const { id, map, calls, overlay, trace, docHref, onchange }: Props = $props();
+  const { id, map, calls, overlay, trace, docHref, draftHref, onchange }: Props = $props();
 
   const part = $derived(map.parts.find((held) => held.id === id) ?? null);
   const byKey = $derived(new Map(calls.map((call) => [call.key, call])));
   const out = $derived(callsOf(calls, id, "out"));
   const into = $derived(callsOf(calls, id, "in"));
-  const findings = $derived(map.findings.filter((finding) => finding.parts.includes(id)));
+  const findings = $derived(map.findings.filter((finding) => finding.parts.includes(id) || finding.edge?.from === id || finding.edge?.to === id));
   const changed = $derived(overlay?.touched.includes(id) ?? false);
   const importing = $derived(!changed && (overlay?.importing.includes(id) ?? false));
+  const port = $derived(part ? null : (map.ports.find((held) => held.system === id)?.part ?? null));
 
   function pick(key: string) {
     const call = byKey.get(key);
@@ -44,8 +46,9 @@
         {@const call = byKey.get(row.key)}
         <button type="button" class={ROW} onclick={() => pick(row.key)} data-testid="arch-panel-call">
           <span class="truncate">{nameOf(row.id, map)}</span>
-          {#if call?.bypass}<Pill tone="risk-high">skips {call.port ? nameOf(call.port, map) : "its port"}</Pill>{/if}
-          {#if call?.added}<Pill tone="success">new</Pill>{/if}
+          {#if call?.bypass}<Pill sans tone="risk-high">skips {call.port ? nameOf(call.port, map) : "its port"}</Pill>{/if}
+          {#if call?.upward}<Pill sans tone={UPWARD[call.upward].tone}>{UPWARD[call.upward].tag}</Pill>{/if}
+          {#if call?.added}<Pill sans tone="success">new</Pill>{/if}
           <span class="ml-auto font-mono text-[11.5px] text-muted" title={referencesText(row.references)}>{row.references}</span>
         </button>
       {/each}
@@ -56,16 +59,22 @@
 <div class="flex flex-col gap-3.5" data-testid="arch-part-panel" data-part={id}>
   <div class="flex items-start gap-2">
     <div class="flex min-w-0 flex-col gap-1.5">
-      <span><Pill>{part ? part.layer || "Unlayered" : "Outside system"}</Pill></span>
+      <span><Pill sans>{part ? part.layer || "Unlayered" : "Outside system"}</Pill></span>
       <h2 class="m-0 truncate text-[16px] font-semibold text-fg">{nameOf(id, map)}</h2>
       {#if part}
-        <span class="text-[12px] text-fg-3">
+        <span class="text-[12px] text-fg-3" data-testid="arch-panel-meta">
           {filesText(part.files)}{#if part.label && part.label !== part.id}, id <span class="font-mono">{part.id}</span>{/if}
         </span>
       {/if}
     </div>
     <button type="button" class="ml-auto p-0.5 text-[15px] leading-none text-muted hover:text-fg" aria-label="Close" onclick={() => onchange(CLEAR)}>✕</button>
   </div>
+
+  {#if port}
+    <p class="m-0 text-[12.5px] text-fg-3" data-testid="arch-panel-port">
+      Declared port: <span class="font-semibold text-fg">{nameOf(port, map)}</span>. Calls from anywhere else skip it.
+    </p>
+  {/if}
 
   {#if overlay && changed}
     <div class="flex flex-col gap-0.5 border-l-2 border-emphasis py-0.5 pl-2.5 text-[12.5px]">
@@ -89,15 +98,31 @@
   </div>
 
   {#if part}
+    {#if part.paths.length > 0}
+      <div>
+        <h3 class={HEADING}>Paths</h3>
+        <div class="flex flex-col {PATHS}" data-testid="arch-panel-paths">
+          {#each part.paths as path (path)}<span class="truncate" title={path}>{path}</span>{/each}
+        </div>
+      </div>
+    {/if}
+
     <div>
       <h3 class={HEADING}>Knowledge doc</h3>
       {#if part.docId}
         <a class="{ROW} -mx-1.5 no-underline" href={docHref(part.docId)} data-testid="arch-panel-doc">
           <span class="truncate">{part.docId}</span>
-          {#if part.docFreshness}<Pill tone={FRESHNESS_PILL[part.docFreshness].tone}>{FRESHNESS_PILL[part.docFreshness].text}</Pill>{/if}
+          {#if part.docFreshness}<Pill sans tone={FRESHNESS_PILL[part.docFreshness].tone}>{FRESHNESS_PILL[part.docFreshness].text}</Pill>{/if}
+          {#if part.docCommitsSince !== null}
+            <span class="ml-auto shrink-0 text-[11.5px] text-muted" data-testid="arch-panel-stamp">{stampText(part.docCommitsSince)}</span>
+          {/if}
         </a>
       {:else}
-        <p class="m-0 text-[12.5px] text-fg-3">No doc covers this part.</p>
+        <p class="m-0 text-[12.5px] text-fg-3">
+          No doc covers this part. <a class="text-fg-3 underline decoration-border underline-offset-2 hover:text-fg" href={draftHref} data-testid="arch-panel-draft"
+            >Draft one</a
+          >
+        </p>
       {/if}
     </div>
     <div>
@@ -116,9 +141,16 @@
       <h3 class={HEADING}>Findings</h3>
       <div class="flex flex-col gap-2">
         {#each findings as finding, index (index)}
-          <div class="flex flex-col gap-0.5 border-l-2 py-0.5 pl-2.5 text-[12.5px] {FINDING_BORDER[FINDING_TONE[finding.kind]]}">
+          {@const paths = pathList(finding.paths)}
+          <div class="flex flex-col gap-0.5 border-l-2 py-0.5 pl-2.5 text-[12.5px] {FINDING_BORDER[FINDING_TONE[finding.kind]]}" data-testid="arch-panel-finding">
             <span class="font-semibold {finding.kind === 'port_bypass' ? 'text-error' : 'text-fg'}">{findingTitle(finding.kind, finding.checkFirst)}</span>
-            <span class="text-fg-2">{finding.summary}</span>
+            <span class="text-fg-2">{findingText(finding, map)}</span>
+            {#if paths.shown.length > 0}
+              <span class="flex flex-col {PATHS}" data-testid="arch-finding-paths">
+                {#each paths.shown as path (path)}<span class="truncate" title={path}>{path}</span>{/each}
+                {#if paths.more > 0}<span>and {paths.more} more</span>{/if}
+              </span>
+            {/if}
           </div>
         {/each}
       </div>

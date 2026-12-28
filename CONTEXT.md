@@ -422,6 +422,12 @@ A call to git, the disk or an outside service from a part other than the one
 the repo's model names as the port for it, unless an exception allows it.
 _Avoid_: layering violation, leak, shortcut
 
+**Upward call**:
+A call on the er Map from a part to a part in a higher layer that no exception,
+answered command or request allows. With inferred layers it only points up;
+only layers declared in `architecture.json` make it break a rule.
+_Avoid_: layering violation, back edge, reverse dependency
+
 **Call site**:
 A file and line where one part references another on the er Map. A call
 between two parts keeps a few of its sites, from its busiest files first.

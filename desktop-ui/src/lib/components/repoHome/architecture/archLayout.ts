@@ -1,6 +1,7 @@
 import type { ArchEdge } from "$lib/protocol/generated/ArchEdge";
 import type { ArchFinding } from "$lib/protocol/generated/ArchFinding";
 import type { ArchPart } from "$lib/protocol/generated/ArchPart";
+import type { ArchSite } from "$lib/protocol/generated/ArchSite";
 import type { Freshness } from "$lib/protocol/generated/Freshness";
 import { lineKey, routeLines, uniteBounds, type Bounds, type Placed, type RoutedLine } from "./archRoute";
 
@@ -24,12 +25,15 @@ export interface Metrics {
 export const METRICS: Metrics = { tileW: 156, tileH: 50, gapX: 26, rowGap: 16, bandGap: 56 };
 export const BIG_METRICS: Metrics = { tileW: 140, tileH: 44, gapX: 18, rowGap: 26, bandGap: 62 };
 
+export type Upward = "breaks" | "points";
+
 export interface TileModel extends Placed {
   label: string;
   files: number | null;
   outside: boolean;
   docId: string | null;
   freshness: Freshness | null;
+  flag: Upward | null;
 }
 
 export interface BandModel {
@@ -50,12 +54,15 @@ export interface CallModel {
   bypass: boolean;
   port: string | null;
   added: boolean;
+  upward: Upward | null;
+  sites: ArchSite[];
 }
 
 export interface LineModel extends RoutedLine {
   references: number;
   bypass: boolean;
   added: boolean;
+  upward: Upward | null;
   weight: number;
   label: string;
 }
@@ -80,6 +87,7 @@ export interface LayoutInput {
   addedBypasses?: readonly ArchEdge[];
   metaRows?: number;
   hide?: readonly string[];
+  layersDeclared?: boolean;
 }
 
 export interface Band {
@@ -95,9 +103,20 @@ export function outsideLabel(id: string): string {
   if (name === "net") return "Network";
   if (name === "ipc") return "IPC";
   if (name.startsWith("proc-")) return `${name.slice(5)} process`;
-  if (name.startsWith("svc-")) return name.slice(4);
+  if (name.startsWith("svc-")) return capitalised(name.slice(4));
   return name;
 }
+
+function capitalised(name: string): string {
+  return name.charAt(0).toUpperCase() + name.slice(1);
+}
+
+export function upwardOf(edge: Pick<ArchEdge, "direction" | "allowed">, layersDeclared: boolean): Upward | null {
+  if (edge.direction !== "up" || edge.allowed) return null;
+  return layersDeclared ? "breaks" : "points";
+}
+
+const UPWARD_TEXT: Readonly<Record<Upward, string>> = { breaks: ", goes up a layer", points: ", points up a layer" };
 
 export function bypassPorts(findings: readonly ArchFinding[]): Map<string, string | null> {
   const ports = new Map<string, string | null>();
@@ -186,8 +205,8 @@ export function orderBands(bands: readonly Band[], edges: readonly ArchEdge[], s
 }
 
 function tileOf(id: string, part: ArchPart | undefined, outside: boolean): Omit<TileModel, keyof Placed> {
-  if (outside || !part) return { label: outsideLabel(id), files: null, outside: true, docId: null, freshness: null };
-  return { label: part.label || id, files: part.files, outside: false, docId: part.docId, freshness: part.docFreshness };
+  if (outside || !part) return { label: outsideLabel(id), files: null, outside: true, docId: null, freshness: null, flag: null };
+  return { label: part.label || id, files: part.files, outside: false, docId: part.docId, freshness: part.docFreshness, flag: null };
 }
 
 function placeBands(bands: readonly Band[], parts: readonly ArchPart[], metrics: Metrics): { bands: BandModel[]; width: number; height: number } {
@@ -250,15 +269,34 @@ export function layoutMap(input: LayoutInput): MapLayout {
   const ports = bypassPorts(input.findings);
   const bypass = new Set(ports.keys());
   for (const edge of input.addedBypasses ?? []) bypass.add(lineKey(edge.from, edge.to));
+  const declared = input.layersDeclared ?? false;
   const calls = merged.map(({ edge, added }): CallModel => {
     const key = lineKey(edge.from, edge.to);
-    return { key, from: edge.from, to: edge.to, references: edge.references, bypass: bypass.has(key), port: ports.get(key) ?? null, added };
+    return {
+      key,
+      from: edge.from,
+      to: edge.to,
+      references: edge.references,
+      bypass: bypass.has(key),
+      port: ports.get(key) ?? null,
+      added,
+      upward: upwardOf(edge, declared),
+      sites: edge.sites,
+    };
   });
+  for (const call of calls) {
+    const tile = tiles.get(call.from);
+    if (!tile || tile.outside) continue;
+    if (call.bypass || call.upward === "breaks") tile.flag = "breaks";
+    else if (call.upward === "points" && tile.flag === null) tile.flag = "points";
+  }
+  const upwardByKey = new Map(calls.map((call) => [call.key, call.upward]));
   const byKey = new Map(merged.map((held) => [lineKey(held.edge.from, held.edge.to), held]));
   const routed = routeLines(tiles, edges);
   const lines = routed.lines.map((line): LineModel => {
     const held = byKey.get(line.key);
     const isBypass = bypass.has(line.key);
+    const upward = upwardByKey.get(line.key) ?? null;
     const references = held?.edge.references ?? 0;
     const names = `${tiles.get(line.from)?.label ?? line.from} to ${tiles.get(line.to)?.label ?? line.to}`;
     return {
@@ -266,8 +304,9 @@ export function layoutMap(input: LayoutInput): MapLayout {
       references,
       bypass: isBypass,
       added: held?.added ?? false,
+      upward,
       weight: lineWeight(references),
-      label: `${names}${isBypass ? ", around its port" : ""}, ${referencesText(references)}`,
+      label: `${names}${isBypass ? ", around its port" : ""}${upward ? UPWARD_TEXT[upward] : ""}, ${referencesText(references)}`,
     };
   });
   const frame: Bounds = { x: 0, y: 0, width: placed.width, height: placed.height };

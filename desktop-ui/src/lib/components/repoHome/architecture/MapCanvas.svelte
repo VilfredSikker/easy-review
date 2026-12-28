@@ -5,7 +5,7 @@
   import { META_LINE, type LineModel, type MapLayout, type TileModel } from "./archLayout";
   import { lineKey } from "./archRoute";
   import type { EdgeRef } from "./archState";
-  import { clipText, tileMeta, tileTone, type Overlays } from "./archText";
+  import { clipText, FRESHNESS_BAR, tileMeta, tileTone, UPWARD, type Overlays } from "./archText";
   import {
     bringIntoView,
     cameraTransform,
@@ -177,13 +177,15 @@
 
   const lineStroke = (line: LineModel) => {
     if (line.bypass) return "bad";
+    if (line.upward === "breaks") return "up";
+    if (line.upward === "points") return "warn";
     return line.added ? "add" : "plain";
   };
 
   const marker = (line: LineModel, stroke: string) => {
     if (line.key === edgeId) return "sel";
     if (stroke === "plain" && focus?.edges.has(line.key)) return "hot";
-    return stroke;
+    return stroke === "up" ? "bad" : stroke;
   };
 
   const tileName = (tile: TileModel) => (tile.label === tile.id ? tile.id : `${tile.label} (${tile.id})`);
@@ -214,7 +216,7 @@
 >
   <svg class="absolute inset-0 h-full w-full {layout.big ? 'big' : ''}" role="img" aria-label="How the parts call each other" data-testid="arch-svg">
     <defs>
-      {#each [["plain", "var(--color-muted)"], ["bad", "var(--color-error)"], ["add", "var(--color-success)"], ["hot", "var(--color-fg-3)"], ["sel", "var(--color-fg)"]] as [name, fill] (name)}
+      {#each [["plain", "var(--color-muted)"], ["bad", "var(--color-error)"], ["warn", "var(--color-warning)"], ["add", "var(--color-success)"], ["hot", "var(--color-fg-3)"], ["sel", "var(--color-fg)"]] as [name, fill] (name)}
         <marker id="{uid}-{name}" viewBox="0 0 8 8" refX="7" refY="4" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="9" orient="auto-start-reverse">
           <path d="M0 0 L8 4 L0 8 Z" {fill} />
         </marker>
@@ -251,6 +253,7 @@
             data-kind={line.kind}
             data-bypass={line.bypass ? "true" : "false"}
             data-added={line.added ? "true" : "false"}
+            data-upward={line.upward ?? "none"}
           />
           <path class="hit" d={line.path}><title>{line.label}</title></path>
         </g>
@@ -263,7 +266,7 @@
           transform="translate({tile.x} {tile.y})"
           role="button"
           tabindex="0"
-          aria-label={tileName(tile)}
+          aria-label={tile.flag ? `${tileName(tile)}, ${UPWARD[tile.flag].flag}` : tileName(tile)}
           aria-pressed={tile.id === part}
           data-testid="arch-tile"
           data-part={tile.id}
@@ -271,6 +274,21 @@
           onkeydown={(event) => entered(event, tile.id === part ? null : { part: tile.id })}
         >
           <rect width={tile.w} height={tile.h} rx={tile.outside ? tile.h / 2 : 7} />
+          {#if overlays.docs && !tile.outside}
+            <line
+              class="fresh-bar"
+              x1="1.5"
+              y1="6"
+              x2="1.5"
+              y2={tile.h - 6}
+              stroke={tile.freshness ? FRESHNESS_BAR[tile.freshness] : "var(--color-border)"}
+              data-testid="arch-tile-fresh"
+              data-freshness={tile.freshness ?? "none"}
+            />
+          {/if}
+          {#if tile.flag}
+            <circle cx={tile.w - 8} cy="8" r="3.5" fill={UPWARD[tile.flag].color} data-testid="arch-tile-flag" data-flag={tile.flag} />
+          {/if}
           <text class="tile-label" x={tile.w / 2} y={labelY(tile)} text-anchor="middle">{clipText(tile.label, labelMax(tile))}</text>
           {#each meta.rows as row, index (index)}
             <text
@@ -346,6 +364,18 @@
   .edge.add {
     stroke: var(--color-success);
     stroke-opacity: 1;
+  }
+  .edge.up {
+    stroke: var(--color-error);
+    stroke-opacity: 1;
+  }
+  .edge.warn {
+    stroke: var(--color-warning);
+    stroke-opacity: 1;
+  }
+  .fresh-bar {
+    stroke-width: 3;
+    stroke-linecap: round;
   }
   .call {
     cursor: pointer;

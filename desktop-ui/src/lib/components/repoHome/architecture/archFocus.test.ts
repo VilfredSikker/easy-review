@@ -43,6 +43,13 @@ describe("focusOf", () => {
     expect([...held.edges]).toEqual([lineKey("mobile", "x-svc-stripe")]);
     expect([...focus({ only: ["central_part", "unreferenced_folder"] })!.parts].sort()).toEqual(["api", "ledger-store"]);
   });
+
+  it("keeps the upward calls when the layers chip is on", () => {
+    const upward = new Map([[lineKey("ledger-store", "api"), { from: "ledger-store", to: "api" }]]);
+    const held = focusOf({ ...EMPTY_STATE, only: ["layering"] }, links, ledgerMap.findings, bypassed, upward)!;
+    expect([...held.parts].sort()).toEqual(["api", "ledger-store"]);
+    expect([...held.edges]).toEqual([lineKey("ledger-store", "api")]);
+  });
 });
 
 describe("reach", () => {

@@ -1,10 +1,13 @@
 import type { ArchCompare } from "$lib/protocol/generated/ArchCompare";
+import type { ArchFinding } from "$lib/protocol/generated/ArchFinding";
 import type { ArchFindingKind } from "$lib/protocol/generated/ArchFindingKind";
 import type { ArchMap } from "$lib/protocol/generated/ArchMap";
+import type { ArchPart } from "$lib/protocol/generated/ArchPart";
 import type { ArchOverlay } from "$lib/protocol/generated/ArchOverlay";
 import type { Freshness } from "$lib/protocol/generated/Freshness";
 import type { PillTone } from "$lib/pillTone";
-import { outsideLabel, type TileModel } from "./archLayout";
+import { outsideLabel, type TileModel, type Upward } from "./archLayout";
+import type { MapLens } from "./archState";
 
 export interface Badge {
   text: string;
@@ -28,9 +31,9 @@ const FRESHNESS: Readonly<Record<Freshness, Badge>> = {
 const NO_DOC: Badge = { text: "no doc", short: "no doc", tone: "neutral" };
 
 const FINDING_TITLE: Readonly<Record<ArchFindingKind, string>> = {
-  layering: "Layering",
+  layering: "Layers",
   central_part: "Central part",
-  port_bypass: "Port bypass",
+  port_bypass: "Skips a declared port",
   unreferenced_folder: "Unreferenced folder",
 };
 
@@ -114,7 +117,7 @@ export function runtimeHint(map: ArchMap): string | null {
 }
 
 export function labelsOf(ids: readonly string[], map: Pick<ArchMap, "parts">): string[] {
-  return ids.map((id) => map.parts.find((part) => part.id === id)?.label || id);
+  return ids.map((id) => nameOf(id, map));
 }
 
 export function joinNames(names: readonly string[]): string {
@@ -183,7 +186,82 @@ export interface LegendItem {
   text: string;
 }
 
-export function legendItems(lens: "map" | "pr" | "release" | "docs"): LegendItem[] {
+export function findingText(finding: ArchFinding, map: Pick<ArchMap, "parts">): string {
+  if (finding.kind !== "port_bypass" || !finding.edge || !finding.port) return finding.summary;
+  return `${nameOf(finding.edge.from, map)} reaches ${nameOf(finding.edge.to, map)} without going through ${nameOf(finding.port, map)}, its declared port.`;
+}
+
+export interface PathList {
+  shown: string[];
+  more: number;
+}
+
+export function pathList(paths: readonly string[], max = 2): PathList {
+  return { shown: paths.slice(0, max), more: Math.max(0, paths.length - max) };
+}
+
+export function stampText(commits: number): string {
+  if (commits === 0) return "stamped at the latest commit";
+  return commits === 1 ? "stamped 1 commit ago" : `stamped ${commits} commits ago`;
+}
+
+interface UpwardText {
+  tag: string;
+  tone: PillTone;
+  title: string;
+  color: string;
+  chip: string;
+  flag: string;
+}
+
+export const UPWARD: Readonly<Record<Upward, UpwardText>> = {
+  breaks: {
+    tag: "goes up a layer",
+    tone: "risk-high",
+    title: "Breaks a rule: goes up a layer",
+    color: "var(--color-error)",
+    chip: "Goes up a layer",
+    flag: "makes a call that breaks a rule",
+  },
+  points: {
+    tag: "points up",
+    tone: "warning",
+    title: "Points up a layer",
+    color: "var(--color-warning)",
+    chip: "Points up a layer",
+    flag: "makes a call that points up a layer",
+  },
+};
+
+export function upwardText(upward: Upward, from: string, to: string): string {
+  const said = `${from} is in a lower layer than ${to}, so this reference points up.`;
+  return upward === "breaks" ? said : `${said} The layers are inferred, so it breaks no rule. Declare them in architecture.json to make it one.`;
+}
+
+export type DocState = Freshness | "none";
+
+export const DOC_STATES: readonly DocState[] = ["current", "aging", "out_of_date", "unknown", "none"];
+
+export function docCounts(parts: readonly Pick<ArchPart, "docId" | "docFreshness">[]): Record<DocState, number> {
+  const counts: Record<DocState, number> = { current: 0, aging: 0, out_of_date: 0, unknown: 0, none: 0 };
+  for (const part of parts) counts[part.docId === null ? "none" : (part.docFreshness ?? "unknown")] += 1;
+  return counts;
+}
+
+export function staleDocs(parts: readonly Pick<ArchPart, "docId" | "docFreshness">[]): string[] {
+  return [...new Set(parts.filter((part) => part.docId !== null && part.docFreshness === "out_of_date").map((part) => part.docId as string))];
+}
+
+export const DOC_PILL: Readonly<Record<DocState, { text: string; tone: PillTone }>> = { ...FRESHNESS_PILL, none: { text: "no doc", tone: "neutral" } };
+
+export const FRESHNESS_BAR: Readonly<Record<Freshness, string>> = {
+  current: "var(--color-success)",
+  aging: "var(--color-warning)",
+  out_of_date: "var(--color-error)",
+  unknown: "var(--color-border)",
+};
+
+export function legendItems(lens: MapLens, upward: Upward | null = null): LegendItem[] {
   switch (lens) {
     case "pr":
       return [
@@ -202,11 +280,12 @@ export function legendItems(lens: "map" | "pr" | "release" | "docs"): LegendItem
       return [
         { mark: "box", color: "var(--color-success)", text: "Doc current" },
         { mark: "box", color: "var(--color-warning)", text: "Doc aging" },
-        { mark: "box", color: "var(--color-risk-high)", text: "Doc out of date" },
+        { mark: "box", color: "var(--color-error)", text: "Doc out of date" },
       ];
     default:
       return [
         { mark: "dash", color: "var(--color-error)", text: "Skips a declared port" },
+        ...(upward ? [{ mark: "line" as const, color: UPWARD[upward].color, text: UPWARD[upward].chip }] : []),
         { mark: "line", color: "var(--color-muted)", text: "Calls, thicker for more references" },
       ];
   }

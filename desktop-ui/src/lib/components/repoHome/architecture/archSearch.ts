@@ -1,6 +1,9 @@
+import type { ArchFileHit } from "$lib/protocol/generated/ArchFileHit";
+
 export interface Searchable {
   id: string;
   label: string;
+  paths?: readonly string[];
 }
 
 export interface Hit {
@@ -11,6 +14,19 @@ export interface Hit {
 }
 
 export const SEARCH_LIMIT = 6;
+export const PATH_LIMIT = 3;
+export const FILE_LIMIT = 4;
+export const FILE_QUERY_MIN = 2;
+export const SEARCH_DEBOUNCE_MS = 180;
+
+export type OptionGroup = "parts" | "paths" | "files";
+
+export interface SearchOption {
+  group: OptionGroup;
+  id: string;
+  text: string;
+  key: string;
+}
 
 function score(item: Searchable, query: string): Hit | null {
   const label = item.label.toLowerCase().indexOf(query);
@@ -31,9 +47,40 @@ export function searchParts(items: readonly Searchable[], text: string, limit = 
   return hits.slice(0, limit);
 }
 
+function pathHit(item: Searchable, query: string): string | null {
+  return item.paths?.find((path) => path.toLowerCase().includes(query)) ?? null;
+}
+
 export function matches(item: Searchable, text: string): boolean {
   const query = text.trim().toLowerCase();
-  return query !== "" && score(item, query) !== null;
+  return query !== "" && (score(item, query) !== null || pathHit(item, query) !== null);
+}
+
+export function searchOptions(items: readonly Searchable[], files: readonly ArchFileHit[], text: string): SearchOption[] {
+  const query = text.trim().toLowerCase();
+  if (query === "") return [];
+  const parts = searchParts(items, text).map((hit): SearchOption => {
+    const shown = hit.field === "label" ? hit.label : hit.id;
+    return { group: "parts", id: hit.id, text: shown, key: `parts:${hit.id}` };
+  });
+  const paths: SearchOption[] = [];
+  for (const item of items) {
+    if (paths.length >= PATH_LIMIT) break;
+    for (const path of item.paths ?? []) {
+      if (paths.length >= PATH_LIMIT) break;
+      if (path.toLowerCase().includes(query)) paths.push({ group: "paths", id: item.id, text: path, key: `paths:${item.id}:${path}` });
+    }
+  }
+  const listed = files
+    .filter((file) => file.path.toLowerCase().includes(query))
+    .slice(0, FILE_LIMIT)
+    .map((file): SearchOption => ({ group: "files", id: file.part, text: file.path, key: `files:${file.path}` }));
+  return [...parts, ...paths, ...listed];
+}
+
+export function fileQuery(text: string): string | null {
+  const query = text.trim();
+  return query.length >= FILE_QUERY_MIN ? query : null;
 }
 
 export interface Marked {
