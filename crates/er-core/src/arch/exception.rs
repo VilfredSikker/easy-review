@@ -5,39 +5,59 @@ use super::graph::Graph;
 pub struct ExceptionNames {
     pub from: String,
     pub to: String,
+    pub path: Option<String>,
 }
 
 #[must_use]
 pub fn exception_names(facts: &ArchFacts, from: &str, to: &str) -> Option<ExceptionNames> {
     let graph = Graph::new(facts);
-    if !a_call(&graph, facts, from, to) {
-        return None;
-    }
-    Some(ExceptionNames {
-        from: model_name(&graph, from)?,
-        to: model_name(&graph, to)?,
-    })
-}
-
-fn a_call(graph: &Graph, facts: &ArchFacts, from: &str, to: &str) -> bool {
     if graph
         .part_edges
         .iter()
         .any(|edge| edge.from == from && edge.to == to)
     {
-        return true;
+        return Some(ExceptionNames {
+            from: model_name(&graph, from)?,
+            to: model_name(&graph, to)?,
+            path: None,
+        });
     }
-    [from, to]
+    let mut parts: Vec<&str> = Vec::new();
+    for part in [from, to]
         .into_iter()
-        .find(|id| id.contains('/'))
-        .and_then(|id| id.split('/').next())
-        .and_then(|part| super::inside::inside(facts, part))
-        .is_some_and(|inside| {
+        .flat_map(|id| {
+            [
+                id.rsplit_once('/').map(|(part, _)| part),
+                id.split_once('/').map(|(part, _)| part),
+            ]
+        })
+        .flatten()
+    {
+        if !parts.contains(&part) {
+            parts.push(part);
+        }
+    }
+    let opened = parts.into_iter().find_map(|part| {
+        super::inside::inside(facts, part).filter(|inside| {
             inside
                 .links
                 .iter()
                 .any(|link| link.from == from && link.to == to)
         })
+    })?;
+    let child = |id: &str| opened.parts.iter().find(|child| child.id == id);
+    if child(from).is_some() && child(to).is_some() {
+        return None;
+    }
+    let name = |id: &str| match child(id) {
+        Some(_) => model_name(&graph, &opened.part),
+        None => model_name(&graph, id),
+    };
+    Some(ExceptionNames {
+        from: name(from)?,
+        to: name(to)?,
+        path: child(from).map(|child| child.path.clone()),
+    })
 }
 
 fn model_name(graph: &Graph, id: &str) -> Option<String> {

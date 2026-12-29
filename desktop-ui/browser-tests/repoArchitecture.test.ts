@@ -733,6 +733,42 @@ describe("repo architecture page", () => {
     expect(app.errors).toEqual([]);
   }, 60_000);
 
+  it("flags the rule breaks inside a part, lists them under Findings, and marks one as on purpose", async () => {
+    const inside = { "ledger-core": structuredClone(ledgerInside) };
+    await open(structuredClone(ledgerMap), { arch: { map: structuredClone(ledgerMap), overlays: {}, inside } }, "/repo/ledger/architecture?open=ledger-core");
+    await page.getByTestId("arch-inside-findings").waitFor();
+    const call = (from: string, to: string) => page.locator(`[data-testid="arch-call"][data-call-from="${from}"][data-call-to="${to}"] [data-testid="arch-edge"]`);
+    expect(await call("ledger-core/journal", "x-svc-postgres").getAttribute("data-bypass")).toBe("true");
+    expect(await call("ledger-core/periods", "ledger-core/posting").getAttribute("data-upward")).toBe("points");
+    expect(await call("ledger-core/posting", "ledger-core/journal").getAttribute("data-bypass")).toBe("false");
+    expect(await tile("ledger-core/journal").getByTestId("arch-tile-flag").getAttribute("data-flag")).toBe("breaks");
+    expect(await tile("ledger-core/periods").getByTestId("arch-tile-flag").getAttribute("data-flag")).toBe("points");
+    const findings = page.getByTestId("arch-inside-finding");
+    expect(await findings.count()).toBe(2);
+    expect(await findings.first().textContent()).toContain("journal reaches Postgres without going through ledger-store, its declared port.");
+    expect(await findings.nth(1).textContent()).toContain("Points up a layer");
+    expect(await findings.nth(1).textContent()).toContain("periods sits deeper inside than posting");
+    expect(await page.getByTestId("arch-legend").textContent()).toContain("Skips a declared port");
+
+    await findings.first().getByTestId("arch-finding-show").click();
+    await page.waitForURL((url) => url.searchParams.get("edge") === "ledger-core/journal>x-svc-postgres" && url.searchParams.get("open") === "ledger-core");
+    expect(await page.getByTestId("arch-call-rule").getAttribute("data-rule")).toBe("bypass");
+    await page.getByTestId("arch-call-mark").click();
+    await page.getByTestId("arch-call-marked").waitFor();
+    const backend = await app.backend();
+    expect(backend.sent.find((command) => command.kind === "mark_arch_exception")).toMatchObject({ from: "ledger-core/journal", to: "x-svc-postgres" });
+    await page.waitForFunction(() => document.querySelectorAll('[data-testid="arch-edge"][data-bypass="true"]').length === 0);
+    await page.keyboard.press("Escape");
+    await page.waitForURL(server.url("/repo/ledger/architecture?open=ledger-core"));
+    expect(await page.getByTestId("arch-inside-finding").count()).toBe(1);
+
+    await page.getByTestId("arch-inside-finding").getByTestId("arch-finding-show").click();
+    await page.waitForURL((url) => url.searchParams.get("edge") === "ledger-core/periods>ledger-core/posting");
+    expect(await page.getByTestId("arch-call-rule").getAttribute("data-rule")).toBe("points");
+    expect(await page.getByTestId("arch-call-mark").count()).toBe(0);
+    expect(app.errors).toEqual([]);
+  }, 60_000);
+
   it("leaves to the whole map from a call's Go to on a door, as a click on the door does", async () => {
     const inside = { "ledger-core": ledgerInside };
     await open(ledgerMap, { arch: { map: ledgerMap, overlays: {}, inside } }, "/repo/ledger/architecture?edge=payments%3Eledger-core%2Fposting&open=ledger-core");

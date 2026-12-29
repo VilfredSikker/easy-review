@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { archFinding, ledgerMap } from "./archFixture";
-import { docCounts, docState, findingText, findingTitle, labelsOf, legendItems, pathList, staleDocs, stampText, upwardText } from "./archText";
+import { docCounts, docState, findingLook, findingText, findingTitle, labelsOf, legendItems, pathList, staleDocs, stampText, upwardText } from "./archText";
 
 describe("plain-map wording", () => {
   it("titles findings in the design's words", () => {
@@ -68,5 +68,26 @@ describe("doc freshness", () => {
     const parts = [...ledgerMap.parts, { docId: "ledger-store", docFreshness: "out_of_date" as const }];
     expect(staleDocs(parts)).toEqual(["ledger-store"]);
     expect(staleDocs([{ docId: null, docFreshness: null }])).toEqual([]);
+  });
+});
+
+describe("findings that name one call", () => {
+  const up = (declared: boolean) =>
+    archFinding({ kind: "layering", summary: "store imports api", edge: { from: "ledger-store", to: "api" }, parts: ["ledger-store", "api"], declared });
+
+  it("names the ends of an upward call by label and says whether it breaks a rule", () => {
+    expect(findingText(up(true), ledgerMap)).toBe("ledger-store is in a lower layer than API service, so this reference points up.");
+    expect(findingText(up(false), ledgerMap)).toContain("The layers are inferred");
+    expect(findingText(up(false), ledgerMap, true)).toBe(
+      "ledger-store sits deeper inside than API service, so this import points back toward the entry. Folders inside a part have no declared layers, so it breaks no rule.",
+    );
+    expect(findingLook(up(true))).toEqual({ title: "Goes up a layer", tone: "error", strong: "text-error" });
+    expect(findingLook(up(false))).toEqual({ title: "Points up a layer", tone: "warning", strong: "text-warning" });
+  });
+
+  it("keeps the whole-map layers finding and the other kinds as they were", () => {
+    expect(findingLook(archFinding({ kind: "layering", summary: "The layers hold" }))).toEqual({ title: "Layers", tone: "info", strong: "text-fg" });
+    expect(findingLook(archFinding({ kind: "port_bypass", summary: "x" })).strong).toBe("text-error");
+    expect(findingLook(archFinding({ kind: "unreferenced_folder", summary: "x", checkFirst: true })).title).toBe(findingTitle("unreferenced_folder", true));
   });
 });

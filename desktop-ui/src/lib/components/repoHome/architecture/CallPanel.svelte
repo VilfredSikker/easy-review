@@ -16,8 +16,9 @@
     onmark?: ((from: string, to: string) => void) | null;
     marked?: boolean;
     goto?: (id: string) => Patch;
+    within?: boolean;
   }
-  const { call, map, change, onchange, onopenpr = () => {}, onmark = null, marked = false, goto = select }: Props = $props();
+  const { call, map, change, onchange, onopenpr = () => {}, onmark = null, marked = false, goto = select, within = false }: Props = $props();
 
   const from = $derived(nameOf(call.from, map));
   const to = $derived(nameOf(call.to, map));
@@ -69,7 +70,7 @@
       data-rule={call.upward}
     >
       <span class="font-semibold {call.upward === 'breaks' ? 'text-fg' : 'text-warning'}">{upward.title}</span>
-      <span class="text-fg-2">{upwardText(call.upward, from, to)}</span>
+      <span class="text-fg-2">{upwardText(call.upward, from, to, within)}</span>
     </div>
   {/if}
 
@@ -100,7 +101,7 @@
 
   {#if marked}
     <p class="m-0 text-[12.5px] text-fg-3" data-testid="arch-call-marked">Recorded as on purpose in architecture.json. The map no longer flags this call.</p>
-  {:else if call.bypass || call.upward}
+  {:else if (call.bypass || call.upward) && !within}
     <div class="flex flex-col items-start gap-1.5">
       <p class="m-0 text-[12.5px] text-fg-3">If this is on purpose, record it as an exception in architecture.json and the map stops flagging it.</p>
       {#if onmark}

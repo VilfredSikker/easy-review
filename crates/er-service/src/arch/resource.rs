@@ -247,7 +247,36 @@ pub fn inside_in(store: &ArtifactStore, remote: &str, root: &str, part: &str) ->
         .collect();
     found.doors = inside.doors.into_iter().map(|door| door.id).collect();
     found.edges = inside.links.into_iter().map(edge).collect();
+    found.findings = Some(inside.findings.into_iter().map(inside_finding).collect());
     found
+}
+
+fn inside_finding(found: arch::InsideFinding) -> wire::ArchFinding {
+    let call = Some(wire::ArchCall {
+        from: found.from.clone(),
+        to: found.to.clone(),
+    });
+    match found.rule {
+        arch::InsideRule::PortBypass { port } => wire::ArchFinding {
+            parts: vec![found.from.clone(), port.clone()],
+            summary: format!("Reaches {} without going through {port}", found.to),
+            port: Some(port),
+            paths: found.files,
+            edge: call,
+            declared: true,
+            ..finding(wire::ArchFindingKind::PortBypass, String::new())
+        },
+        arch::InsideRule::Upward { declared } => wire::ArchFinding {
+            parts: vec![found.from.clone(), found.to.clone()],
+            paths: found.files,
+            edge: call,
+            declared,
+            ..finding(
+                wire::ArchFindingKind::Layering,
+                format!("{} imports {}, which sits above it", found.from, found.to),
+            )
+        },
+    }
 }
 
 fn file_index(store: &ArtifactStore, remote: &str) -> Option<FileIndex> {

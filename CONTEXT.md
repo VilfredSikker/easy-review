@@ -451,6 +451,8 @@ _Avoid_: external, dependency, third party
 A call on the er Map from a part to a part in a higher layer that no exception,
 answered command or request allows. With inferred layers it only points up;
 only layers declared in `architecture.json` make it break a rule.
+Inside a part, a folder that imports one nearer the part's entry also points
+up, since folders have no declared layers.
 _Avoid_: layering violation, back edge, reverse dependency
 
 **Exception**:

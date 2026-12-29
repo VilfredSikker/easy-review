@@ -6,6 +6,7 @@ fn names(from: &str, to: &str) -> ExceptionNames {
     ExceptionNames {
         from: from.into(),
         to: to.into(),
+        path: None,
     }
 }
 
@@ -168,4 +169,16 @@ fn a_file_with_barewords_that_are_not_json_is_refused() {
             Err(MarkError::Shape(_))
         ));
     }
+}
+
+#[test]
+fn an_exception_for_a_folder_inside_a_part_carries_its_path_and_is_written_once() {
+    let mut names = names("web", "service:stripe");
+    names.path = Some("src/web/routes/**".into());
+    let text = "{\n  \"rules\": {\n    \"exceptions\": [\n      { \"from\": \"web\", \"to\": \"service:stripe\" }\n    ]\n  }\n}\n";
+    let next = with_exception(text, &names).unwrap().unwrap();
+    let written = exceptions(&next);
+    assert_eq!(written.len(), 2);
+    assert_eq!(written[1]["path"], "src/web/routes/**");
+    assert!(with_exception(&next, &names).unwrap().is_none());
 }

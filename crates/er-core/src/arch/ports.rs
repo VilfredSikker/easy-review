@@ -14,8 +14,8 @@ fn guarded(external: &str) -> bool {
     matches!(external, "x-proc-git" | "x-disk") || external.starts_with("x-svc-")
 }
 
-pub(super) fn find(graph: &Graph) -> Vec<PortBypass> {
-    let ports: BTreeMap<String, String> = graph
+pub(super) fn owners(graph: &Graph) -> BTreeMap<String, String> {
+    graph
         .facts
         .ports
         .iter()
@@ -23,16 +23,27 @@ pub(super) fn find(graph: &Graph) -> Vec<PortBypass> {
             let external = external_id(name).unwrap_or_else(|| name.clone());
             guarded(&external).then(|| (external, graph.resolve(owner)))
         })
-        .collect();
+        .collect()
+}
+
+pub(super) fn skipped<'a>(
+    graph: &Graph,
+    owners: &'a BTreeMap<String, String>,
+    from: &str,
+    to: &str,
+) -> Option<&'a str> {
+    let port = owners.get(to)?;
+    let tool = top(from) == from && graph.part(from).is_some_and(|p| p.tool);
+    (!tool && !under(from, port)).then_some(port.as_str())
+}
+
+pub(super) fn find(graph: &Graph) -> Vec<PortBypass> {
+    let ports = owners(graph);
     let mut found: BTreeMap<(&str, &str), (&str, u64, BTreeSet<&str>)> = BTreeMap::new();
     for edge in graph.part_edges.iter().filter(|e| !e.on_purpose) {
-        let Some(port) = ports.get(&edge.to) else {
+        let Some(port) = skipped(graph, &ports, &edge.from, &edge.to) else {
             continue;
         };
-        let tool = top(&edge.from) == edge.from && graph.part(&edge.from).is_some_and(|p| p.tool);
-        if tool || under(&edge.from, port) {
-            continue;
-        }
         let (_, references, files) =
             found
                 .entry((&edge.from, &edge.to))

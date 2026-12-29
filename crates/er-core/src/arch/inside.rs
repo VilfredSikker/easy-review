@@ -1,5 +1,6 @@
 use super::facts::{ArchFacts, Target};
-use super::graph::{gone, under, Graph};
+use super::graph::{gone, top, under, Direction, Graph};
+use super::ports;
 use super::view::{capped_sites, PartLink};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
@@ -32,18 +33,36 @@ pub struct Door {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub enum InsideRule {
+    PortBypass { port: String },
+    Upward { declared: bool },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InsideFinding {
+    pub from: String,
+    pub to: String,
+    pub rule: InsideRule,
+    pub files: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Inside {
     pub part: String,
     pub folder: String,
     pub parts: Vec<InsidePart>,
     pub doors: Vec<Door>,
     pub links: Vec<PartLink>,
+    pub findings: Vec<InsideFinding>,
 }
 
 #[derive(Default)]
 struct Tally<'a> {
     references: u64,
     sites: BTreeMap<&'a str, (u64, BTreeSet<u64>)>,
+    loud: BTreeSet<&'a str>,
+    port: Option<&'a str>,
+    tops: Option<(&'a str, &'a str)>,
 }
 
 fn folder_of(paths: &[&str]) -> String {
@@ -132,48 +151,108 @@ pub fn inside(facts: &ArchFacts, part: &str) -> Option<Inside> {
             .is_some_and(|f| !gone(f.lines, f.non_functional));
         (present && !under(&id, part)).then_some((id, false))
     };
+    let owners = ports::owners(&graph);
     let mut tallies: BTreeMap<(String, String), Tally> = BTreeMap::new();
     for edge in facts.edges.iter().filter(|edge| !edge.non_functional) {
         let Some((from, from_inside)) = node_of(edge.from) else {
             continue;
         };
-        let (to, to_inside) = match &edge.to {
+        let (to, to_inside, to_part) = match &edge.to {
             Target::File(i) => match node_of(*i) {
-                Some(found) => found,
+                Some((id, inside)) => (id, inside, owner[*i].as_deref()),
                 None => continue,
             },
-            Target::External(id) => (id.clone(), false),
+            Target::External(id) => (id.clone(), false, Some(id.as_str())),
         };
         if from == to || (!from_inside && !to_inside) {
             continue;
         }
+        let (Some(from_part), Some(to_part)) = (owner[edge.from].as_deref(), to_part) else {
+            continue;
+        };
+        let path = facts.files[edge.from].path.as_str();
         let tally = tallies.entry((from, to)).or_default();
         tally.references += edge.weight;
-        let site = tally
-            .sites
-            .entry(facts.files[edge.from].path.as_str())
-            .or_default();
+        let site = tally.sites.entry(path).or_default();
         site.0 += edge.weight;
         site.1.extend(edge.lines.iter().copied());
-    }
-    let links: Vec<PartLink> = tallies
-        .into_iter()
-        .filter(|(_, tally)| tally.references > 0)
-        .map(|((from, to), tally)| PartLink {
-            references: tally.references,
-            sites: capped_sites(tally.sites),
-            ..PartLink::bare(&from, &to, 0)
-        })
-        .collect();
-    let mut doors: BTreeMap<String, usize> = BTreeMap::new();
-    for link in &links {
-        if !children.contains_key(&link.from) {
-            doors.insert(link.from.clone(), CALLED_FROM);
-        } else if !children.contains_key(&link.to) {
-            doors.entry(link.to.clone()).or_insert(CALLS_INTO);
+        if !(from_inside && to_inside) {
+            tally.tops = Some((top(from_part), top(to_part)));
+        }
+        if graph.on_purpose(edge, path, from_part, to_part) {
+            continue;
+        }
+        tally.loud.insert(path);
+        if from_inside && !to_inside {
+            if let Some(port) = ports::skipped(&graph, &owners, from_part, to_part) {
+                tally.port = Some(port);
+            }
         }
     }
-    rank_children(&mut children, &links);
+    let mut doors: BTreeMap<String, usize> = BTreeMap::new();
+    for ((from, to), tally) in &tallies {
+        if tally.references == 0 {
+            continue;
+        }
+        if !children.contains_key(from) {
+            doors.insert(from.clone(), CALLED_FROM);
+        } else if !children.contains_key(to) {
+            doors.entry(to.clone()).or_insert(CALLS_INTO);
+        }
+    }
+    let ends: Vec<(String, String)> = tallies
+        .iter()
+        .filter(|(_, tally)| tally.references > 0)
+        .map(|(key, _)| key.clone())
+        .collect();
+    rank_children(&mut children, &ends);
+    let declared = !facts.declared_layers.is_empty();
+    let mut links = Vec::new();
+    let mut findings = Vec::new();
+    for ((from, to), tally) in tallies.into_iter().filter(|(_, t)| t.references > 0) {
+        let (direction, answered) = match tally.tops {
+            Some((a, b)) => graph
+                .references
+                .iter()
+                .find(|r| r.from == a && r.to == b)
+                .map_or((None, false), |r| {
+                    (Some(r.direction), r.answers_a_command || r.request)
+                }),
+            None => (
+                Some(between(children[&from].rank, children[&to].rank)),
+                false,
+            ),
+        };
+        let allowed = tally.loud.is_empty() || answered;
+        let files: Vec<String> = tally.loud.iter().map(|path| (*path).to_string()).collect();
+        if let Some(port) = tally.port {
+            findings.push(InsideFinding {
+                from: from.clone(),
+                to: to.clone(),
+                rule: InsideRule::PortBypass {
+                    port: port.to_string(),
+                },
+                files: files.clone(),
+            });
+        }
+        if direction == Some(Direction::Up) && !allowed {
+            findings.push(InsideFinding {
+                from: from.clone(),
+                to: to.clone(),
+                rule: InsideRule::Upward {
+                    declared: declared && tally.tops.is_some(),
+                },
+                files,
+            });
+        }
+        links.push(PartLink {
+            references: tally.references,
+            direction,
+            allowed,
+            sites: capped_sites(tally.sites),
+            ..PartLink::bare(&from, &to, 0)
+        });
+    }
     Some(Inside {
         part: part.to_string(),
         folder,
@@ -183,19 +262,29 @@ pub fn inside(facts: &ArchFacts, part: &str) -> Option<Inside> {
             .map(|(id, rank)| Door { id, rank })
             .collect(),
         links,
+        findings,
     })
 }
 
-fn rank_children(children: &mut BTreeMap<String, InsidePart>, links: &[PartLink]) {
+fn between(from: usize, to: usize) -> Direction {
+    match to.checked_sub(from) {
+        None => Direction::Up,
+        Some(0) => Direction::Side,
+        Some(1) => Direction::Down,
+        Some(_) => Direction::Skip,
+    }
+}
+
+fn rank_children(children: &mut BTreeMap<String, InsidePart>, links: &[(String, String)]) {
     let inner: Vec<(&str, &str)> = links
         .iter()
-        .filter(|l| children.contains_key(&l.from) && children.contains_key(&l.to))
-        .map(|l| (l.from.as_str(), l.to.as_str()))
+        .filter(|(from, to)| children.contains_key(from) && children.contains_key(to))
+        .map(|(from, to)| (from.as_str(), to.as_str()))
         .collect();
     let called_in: BTreeSet<&str> = links
         .iter()
-        .filter(|l| !children.contains_key(&l.from))
-        .map(|l| l.to.as_str())
+        .filter(|(from, _)| !children.contains_key(from))
+        .map(|(_, to)| to.as_str())
         .collect();
     let reached: BTreeSet<&str> = inner.iter().map(|(_, to)| *to).collect();
     let ids: Vec<&str> = children.keys().map(String::as_str).collect();

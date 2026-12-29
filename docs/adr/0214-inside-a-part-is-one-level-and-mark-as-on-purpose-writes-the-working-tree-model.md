@@ -4,6 +4,8 @@ _Area: agents-jobs._
 
 _Amends ADRs 0158 and 0212._
 
+_Amended by ADR 0215: inside a part flags the map's rules folder by folder, and marking a folder writes a path exception._
+
 ## Context
 
 The er Map draws parts and the calls between them. A reviewer looking at a big

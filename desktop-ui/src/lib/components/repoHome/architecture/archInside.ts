@@ -1,4 +1,5 @@
 import type { ArchEdge } from "$lib/protocol/generated/ArchEdge";
+import type { ArchFinding } from "$lib/protocol/generated/ArchFinding";
 import type { ArchInside } from "$lib/protocol/generated/ArchInside";
 import type { ArchPart } from "$lib/protocol/generated/ArchPart";
 import { nameOf, type Named } from "./archText";
@@ -9,6 +10,7 @@ export interface InsideView {
   folder: string;
   parts: ArchPart[];
   edges: ArchEdge[];
+  findings: ArchFinding[];
   doors: ReadonlySet<string>;
   folders: number;
   files: number;
@@ -37,6 +39,7 @@ export function insideState(inside: ArchInside | null, map: Named): InsideState 
       folder: inside.folder,
       parts: inside.parts.map((part) => (doors.has(part.id) ? { ...part, label: nameOf(part.id, map) } : part)),
       edges: inside.edges,
+      findings: inside.findings ?? [],
       doors,
       folders,
       files: own.length - folders,
@@ -54,4 +57,10 @@ export function insideSummary(view: Pick<InsideView, "folders" | "files">): stri
 export function insideName(id: string, view: InsideView | null, map: Named): string {
   const part = view?.parts.find((held) => held.id === id);
   return part ? part.label || id : nameOf(id, map);
+}
+
+export function within(view: Pick<InsideView, "parts" | "doors"> | null, from: string, to: string): boolean {
+  if (!view) return false;
+  const own = (id: string) => !view.doors.has(id) && view.parts.some((part) => part.id === id);
+  return own(from) && own(to);
 }
