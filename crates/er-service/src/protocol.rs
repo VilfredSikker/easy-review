@@ -851,6 +851,7 @@ pub enum Event {
     TaskNotice {
         message: String,
         long: bool,
+        level: Option<er_protocol::NoticeLevel>,
     },
     SetupChanged {
         revision: u64,

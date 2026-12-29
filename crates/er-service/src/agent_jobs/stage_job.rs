@@ -805,11 +805,6 @@ pub(crate) fn validate_strict_read_only_launch(
         args.iter()
             .any(|arg| arg == flag || arg.starts_with(&format!("{flag}=")))
     };
-    let has_split = |flag: &str| {
-        args.iter()
-            .enumerate()
-            .any(|(i, arg)| arg == flag && args.get(i + 1).is_some())
-    };
     match family {
         CliFamily::Other => return Err(unknown_read_only_policy(label)),
         CliFamily::Codex => {
@@ -829,7 +824,6 @@ pub(crate) fn validate_strict_read_only_launch(
                 || has("--full-auto")
                 || has("--yolo")
                 || has("--dangerously-bypass-approvals-and-sandbox")
-                || has("--add-dir")
             {
                 anyhow::bail!(
                     "{label} requires one Codex --sandbox read-only option and no write grants or bypass flags"
@@ -858,43 +852,20 @@ pub(crate) fn validate_strict_read_only_launch(
             } else if !codex_config.is_empty() {
                 anyhow::bail!("{label} rejects Codex config overrides");
             }
-            if has("--config")
-                || has_split("--add-dir")
-                || args.iter().any(|a| a.starts_with("--add-dir="))
-            {
-                anyhow::bail!("{label} rejects Codex config overrides and --add-dir grants");
+            if has("--config") {
+                anyhow::bail!("{label} rejects Codex config overrides");
             }
         }
         CliFamily::Cursor => {
-            let modes: Vec<_> = args
+            if ["--force", "--yolo", "--config", "--settings"]
                 .iter()
-                .enumerate()
-                .filter_map(|(i, arg)| {
-                    if arg == "--mode" {
-                        args.get(i + 1).map(String::as_str)
-                    } else {
-                        arg.strip_prefix("--mode=")
-                    }
-                })
-                .collect();
-            if modes.as_slice() != ["plan"]
-                || has("--force")
-                || has("--yolo")
-                || has("--add-dir")
-                || has_split("--add-dir")
-                || has("--config")
-                || has("--settings")
+                .any(|flag| has(flag))
             {
-                anyhow::bail!(
-                    "{label} requires one Cursor --mode plan option and no force, yolo, or add-dir options"
-                );
+                anyhow::bail!("{label} rejects Cursor force, yolo and config options");
             }
         }
         CliFamily::Claude => validate_claude_read_only_launch(label, args)?,
         CliFamily::OpenCode => {
-            if has("--permission") || has("--config") || has("-c") || has("--agent") {
-                anyhow::bail!("{label} rejects OpenCode permission/config overrides");
-            }
             let Some((key, value)) = opencode_env else {
                 anyhow::bail!(
                     "{label} requires the engine-generated OpenCode read-only permission"
@@ -916,7 +887,10 @@ pub(crate) fn validate_strict_read_only_launch(
             }
         }
     }
-    Ok(())
+    match er_agent::argv::read_only_launch_refusal(family, args) {
+        Some(reason) => anyhow::bail!("{label} {reason}"),
+        None => Ok(()),
+    }
 }
 
 pub(crate) fn validate_strict_read_only_user_config(
@@ -2342,6 +2316,37 @@ mod tests {
                 &["--agent", "build"],
             ],
         );
+    }
+
+    #[test]
+    fn the_strict_launch_check_refuses_what_the_shared_read_only_policy_refuses() {
+        let opencode = (
+            "OPENCODE_PERMISSION".to_string(),
+            serde_json::json!({"edit": "deny", "bash": {"*": "deny"}}).to_string(),
+        );
+        let cases: [(CliFamily, &[&str]); 4] = [
+            (
+                CliFamily::Codex,
+                &[
+                    "--sandbox",
+                    "read-only",
+                    "--ignore-user-config",
+                    "--add-dir=/",
+                ],
+            ),
+            (CliFamily::Cursor, &["--mode", "ask"]),
+            (CliFamily::Cursor, &["--mode", "plan", "--add-dir"]),
+            (CliFamily::OpenCode, &["-c", "x"]),
+        ];
+        for (family, args) in cases {
+            let env = (family == CliFamily::OpenCode).then_some(&opencode);
+            let args = strings(args);
+            let reason = er_agent::argv::read_only_launch_refusal(family, &args)
+                .unwrap_or_else(|| panic!("{family:?} {args:?} passed the shared policy"));
+            let refused = validate_strict_read_only_launch("Importance", family, &args, env, None)
+                .expect_err(&format!("{family:?} {args:?} was accepted"));
+            assert_eq!(refused.to_string(), format!("Importance {reason}"));
+        }
     }
 
     #[test]

@@ -14,6 +14,7 @@ use er_core::review_flow::{FlowTaskStatus, ReviewFlow};
 use er_core::task_target::BackgroundTaskTarget;
 use er_core::workflow::WorkflowHolder;
 use er_github::ports::Ports;
+use er_protocol::NoticeLevel;
 
 use crate::deps::WorkspaceDeps;
 use crate::error::WorkspaceError;
@@ -38,10 +39,14 @@ pub(crate) struct FlowsUpdate {
     pub(crate) panel_runs: Vec<(String, String)>,
 }
 
+type Work = Box<dyn FnOnce() + Send>;
+type Spawn = Arc<dyn Fn(Work) -> std::io::Result<()> + Send + Sync>;
+
 #[derive(Clone)]
 pub(crate) struct FlowRunner {
     shared: Arc<Mutex<SharedFlows>>,
     advance_pending: Arc<AtomicBool>,
+    spawn: Spawn,
     tx: Sender<ActorMsg>,
 }
 
@@ -106,6 +111,8 @@ impl FlowRunner {
                 earlier: BTreeMap::new(),
             })),
             advance_pending: Arc::new(AtomicBool::new(false)),
+            // ADR 0163
+            spawn: Arc::new(|work: Work| thread::Builder::new().spawn(work).map(drop)),
             tx: tx.clone(),
         }
     }
@@ -206,13 +213,13 @@ impl FlowRunner {
         }
         let runner = self.clone();
         let pending = Arc::clone(&self.advance_pending);
-        let spawned = thread::Builder::new().spawn(move || {
+        let spawned = (self.spawn)(Box::new(move || {
             runner.advance_pending.store(false, Ordering::Release);
             let mut guard = runner.lock();
             let SharedFlows { flows, host, .. } = &mut *guard;
             flows.advance_review_flows(host);
             runner.send_update(&mut guard);
-        });
+        }));
         release_if_not_spawned(&pending, spawned);
     }
 
@@ -328,6 +335,14 @@ struct ServiceFlowHost {
 }
 
 impl ServiceFlowHost {
+    fn tell(&self, message: &str, long: bool, level: NoticeLevel) {
+        let _ = self.tx.send(ActorMsg::FlowNotice {
+            message: message.to_owned(),
+            long,
+            level,
+        });
+    }
+
     fn take_context(&mut self, context: FlowContext) {
         self.config = context.config;
         self.effort = context.effort;
@@ -422,9 +437,17 @@ impl ReviewFlowHost for ServiceFlowHost {
         self.deps.ports()
     }
 
-    fn notify(&mut self, _message: &str) {}
+    fn notify(&mut self, message: &str) {
+        self.tell(message, false, NoticeLevel::Success);
+    }
 
-    fn notify_long(&mut self, _message: &str) {}
+    fn notify_long(&mut self, message: &str) {
+        self.tell(message, true, NoticeLevel::Success);
+    }
+
+    fn notify_failed(&mut self, message: &str) {
+        self.tell(message, true, NoticeLevel::Error);
+    }
 
     fn review_flow_inputs(&self, _scope: &str) -> Result<ReviewFlowInputs> {
         self.view.clone().map_err(|reason| anyhow!(reason))

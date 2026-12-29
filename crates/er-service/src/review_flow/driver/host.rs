@@ -1,4 +1,4 @@
-use super::notices::flow_notification_message;
+use super::notices::{flow_notice_level, flow_notification_message};
 use crate::review_flow::arena::{
     ArenaRunControl, ArenaRunInputs, ArenaScope, ArenaStartParams, SeededStartParams,
 };
@@ -10,6 +10,7 @@ use er_core::review_md::ReviewMdSource;
 use er_core::task_target::BackgroundTaskTarget;
 use er_core::workflow::WorkflowHolder;
 use er_github::ports::Ports;
+use er_protocol::NoticeLevel;
 use std::sync::Arc;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -77,6 +78,7 @@ pub trait ReviewFlowHost {
     fn ports(&self) -> &Ports;
     fn notify(&mut self, message: &str);
     fn notify_long(&mut self, message: &str);
+    fn notify_failed(&mut self, message: &str);
 
     fn review_flow_inputs(&self, scope: &str) -> Result<ReviewFlowInputs>;
     fn current_review_diff(&self, target: &BackgroundTaskTarget) -> Result<String>;
@@ -127,7 +129,7 @@ pub trait ReviewFlowHost {
 }
 
 impl dyn ReviewFlowHost + '_ {
-    pub(super) fn apply_flow_event_notifying(
+    pub(crate) fn apply_flow_event_notifying(
         &mut self,
         flow: &mut ReviewFlow,
         target: &BackgroundTaskTarget,
@@ -139,7 +141,14 @@ impl dyn ReviewFlowHost + '_ {
         flow.apply(event);
         if flow.state != previous {
             let message = flow_notification_message(flow, target, draining);
-            self.notify(&message);
+            self.notify_flow(flow, &message);
+        }
+    }
+
+    pub(super) fn notify_flow(&mut self, flow: &ReviewFlow, message: &str) {
+        match flow_notice_level(flow) {
+            NoticeLevel::Error => self.notify_failed(message),
+            NoticeLevel::Info | NoticeLevel::Success => self.notify(message),
         }
     }
 }

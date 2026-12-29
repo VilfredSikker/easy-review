@@ -532,8 +532,16 @@ impl Shell {
                     self.redraw = true;
                     self.review_changed(&context);
                 }
-                Ok(Event::TaskNotice { message, long }) => {
-                    if message.contains(" failed (") {
+                Ok(Event::TaskNotice {
+                    message,
+                    long,
+                    level,
+                }) => {
+                    let failed = match level {
+                        Some(level) => level == er_protocol::NoticeLevel::Error,
+                        None => message.contains(" failed ("),
+                    };
+                    if failed {
                         self.refuse(message);
                         if long {
                             self.dwell = NOTIFICATION_DWELL_LONG;

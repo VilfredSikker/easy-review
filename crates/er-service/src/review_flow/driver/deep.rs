@@ -109,7 +109,7 @@ impl ReviewFlows {
                 None
             };
             if let Some(notice) = notice {
-                host.notify(&notice);
+                host.notify_failed(&notice);
             }
             if let Some(flow) = self.flows.get_mut(er_dir) {
                 progress::fail_waiting_tasks(flow, &error.to_string());
@@ -144,15 +144,15 @@ impl ReviewFlows {
                     });
                     let failed_notice = (flow.state != previous)
                         .then(|| flow_notification_message(flow, &target, false));
-                    [confirmed_notice, failed_notice]
-                        .into_iter()
-                        .flatten()
-                        .collect::<Vec<_>>()
+                    (confirmed_notice, failed_notice)
                 } else {
-                    Vec::new()
+                    (None, None)
                 };
-                for notice in notices {
+                if let Some(notice) = notices.0 {
                     host.notify(&notice);
+                }
+                if let Some(notice) = notices.1 {
+                    host.notify_failed(&notice);
                 }
                 if let Some(flow) = self.flows.get_mut(er_dir) {
                     progress::fail_waiting_tasks(flow, &error.to_string());
