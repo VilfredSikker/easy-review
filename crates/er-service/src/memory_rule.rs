@@ -1,5 +1,6 @@
+use std::collections::HashMap;
 use std::sync::mpsc::Sender;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 
 use er_core::activity::ActivityResult;
 use er_core::dispositions::DispositionKind;
@@ -69,14 +70,19 @@ pub(crate) fn notice(outcome: &RuleOutcome) -> Option<String> {
 }
 
 pub(crate) fn after_dismissal(deps: &WorkspaceDeps, context: &TabContext, tx: Sender<ActorMsg>) {
+    static LEARNING: LazyLock<Learning> = LazyLock::new(Learning::default);
     let git: Arc<dyn Git> = Arc::clone(&deps.ports().git);
     let repo_root = context.repo_root.clone();
     let remote_repo = context.remote_repo.clone();
-    let store = er_store::layout::store();
-    let _ = std::thread::Builder::new().spawn(move || {
+    let key = format!(
+        "{repo_root}\n{}",
+        remote_repo.as_deref().unwrap_or_default()
+    );
+    LEARNING.run(key, tx, move |tx| {
         let Some((owner, repo)) = condense_repo(&*git, &repo_root, remote_repo.as_deref()) else {
             return;
         };
+        let store = er_store::layout::store();
         let messages = match learn(&store, &owner, &repo, &feedback_authors()) {
             Ok(outcome) => vec![notice(&outcome.value), outcome.missed],
             Err(error) => vec![Some(format!(
@@ -87,6 +93,53 @@ pub(crate) fn after_dismissal(deps: &WorkspaceDeps, context: &TabContext, tx: Se
             let _ = tx.send(ActorMsg::Notice(message));
         }
     });
+}
+
+#[derive(Default)]
+struct Learning {
+    held: Mutex<HashMap<String, Option<Sender<ActorMsg>>>>,
+}
+
+impl Learning {
+    fn lock(&self) -> MutexGuard<'_, HashMap<String, Option<Sender<ActorMsg>>>> {
+        self.held.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn run(
+        &'static self,
+        key: String,
+        tx: Sender<ActorMsg>,
+        pass: impl Fn(&Sender<ActorMsg>) + Send + 'static,
+    ) {
+        {
+            let mut held = self.lock();
+            if let Some(again) = held.get_mut(&key) {
+                *again = Some(tx);
+                return;
+            }
+            held.insert(key.clone(), None);
+        }
+        let owned = key.clone();
+        let spawned =
+            std::thread::Builder::new().spawn(move || self.until_settled(&owned, tx, pass));
+        if spawned.is_err() {
+            self.lock().remove(&key);
+        }
+    }
+
+    fn until_settled(&self, key: &str, mut tx: Sender<ActorMsg>, pass: impl Fn(&Sender<ActorMsg>)) {
+        loop {
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| pass(&tx)));
+            let mut held = self.lock();
+            match held.get_mut(key).and_then(Option::take) {
+                Some(next) => tx = next,
+                None => {
+                    held.remove(key);
+                    return;
+                }
+            }
+        }
+    }
 }
 
 #[cfg(test)]

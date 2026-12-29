@@ -207,9 +207,9 @@ impl AppOwner {
         Ok(())
     }
 
-    pub fn refresh_meta(&self, git: &dyn Git, active_root: &str) -> bool {
+    pub fn refresh_meta(&self, git: &dyn Git) -> bool {
         let hook = self.change_hook();
-        let moved = meta_refresh::refresh_meta_cache(git, active_root, &self.meta, hook);
+        let moved = meta_refresh::refresh_meta_cache(git, &self.meta, hook);
         self.publish();
         moved
     }

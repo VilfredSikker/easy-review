@@ -6,6 +6,7 @@ import {
   displayRemote,
   globProblem,
   ignoreSuggestions,
+  literalGlobWarning,
   pickedProject,
   projectFacts,
   projectLocation,
@@ -107,6 +108,18 @@ describe("ignore patterns", () => {
     expect(globProblem(" dist/** ", ["dist/**"])).toBe("dist/** is already ignored.");
     expect(globProblem("*.lock", ["dist/**"])).toBeNull();
     expect(globProblem("  ", [])).toBeNull();
+  });
+
+  it("warns on the glob syntax the matcher reads literally", () => {
+    expect(literalGlobWarning("[abc].pem")).toContain("character class");
+    expect(literalGlobWarning("pages/[id].tsx")).toContain("brackets as typed");
+    expect(literalGlobWarning("*.{js,ts}")).toContain("not expanded");
+    expect(literalGlobWarning(" !keep.lock")).toContain("does not negate");
+    expect(literalGlobWarning("a\\*.rs")).toContain("not an escape");
+    for (const glob of ["*.lock", "dist/**", "**/*.pem", "src/?.rs", "package-lock.json", "  "]) {
+      expect(literalGlobWarning(glob)).toBeNull();
+    }
+    for (const suggestion of IGNORE_SUGGESTIONS) expect(literalGlobWarning(suggestion.glob)).toBeNull();
   });
 
   it("offers only suggestions not already present", () => {

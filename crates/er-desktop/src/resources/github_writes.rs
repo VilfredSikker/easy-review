@@ -23,9 +23,12 @@ pub fn apply(desktop: &DesktopState, command: Command) -> Routed {
             body,
             client_id,
         } => post_pr_comment(desktop, tab, &body, client_id),
-        Command::PostGithubLineComment { tab, target, body } => {
-            post_line_comment(desktop, tab, target, &body)
-        }
+        Command::PostGithubLineComment {
+            tab,
+            target,
+            body,
+            client_id,
+        } => post_line_comment(desktop, tab, target, &body, client_id),
         Command::SubmitGithubPrDecision {
             tab,
             mode,
@@ -277,6 +280,7 @@ fn post_line_comment(
     wire: er_protocol::TabKey,
     target: ReviewLine,
     body: &str,
+    client_id: Option<String>,
 ) -> Result<Ack, ErError> {
     let body = review_comment_body(body).map_err(refused)?;
     let target = line(target);
@@ -285,6 +289,7 @@ fn post_line_comment(
             context,
             target,
             body,
+            client_id,
         }
     })
     .map_err(plain)

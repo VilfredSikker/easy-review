@@ -532,8 +532,16 @@ impl Shell {
                     self.redraw = true;
                     self.review_changed(&context);
                 }
-                Ok(Event::TaskNotice { message, long }) => {
-                    if message.contains(" failed (") {
+                Ok(Event::TaskNotice {
+                    message,
+                    long,
+                    level,
+                }) => {
+                    let failed = match level {
+                        Some(level) => level == er_protocol::NoticeLevel::Error,
+                        None => message.contains(" failed ("),
+                    };
+                    if failed {
                         self.refuse(message);
                         if long {
                             self.dwell = NOTIFICATION_DWELL_LONG;
@@ -1921,6 +1929,12 @@ impl Shell {
         let state = self.view.tab_mut(key, content);
         match findings::summary_key(state, content, action) {
             Summary::Done => {}
+            Summary::Section(focus) => {
+                let row = self.with_screen(key, content, |screen| {
+                    crate::ui::panel::ai_summary_section_row(screen, focus)
+                });
+                self.view.tab_mut(key, content).panel_scroll = row.unwrap_or(0);
+            }
             Summary::Notice(notice) => self.notify(notice),
             Summary::Jumped { index, notice } => {
                 self.notify(notice);

@@ -125,7 +125,7 @@ fn a_branch_track_and_untrack_move_the_branch_rows() {
             .with_list_worktrees(Ok(Vec::new()))
             .with_for_each_ref(Ok("main|origin/main\nfeature|origin/feature\n".into()))
             .with_branch_merged(Ok(String::new()));
-        owner.refresh_meta(&git, "");
+        owner.refresh_meta(&git);
         let key = ResourceKey::Branches {
             project: "a".into(),
         };

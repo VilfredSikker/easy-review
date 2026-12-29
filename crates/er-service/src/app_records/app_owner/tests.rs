@@ -81,7 +81,7 @@ fn a_refresh_moves_only_the_branches_it_changed() {
             active_id: Some("a".into()),
         });
         let owner = owner();
-        owner.refresh_meta(&git(Vec::new()), "");
+        owner.refresh_meta(&git(Vec::new()));
         let before = owner.versions();
         assert_eq!(before.len(), 3, "{before:?}");
 
@@ -132,7 +132,7 @@ fn a_project_that_returns_never_repeats_a_version() {
         };
         save(&file);
         let owner = owner();
-        owner.refresh_meta(&git(Vec::new()), "");
+        owner.refresh_meta(&git(Vec::new()));
         let first = version(&owner, &branches_key("a"));
 
         save(&ProjectsFile::default());
@@ -166,7 +166,7 @@ fn a_branch_carries_its_open_pr_number() {
             active_id: None,
         });
         let owner = owner();
-        owner.refresh_meta(&git(Vec::new()), "");
+        owner.refresh_meta(&git(Vec::new()));
         lock(&owner.pr_cache).insert("acme/a".into(), vec![pr(7, "feature", "someone")]);
         let changed = owner.publish();
         let stamped = |key: ResourceKey| ResourceChanged {

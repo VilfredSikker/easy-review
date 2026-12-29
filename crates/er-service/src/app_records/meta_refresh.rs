@@ -7,11 +7,10 @@ use crate::app_records::sidebar::{BranchInfo, ChangeHook, MetaCache, ProjectMeta
 
 pub(crate) fn refresh_meta_cache(
     git: &dyn er_git::Git,
-    active_root: &str,
     cache: &MetaCache,
     on_change: &ChangeHook,
 ) -> bool {
-    refresh_meta_cache_filtered(git, active_root, cache, None, on_change)
+    refresh_meta_cache_filtered(git, cache, None, on_change)
 }
 
 pub(crate) fn refresh_meta_cache_for_project(
@@ -20,7 +19,7 @@ pub(crate) fn refresh_meta_cache_for_project(
     cache: &MetaCache,
     on_change: &ChangeHook,
 ) -> bool {
-    refresh_meta_cache_filtered(git, "", cache, Some(project_id), on_change)
+    refresh_meta_cache_filtered(git, cache, Some(project_id), on_change)
 }
 
 fn meta_cache_fingerprint(cache: &MetaCache) -> u64 {
@@ -41,7 +40,6 @@ fn meta_cache_fingerprint(cache: &MetaCache) -> u64 {
 
 fn refresh_meta_cache_filtered(
     git: &dyn er_git::Git,
-    active_root: &str,
     cache: &MetaCache,
     only_project_id: Option<&str>,
     on_change: &ChangeHook,
@@ -87,7 +85,6 @@ fn refresh_meta_cache_filtered(
             )
         })
         .collect();
-    let _ = active_root;
     if let Ok(mut g) = cache.lock() {
         if only_project_id.is_some() {
             for (id, meta) in updates {

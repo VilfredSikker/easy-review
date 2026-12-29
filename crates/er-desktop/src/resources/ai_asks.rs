@@ -108,8 +108,8 @@ pub fn hooks(desktop: &DesktopState) -> AskHooks {
         send: Arc::new(move |workspace, command| sender.service.send_and_wait(workspace, command)),
         content: Arc::new(move |key, tab| reader.service.tab_content(key, tab)),
         notify: Arc::new(move |message| notify(&teller, message)),
-        landed: Arc::new(move |repo_root| {
-            lander.app_owner.refresh_meta(&*lander.ports.git, repo_root);
+        landed: Arc::new(move |_| {
+            lander.app_owner.refresh_meta(&*lander.ports.git);
             lander.desktop_revision.fetch_add(1, Ordering::Relaxed);
         }),
     }

@@ -100,6 +100,21 @@ fn run(
                     Event::TaskNotice {
                         message,
                         long: false,
+                        level: None,
+                    },
+                );
+            }
+            ActorMsg::FlowNotice {
+                message,
+                long,
+                level,
+            } => {
+                broadcast(
+                    &subscribers,
+                    Event::TaskNotice {
+                        message,
+                        long,
+                        level: Some(level),
                     },
                 );
             }
@@ -340,7 +355,7 @@ fn handle_command(
     reply: ReplySender,
 ) {
     match command {
-        Command::OpenTarget { target, replace: _ } => {
+        Command::OpenTarget { target } => {
             let deps = deps.clone();
             spawn_effect(tx, reply, move || {
                 resolve_target(&deps, &target).map(Reply::TargetOpened)
@@ -973,9 +988,10 @@ fn handle_command(
             context,
             target,
             body,
+            client_id,
         } => {
             spawn_fetch(deps, state, tx, reply, context, move |deps, context| {
-                crate::pr_posts::post_line_comment(deps, context, &target, &body)
+                crate::pr_posts::post_line_comment(deps, context, &target, &body, client_id)
             });
         }
         Command::SubmitGithubPrDecision {

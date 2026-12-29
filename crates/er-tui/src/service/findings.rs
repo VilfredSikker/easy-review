@@ -357,6 +357,7 @@ fn widen(
 
 pub enum Summary {
     Done,
+    Section(ReviewFocus),
     Notice(String),
     Jumped {
         index: usize,
@@ -399,13 +400,8 @@ pub fn summary_key(
                 ReviewFocus::Checklist => ReviewFocus::Files,
             };
             state.review_cursor = 0;
-            let (files, checklist) = section_offsets(ai, state.detached.items.len());
-            state.panel_scroll = match state.review_focus {
-                ReviewFocus::Detached => 0,
-                ReviewFocus::Files => files,
-                ReviewFocus::Checklist => checklist,
-            };
             focus_detached_row(state);
+            return Summary::Section(state.review_focus);
         }
         AiSummaryAction::ToggleChecklistItem => {
             if state.review_focus != ReviewFocus::Checklist {
@@ -455,38 +451,6 @@ fn item_count(state: &TabViewState, ai: &AiState) -> usize {
         ReviewFocus::Files => ai.review_file_count(),
         ReviewFocus::Checklist => ai.review_checklist_count(),
     }
-}
-
-fn section_offsets(ai: &AiState, detached: usize) -> (u16, u16) {
-    let section = if detached == 0 { 0 } else { 3 + 3 * detached };
-    let mut line: usize = 4 + section;
-    match &ai.summary {
-        Some(summary) => {
-            for text in summary.lines() {
-                line += if text.is_empty() || text.starts_with('#') {
-                    1
-                } else {
-                    text.len() / 70 + 1
-                };
-            }
-        }
-        None => line += 1,
-    }
-    line += 1;
-    let files = line;
-    line += 2;
-    match &ai.review {
-        Some(review) => {
-            line += review.files.len();
-            if ai.total_findings() > 0 {
-                line += 2;
-            }
-        }
-        None => line += 1,
-    }
-    line += 1;
-    let row = |line: usize| u16::try_from(line).unwrap_or(u16::MAX);
-    (row(files), row(line))
 }
 
 fn jump_to_file(state: &mut TabViewState, content: &TabContent) -> Summary {

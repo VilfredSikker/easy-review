@@ -283,7 +283,14 @@ impl ServiceHost {
         let settings = self.settings();
         let events = Arc::clone(&self.hook_events);
         let notify = Arc::new(move |message, long| {
-            send(&events, Event::TaskNotice { message, long });
+            send(
+                &events,
+                Event::TaskNotice {
+                    message,
+                    long,
+                    level: None,
+                },
+            );
         });
         let (registry, handles) = (Arc::clone(&self.registry), Arc::clone(&self.handles));
         let (rules, told) = (settings.clone(), Arc::clone(&notify));
@@ -717,13 +724,7 @@ mod tests {
                 number: 7,
                 repo_root: "/repo".to_string(),
             };
-            let opened = host.post(
-                "/repo",
-                Command::OpenTarget {
-                    target,
-                    replace: false,
-                },
-            );
+            let opened = host.post("/repo", Command::OpenTarget { target });
             assert!(opened.recv_timeout(WAIT)?.is_ok());
             let published = std::iter::from_fn(|| events.recv_timeout(WAIT).ok())
                 .any(|event| matches!(event, Event::ViewPublished { .. }));

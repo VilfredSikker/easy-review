@@ -20,6 +20,7 @@ export type DiffSlice = Pick<
   | "total_count"
   | "diff_stats"
   | "filter"
+  | "filter_unread"
   | "filter_suggestions"
   | "preview_context_key"
   | "review_bucket_er_dir"
@@ -159,6 +160,7 @@ export function sliceFromResource(diff: TabDiff, pr: PrHead | null): DiffSlice {
     total_count: diff.total_count,
     diff_stats: diff.diff_stats,
     filter: diff.filter,
+    filter_unread: diff.filter_unread ?? [],
     filter_suggestions: diff.filter_suggestions as DiffSlice["filter_suggestions"],
     preview_context_key: diff.preview_context_key,
     review_bucket_er_dir: diff.review_bucket_er_dir,

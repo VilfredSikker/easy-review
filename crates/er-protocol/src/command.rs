@@ -636,6 +636,7 @@ pub enum Command {
         tab: TabKey,
         target: ReviewLine,
         body: String,
+        client_id: Option<String>,
     },
     SubmitGithubPrDecision {
         tab: TabKey,

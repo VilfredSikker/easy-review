@@ -25,6 +25,38 @@ export interface ReviewLineTarget {
   side: "LEFT" | "RIGHT" | null;
 }
 
+export interface SingleCommentDraft {
+  key: string;
+  id: string;
+}
+
+export const SINGLE_COMMENT_DRAFT_CAP = 64;
+
+export class SingleCommentDrafts {
+  private readonly held = new Map<string, string>();
+
+  constructor(private readonly fresh: () => string) {}
+
+  take(tab: number | null, scope: string | null, target: ReviewLineTarget): SingleCommentDraft {
+    const pr = scope == null ? null : pendingReviewNumber(scope);
+    const key = JSON.stringify([tab, pr, target.file, target.lineNum, target.lineNumEnd, target.side]);
+    const known = this.held.get(key);
+    if (known) return { key, id: known };
+    const id = this.fresh();
+    this.held.set(key, id);
+    while (this.held.size > SINGLE_COMMENT_DRAFT_CAP) {
+      const oldest = this.held.keys().next().value;
+      if (oldest === undefined) break;
+      this.held.delete(oldest);
+    }
+    return { key, id };
+  }
+
+  landed(draft: SingleCommentDraft): void {
+    if (this.held.get(draft.key) === draft.id) this.held.delete(draft.key);
+  }
+}
+
 export type ReviewDecision = "comment" | "approve" | "changes";
 
 export const REVIEW_DECISIONS: readonly {

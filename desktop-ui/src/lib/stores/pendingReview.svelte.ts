@@ -5,6 +5,7 @@ import { addPendingReviewComment, getPendingReview, removePendingReviewComment }
 import { RecentPendingReviews } from "$lib/recentPendingReviews";
 import type { PageView } from "$lib/pageTypes";
 import { resolveActivePrNumber } from "$lib/prUrl";
+import { newCommentClientId } from "$lib/optimisticComment";
 import {
   addedToast,
   decisionEvent,
@@ -13,6 +14,7 @@ import {
   pendingReviewNumber,
   pendingThreadIds,
   samePendingReview,
+  SingleCommentDrafts,
   submittedToast,
   type PendingReview,
   type PendingReviewScope,
@@ -23,6 +25,7 @@ import {
 class PendingReviewStore {
   private readonly recent = new RecentPendingReviews<PendingReview>();
   private full: string | null = null;
+  private readonly single = new SingleCommentDrafts(newCommentClientId);
   review = $state<PendingReview | null>(null);
   key = $state<string | null>(null);
   tab = $state<number | null>(null);
@@ -123,8 +126,10 @@ class PendingReviewStore {
 
   async postSingle(target: ReviewLineTarget, text: string): Promise<boolean> {
     this.busy = true;
+    const draft = this.single.take(this.tab, this.key, target);
     try {
-      await app.cmd("post_github_line_comment", { target, text }, { throwOnError: true });
+      await app.cmd("post_github_line_comment", { target, text, id: draft.id }, { throwOnError: true });
+      this.single.landed(draft);
       app.showToast("success", "Comment posted to GitHub");
       void app.cmd("pull_github_comments", { force: true });
       return true;

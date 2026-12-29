@@ -34,7 +34,6 @@ fn remote_pr() -> OpenTarget {
 fn open_remote() -> Command {
     Command::OpenTarget {
         target: remote_pr(),
-        replace: false,
     }
 }
 
@@ -699,7 +698,6 @@ diff --git a/src/b.rs b/src/b.rs
                         number: 7,
                         repo_root: String::new(),
                     },
-                    replace: false,
                 },
                 Duration::from_secs(5),
             )?;
@@ -747,7 +745,6 @@ diff --git a/src/b.rs b/src/b.rs
                         number: 7,
                         repo_root: "/repo-a".to_string(),
                     },
-                    replace: false,
                 },
                 Duration::from_secs(5),
             )?;

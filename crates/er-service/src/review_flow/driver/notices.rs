@@ -1,5 +1,13 @@
 use er_core::review_flow::{FlowDepth, FlowState, ReviewFlow};
 use er_core::task_target::BackgroundTaskTarget;
+use er_protocol::NoticeLevel;
+
+pub(super) fn flow_notice_level(flow: &ReviewFlow) -> NoticeLevel {
+    match flow.state {
+        FlowState::Failed { .. } => NoticeLevel::Error,
+        _ => NoticeLevel::Success,
+    }
+}
 
 pub(super) fn flow_notification_message(
     flow: &ReviewFlow,

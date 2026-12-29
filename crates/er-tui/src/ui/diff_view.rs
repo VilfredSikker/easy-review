@@ -1177,21 +1177,20 @@ fn render_split_side(
             }
             logical_line += row_height;
 
-            let comment_line_num = match side {
-                SplitSide::New => row
-                    .right
-                    .as_ref()
-                    .and_then(|c| c.line.new_num)
-                    .or_else(|| row.left.as_ref().and_then(|c| c.line.old_num)),
-                SplitSide::Old => row
-                    .right
-                    .as_ref()
-                    .and_then(|c| c.line.new_num)
-                    .or_else(|| row.left.as_ref().and_then(|c| c.line.old_num)),
-            };
-            if let Some(line_num) = comment_line_num {
+            let anchor = row
+                .right
+                .as_ref()
+                .and_then(|c| Some((c.line, c.line.new_num?)))
+                .or_else(|| {
+                    row.left
+                        .as_ref()
+                        .and_then(|c| Some((c.line, c.line.old_num?)))
+                });
+            if let Some((anchor_line, line_num)) = anchor {
                 for comment in line_comments_at(ai, &hunk_anchors, line_num) {
-                    if !comment_layer_visible(tab, comment) {
+                    if !comment_layer_visible(tab, comment)
+                        || !should_render_inline_line_comment(anchor_line, hunk, line_num)
+                    {
                         continue;
                     }
                     blocks.comment_thread(&mut lines, &mut logical_line, comment, true);
@@ -3683,6 +3682,71 @@ mod bounded_draw_tests {
         let mut scene = section_scene();
         scene.files(vec![file("list.lock", deleted.chain(added).collect())]);
         scene
+    }
+
+    fn comment_at(line_start: usize, text: &str) -> er_core::annotations::GithubComment {
+        serde_json::from_value(serde_json::json!({
+            "id": format!("gh-{line_start}"), "timestamp": "", "file": "src/lib.rs",
+            "hunk_index": 0, "line_start": line_start, "line_content": "",
+            "comment": text, "source": "github", "author": "ada", "side": "RIGHT"
+        }))
+        .unwrap_or_else(|e| panic!("{e}"))
+    }
+
+    fn rows_holding(drawn: &str, needle: &str, half: std::ops::Range<usize>) -> Vec<usize> {
+        drawn
+            .lines()
+            .enumerate()
+            .filter(|(_, row)| {
+                let cells: String = row.chars().skip(half.start).take(half.len()).collect();
+                cells.contains(needle)
+            })
+            .map(|(index, _)| index)
+            .collect()
+    }
+
+    #[test]
+    fn a_split_line_comment_draws_once_and_keeps_both_panes_aligned() {
+        let mut scene = section_scene();
+        let mut lib = file(
+            "src/lib.rs",
+            vec![
+                line(LineType::Context, "keep", Some(1), Some(1)),
+                line(LineType::Delete, "gone", Some(2), None),
+                line(LineType::Context, "tail", Some(3), Some(2)),
+                line(LineType::Delete, "dropped", Some(4), None),
+                line(LineType::Context, "end", Some(5), Some(3)),
+            ],
+        );
+        lib.hunks[0].header = "@@ -1,5 +1,3 @@".to_string();
+        (lib.hunks[0].old_count, lib.hunks[0].new_count) = (5, 3);
+        scene.files(vec![lib]);
+        scene.ai(|ai| {
+            ai.github_comments = Some(er_core::annotations::ErGithubComments {
+                version: 1,
+                diff_hash: "h".to_string(),
+                github: None,
+                comments: vec![comment_at(2, "on line two")],
+            });
+        });
+
+        let drawn = text(&draw(&scene, true, &mut Highlighter::new()));
+
+        let (old, new) = (0..60, 60..120);
+        let comment = rows_holding(&drawn, "on line two", new.clone());
+        assert_eq!(comment.len(), 1, "{drawn}");
+        assert!(
+            rows_holding(&drawn, "on line two", old.clone()).is_empty(),
+            "{drawn}"
+        );
+        assert!(
+            rows_holding(&drawn, "tail", new.clone())[0] < comment[0],
+            "{drawn}"
+        );
+        for code in ["tail", "end"] {
+            let at = |half| rows_holding(&drawn, code, half);
+            assert_eq!(at(old.clone()), at(new.clone()), "{code}\n{drawn}");
+        }
     }
 
     #[test]

@@ -351,7 +351,7 @@ fn a_pr_cache_write_reaches_the_branches_within_one_tick() {
     with_storage(|dir| {
         let state = review_flow_test_state(dir);
         save(vec![record("p", "/src/p", Some("acme/p"))]);
-        state.app_owner.refresh_meta(&meta_git(), "");
+        state.app_owner.refresh_meta(&meta_git());
         let before = branches_version(&state, "p");
         state
             .app_owner
@@ -377,8 +377,14 @@ fn an_owner_publish_reaches_the_wire() {
         let (wake, wakes) = mpsc::channel();
         let settings = dir.path().join("settings").join("config.toml");
         let deps = er_service::WorkspaceDeps::new(er_github::Ports::for_test());
-        let host =
-            crate::service::host(deps, settings, &state.app_owner, |_| {}, Some(wake.clone()));
+        let host = crate::service::host(
+            deps,
+            settings,
+            &state.app_owner,
+            |_| {},
+            |_, _, _| {},
+            Some(wake.clone()),
+        );
         state.service = Arc::new(host);
         state.app_owner.set_wake(wake);
         std::thread::sleep(Duration::from_millis(100));
@@ -429,7 +435,7 @@ fn command_fixture(dir: &ReviewFlowTestDir) -> DesktopState {
         ..record(id, &format!("/src/{id}"), None)
     };
     save(vec![untracked("a"), untracked("b")]);
-    state.app_owner.refresh_meta(&command_git(), "");
+    state.app_owner.refresh_meta(&command_git());
     state
 }
 
@@ -483,7 +489,8 @@ fn a_project_command_bumps_the_desktop_revision_through_the_host() {
         };
         let deps = er_service::WorkspaceDeps::new(er_github::Ports::for_test());
         let settings = dir.path().join("settings").join("config.toml");
-        let host = crate::service::host(deps, settings, &state.app_owner, relay, None);
+        let host =
+            crate::service::host(deps, settings, &state.app_owner, relay, |_, _, _| {}, None);
         state.service = Arc::new(host);
         let before = state
             .desktop_revision

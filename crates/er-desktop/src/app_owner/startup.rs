@@ -19,19 +19,6 @@ pub fn meta_refresh_interval(state: &DesktopState) -> Duration {
     Duration::from_secs(if remote { 120 } else { 60 })
 }
 
-pub fn launch_root(registry: &er_service::AppRegistry, fallback: Option<&str>) -> String {
-    use er_service::front_end::tabs_record::TabKind;
-
-    registry
-        .tabs_view()
-        .active_entry()
-        .map(|tab| &tab.descriptor)
-        .filter(|tab| tab.kind != TabKind::RemotePr && !tab.repo_root.is_empty())
-        .map(|tab| tab.repo_root.clone())
-        .or_else(|| fallback.map(str::to_string))
-        .unwrap_or_default()
-}
-
 pub fn pr_head_probe_target(state: &DesktopState) -> Option<(String, u64)> {
     let (remote, number, root) = {
         let view = state.service.registry().tabs_view();

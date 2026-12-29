@@ -928,7 +928,7 @@ impl ReviewFlows {
                     }
                 }
                 Err(error) => {
-                    host.notify_long(&format!("Review flow cleanup is still pending: {error}"));
+                    host.notify_failed(&format!("Review flow cleanup is still pending: {error}"));
                     context.draining = true;
                     self.contexts.insert(key.to_owned(), context);
                 }
@@ -1371,7 +1371,7 @@ fn record_successful_finder_provider(context: &mut ReviewFlowContext, lens: &str
 
 fn notify_unsaved_verdicts(host: &mut dyn ReviewFlowHost, flow: &ReviewFlow) {
     if let Some(error) = &flow.verdicts_save_error {
-        host.notify(&format!(
+        host.notify_failed(&format!(
             "Verification finished, but its verdicts were not saved: {error}"
         ));
     }

@@ -356,6 +356,13 @@ fn reaches_a_port(code: &str) -> Option<&'static str> {
         .or_else(|| flat.contains("Ports{").then_some("Ports {"))
 }
 
+fn builds_an_access_from_fragments(code: &str) -> Option<&'static str> {
+    let flat: String = without_strings(code).split_whitespace().collect();
+    [".$", "::$", "paste!", "concat_idents!"]
+        .into_iter()
+        .find(|needle| flat.contains(needle))
+}
+
 // ADR 0075
 #[test]
 fn mcp_writes_only_through_headless_functions() {
@@ -376,6 +383,12 @@ fn mcp_writes_only_through_headless_functions() {
         let flat: String = code.split_whitespace().collect();
         let renamed = renames_a_write(code, &all);
         assert!(renamed.is_none(), "{} renames {renamed:?}", file.display());
+        let built = builds_an_access_from_fragments(code);
+        assert!(
+            built.is_none(),
+            "{} builds an access {built:?}",
+            file.display()
+        );
         let port = reaches_a_port(code);
         assert!(
             port.is_none(),
@@ -431,5 +444,24 @@ fn a_port_field_is_found_outside_strings_only() {
         "let gitlab = self.github_token;",
     ] {
         assert!(reaches_a_port(code).is_none(), "{code}");
+    }
+}
+
+#[test]
+fn a_macro_that_builds_a_port_call_from_fragments_is_found() {
+    for code in [
+        "macro_rules! call { ($p:expr, $v:ident) => { $p.$v(\"/\") }; } call!(ports, git);",
+        "macro_rules! at { ($p:expr, $f:ident) => { $p . $f }; }",
+        "macro_rules! path { ($m:ident) => { er_github::$m() }; }",
+        "paste::paste! { [<pu sh>]() }",
+    ] {
+        assert!(builds_an_access_from_fragments(code).is_some(), "{code}");
+    }
+    for code in [
+        "let price = \"$5.$6\";",
+        "macro_rules! twice { ($e:expr) => { ($e, $e) }; }",
+        "let total = rows.len();",
+    ] {
+        assert!(builds_an_access_from_fragments(code).is_none(), "{code}");
     }
 }

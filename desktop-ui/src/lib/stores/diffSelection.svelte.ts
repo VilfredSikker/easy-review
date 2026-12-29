@@ -109,8 +109,4 @@ export class DiffSelection {
   get composerOpen(): boolean {
     return this.hasSelection && !this.dragging;
   }
-
-  get active(): boolean {
-    return this.hasSelection;
-  }
 }

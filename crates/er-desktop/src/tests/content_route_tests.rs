@@ -305,7 +305,7 @@ fn a_branch_sync_fetches_the_base() {
         let root = dir.path().join("one");
         std::fs::create_dir_all(&root).unwrap_or_else(|e| panic!("repo dir: {e}"));
         let root = root.to_string_lossy().into_owned();
-        let tab = open_one(&state, content_routes::working_tab(root.clone()));
+        let tab = open_one(&state, content_routes::working_tab(root));
 
         let synced = on_a_thread(&state, "sync", |state| {
             content_routes::sync_tab(state, active_key(state))
@@ -316,7 +316,6 @@ fn a_branch_sync_fetches_the_base() {
         let fetched = git.calls().iter().any(|call| call.contains(refspec));
         assert!(fetched, "the sync did not fetch the base");
         assert_eq!(content(&state, &tab).tab.base_branch, "origin/main");
-        assert_eq!(synced.repo_root, root);
         assert_eq!(synced.status_key, None, "no PR is listed for the branch");
     });
 }

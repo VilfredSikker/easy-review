@@ -96,7 +96,7 @@ export interface FileView {
   reviewed: boolean;
   compacted: boolean;
   risk: "high" | "med" | "low" | null;
-  risk_tier?: RiskTier;
+  risk_tier: RiskTier;
   risk_rule?: MatchedRiskRule | null;
   finding_count: number;
   comment_count: number;
@@ -245,7 +245,7 @@ export interface TriageView {
   sensitive: { kind: string; evidence: string; note: string }[];
   created_at?: string;
   diff_hash?: string;
-  review_update?: TriageReviewUpdate | null;
+  review_update: TriageReviewUpdate | null;
   people_needed?: PeopleNeededView | null;
 }
 
@@ -613,6 +613,7 @@ export interface PageView {
   selected_file: number;
   current_hunk: number | null;
   filter: string | null;
+  filter_unread?: string[];
   reviewed_count: number;
   total_count: number;
   diff_stats?: {

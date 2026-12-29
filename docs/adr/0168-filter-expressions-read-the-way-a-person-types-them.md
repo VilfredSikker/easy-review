@@ -16,6 +16,6 @@ The file filter is one comma-separated expression. Both front ends parse it with
 
 ## Consequences
 
-- A typo in a list value narrows nothing and reports no error. The cost is a filter that does less than asked; the alternative was a filter that hides everything.
+- A typo in a list value narrows nothing. The cost is a filter that does less than asked; the alternative was a filter that hides everything. So the parse also returns each segment it could not read, a first list value or a glob that does not compile, and both front ends name them: the TUI at the end of its filter notice, the desktop under the filter box.
 - A name that is both a list value and a path fragment reads as the value while a list is open. To mean the path, sign it (`+docs`) or put it before the list.
 - The `backend` preset includes `*.ts`, as `frontend` does, because TypeScript runs on both sides.
