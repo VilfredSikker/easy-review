@@ -2,6 +2,8 @@
 
 _Area: git-github._
 
+_Amended by ADR 0217: a snapshot copies at most 4 MiB._
+
 A watched file is one git ignores that the reviewer asked to see anyway, diffed against a saved baseline. That makes three things matter: which files a pattern names, whether git really ignores them, that no read or delete reaches outside the repository (`crates/er-git/src/status.rs`), and that the baseline is never half-written. The baseline lives in managed storage, in a `snapshots` directory beside the tab's sidecars, and er-store writes it (`crates/er-store/src/snapshot.rs`).
 
 ## Choices that would surprise a reader
@@ -25,4 +27,4 @@ The baseline is a byte-for-byte copy of a file the reviewer chose. It has no env
 - **er-store and er-git keep twin path checks.** Both refuse an absolute path or `..`, both resolve the parent inside the root, both require a regular file, and both give the same messages, so a refused path reads the same whichever side refused it. er-store cannot depend on er-git, so each crate keeps its own copy, and a change to one is made to the other in the same pull request.
 - **The content read for display is capped at 4 MiB,** the same size as the untracked-file read; a larger file is refused with its size rather than loaded whole.
 
-A reviewer who watches a file that is a link sees an error for it instead of its content and cannot snapshot it. The listing still shows such a file, because discovery follows git's glob and does not check links.
+A reviewer who watches a file that is a link sees an error for it instead of its content and cannot snapshot it. Discovery applies the same check, so the listing leaves out a file the read and the save would refuse.

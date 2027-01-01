@@ -288,17 +288,18 @@ pub(crate) fn append_untracked_synthetic_diffs(
         if !meta.is_file() {
             continue;
         }
+        let mode = regular_file_mode(&meta);
         if !budget.take(meta.len()) {
-            combined.push_str(&unread_new_file_diff(&path, &meta));
+            combined.push_str(&unread_new_file_diff(&path, mode, &meta));
             continue;
         }
         let Some(bytes) = read_at_most(&full_path, meta.len()) else {
-            combined.push_str(&unread_new_file_diff(&path, &meta));
+            combined.push_str(&unread_new_file_diff(&path, mode, &meta));
             continue;
         };
         match text_content(bytes) {
-            Some(content) => combined.push_str(&synthetic_new_file_diff(&path, &content)),
-            None => combined.push_str(&binary_new_file_diff(&path)),
+            Some(content) => combined.push_str(&synthetic_new_file_diff(&path, mode, &content)),
+            None => combined.push_str(&binary_new_file_diff(&path, mode)),
         }
     }
     Ok(combined)
@@ -372,19 +373,30 @@ fn patch_name(side: &str, path: &str) -> String {
     quoted
 }
 
-fn new_file_header(path: &str) -> String {
-    new_file_header_with_mode(path, "100644")
+#[cfg(unix)]
+fn regular_file_mode(meta: &std::fs::Metadata) -> &'static str {
+    use std::os::unix::fs::PermissionsExt;
+    if meta.permissions().mode() & 0o100 == 0 {
+        "100644"
+    } else {
+        "100755"
+    }
 }
 
-fn new_file_header_with_mode(path: &str, mode: &str) -> String {
+#[cfg(not(unix))]
+fn regular_file_mode(_meta: &std::fs::Metadata) -> &'static str {
+    "100644"
+}
+
+fn new_file_header(path: &str, mode: &str) -> String {
     let (old, new) = (patch_name("a", path), patch_name("b", path));
     format!("diff --git {old} {new}\nnew file mode {mode}\n")
 }
 
-fn binary_new_file_diff(path: &str) -> String {
+fn binary_new_file_diff(path: &str, mode: &str) -> String {
     format!(
         "{}Binary files /dev/null and {} differ\n",
-        new_file_header(path),
+        new_file_header(path, mode),
         patch_name("b", path)
     )
 }
@@ -392,12 +404,12 @@ fn binary_new_file_diff(path: &str) -> String {
 fn symlink_new_file_diff(path: &str, target: &str) -> String {
     format!(
         "{}--- /dev/null\n+++ {}\n@@ -0,0 +1 @@\n+{target}\n\\ No newline at end of file\n",
-        new_file_header_with_mode(path, "120000"),
+        new_file_header(path, "120000"),
         patch_name("b", path)
     )
 }
 
-fn unread_new_file_diff(path: &str, meta: &std::fs::Metadata) -> String {
+fn unread_new_file_diff(path: &str, mode: &str, meta: &std::fs::Metadata) -> String {
     let modified = meta
         .modified()
         .ok()
@@ -405,16 +417,16 @@ fn unread_new_file_diff(path: &str, meta: &std::fs::Metadata) -> String {
         .map_or(0, |since| since.as_nanos());
     format!(
         "{}Untracked file left unread: {} bytes, modified {modified}\n",
-        new_file_header(path),
+        new_file_header(path, mode),
         meta.len()
     )
 }
 
 // ADR 0086
-fn synthetic_new_file_diff(path: &str, content: &str) -> String {
+fn synthetic_new_file_diff(path: &str, mode: &str, content: &str) -> String {
     let lines: Vec<&str> = content.lines().collect();
     let count = lines.len();
-    let mut diff = new_file_header(path);
+    let mut diff = new_file_header(path, mode);
     diff.push_str("--- /dev/null\n");
     diff.push_str(&format!("+++ {}\n", patch_name("b", path)));
     diff.push_str(&format!("@@ -0,0 +1,{count} @@\n"));
@@ -995,6 +1007,7 @@ pub(crate) fn join_within(root: &str, rel_path: &str) -> Result<std::path::PathB
 
 pub fn discover_watched_files(repo_root: &str, patterns: &[String]) -> Result<Vec<WatchedFile>> {
     let mut files = Vec::new();
+    let real_root = std::fs::canonicalize(repo_root).ok();
     for pattern in patterns {
         let normalized = if pattern.ends_with("/**") {
             format!("{}/*", pattern)
@@ -1013,29 +1026,27 @@ pub fn discover_watched_files(repo_root: &str, patterns: &[String]) -> Result<Ve
                 Ok(p) => p,
                 Err(_) => continue,
             };
-            if path.is_file() {
-                let rel_path = match path.strip_prefix(repo_root) {
-                    Ok(p)
-                        if !p
-                            .components()
-                            .any(|c| matches!(c, std::path::Component::ParentDir)) =>
-                    {
-                        p.to_string_lossy().to_string()
-                    }
-                    _ => continue,
-                };
-                let metadata = match std::fs::metadata(&path) {
-                    Ok(m) => m,
-                    Err(_) => continue,
-                };
-                let modified = metadata.modified().unwrap_or(SystemTime::UNIX_EPOCH);
-                let size = metadata.len();
-                files.push(WatchedFile {
-                    path: rel_path,
-                    modified,
-                    size,
-                });
-            }
+            let rel_path = match path.strip_prefix(repo_root) {
+                Ok(p)
+                    if !p
+                        .components()
+                        .any(|c| matches!(c, std::path::Component::ParentDir)) =>
+                {
+                    p.to_string_lossy().to_string()
+                }
+                _ => continue,
+            };
+            let Some(real_root) = real_root.as_deref() else {
+                continue;
+            };
+            let Ok((_, metadata)) = watched_regular_file_in(real_root, repo_root, &rel_path) else {
+                continue;
+            };
+            files.push(WatchedFile {
+                path: rel_path,
+                modified: metadata.modified().unwrap_or(SystemTime::UNIX_EPOCH),
+                size: metadata.len(),
+            });
         }
     }
     files.sort_by_key(|f| std::cmp::Reverse(f.modified));
@@ -1061,13 +1072,20 @@ pub(crate) fn gitignored_paths(
 }
 
 fn contained_path(repo_root: &str, rel_path: &str) -> Result<std::path::PathBuf> {
+    contained_path_in(&std::fs::canonicalize(repo_root)?, repo_root, rel_path)
+}
+
+fn contained_path_in(
+    real_root: &Path,
+    repo_root: &str,
+    rel_path: &str,
+) -> Result<std::path::PathBuf> {
     let path = join_within(repo_root, rel_path)?;
     let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
         anyhow::bail!("Path names no file: {rel_path}");
     };
-    let root = std::fs::canonicalize(repo_root)?;
     let parent = std::fs::canonicalize(parent)?;
-    if !parent.starts_with(&root) {
+    if !parent.starts_with(real_root) {
         anyhow::bail!("Path escapes its root: {rel_path}");
     }
     Ok(parent.join(name))
@@ -1078,7 +1096,17 @@ pub(crate) fn watched_regular_file(
     repo_root: &str,
     rel_path: &str,
 ) -> Result<(std::path::PathBuf, std::fs::Metadata)> {
-    let path = contained_path(repo_root, rel_path)
+    let real_root = std::fs::canonicalize(repo_root)
+        .with_context(|| format!("Failed to read watched file: {rel_path}"))?;
+    watched_regular_file_in(&real_root, repo_root, rel_path)
+}
+
+fn watched_regular_file_in(
+    real_root: &Path,
+    repo_root: &str,
+    rel_path: &str,
+) -> Result<(std::path::PathBuf, std::fs::Metadata)> {
+    let path = contained_path_in(real_root, repo_root, rel_path)
         .with_context(|| format!("Failed to read watched file: {rel_path}"))?;
     let meta = std::fs::symlink_metadata(&path)
         .with_context(|| format!("Failed to read watched file: {rel_path}"))?;
@@ -2558,7 +2586,7 @@ mod tests {
 
     #[test]
     fn synthetic_new_file_diff_formats_unified_diff() {
-        let diff = synthetic_new_file_diff("src/new.rs", "line one\nline two");
+        let diff = synthetic_new_file_diff("src/new.rs", "100644", "line one\nline two");
         assert!(diff.contains("diff --git a/src/new.rs b/src/new.rs"));
         assert!(diff.contains("new file mode 100644"));
         assert!(diff.contains("+line one"));
@@ -2879,6 +2907,37 @@ mod tests {
         assert_eq!(parsed[0].adds, 1);
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn an_untracked_file_keeps_the_mode_git_would_record() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = untracked_repo();
+        let script = dir.path().join("deploy.sh");
+        std::fs::write(&script, "#!/bin/sh\necho northwind\n").expect("write");
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+        std::fs::write(dir.path().join("notes.txt"), "ledger\n").expect("write");
+
+        let diff = untracked_diff(&dir);
+
+        let header = |path: &str| {
+            let suffix = format!(" b/{path}");
+            diff.lines()
+                .skip_while(|line| !(line.starts_with("diff --git") && line.ends_with(&suffix)))
+                .nth(1)
+                .expect("mode line")
+                .to_string()
+        };
+        assert_eq!(header("deploy.sh"), "new file mode 100755");
+        assert_eq!(header("notes.txt"), "new file mode 100644");
+        run_git(dir.path(), &["add", "deploy.sh"]);
+        let staged = Command::new("git")
+            .args(["diff", "--cached", "--", "deploy.sh"])
+            .current_dir(dir.path())
+            .output()
+            .expect("git diff");
+        assert!(String::from_utf8_lossy(&staged.stdout).contains("new file mode 100755"));
+    }
+
     #[test]
     fn an_untracked_binary_or_non_utf8_file_is_listed_as_binary() {
         let dir = untracked_repo();
@@ -2988,6 +3047,26 @@ mod tests {
             let error = read_watched_file_content(&root, rel).expect_err(rel);
             assert!(!format!("{error:#}").contains("northwind-key"), "{error:#}");
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn discovery_lists_no_watched_link_the_read_would_refuse() {
+        let outside = tempfile::tempdir().expect("tempdir");
+        std::fs::write(outside.path().join("id_key"), "northwind-key\n").expect("write");
+        let (dir, root) = checkout(&[("docs/plain.md", "hello\n")]);
+        std::os::unix::fs::symlink(
+            outside.path().join("id_key"),
+            dir.path().join("docs/notes.md"),
+        )
+        .expect("link");
+        std::os::unix::fs::symlink(outside.path(), dir.path().join("linked")).expect("link");
+
+        let found =
+            discover_watched_files(&root, &["docs/*".into(), "linked/*".into()]).expect("discover");
+
+        let paths: Vec<&str> = found.iter().map(|file| file.path.as_str()).collect();
+        assert_eq!(paths, ["docs/plain.md"]);
     }
 
     #[test]

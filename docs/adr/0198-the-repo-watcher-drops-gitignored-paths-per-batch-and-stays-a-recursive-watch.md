@@ -2,6 +2,8 @@
 
 _Area: front-ends._
 
+_Amended by ADR 0217: the root is watched flat and only top-level trees the repo does not ignore are watched recursively._
+
 A front end watches the reviewed worktree and reloads the tab's diff when files change. A build or a package install in that repo writes thousands of files under trees such as `target/`, `node_modules/` or `dist/`, none of which can appear in the diff. Reporting them reloaded the diff, a `git diff` and a reattach of every sidecar, on every debounce window of the build.
 
 ## Decision
