@@ -1,3 +1,4 @@
+import { asErError } from "$lib/protocol/client";
 import type { ExportOptions } from "$lib/protocol/generated/ExportOptions";
 import { annotationMatchesPage } from "$lib/stores/browserUrl";
 
@@ -86,6 +87,6 @@ export async function copyAnnotations(
     const images = VIA_MCP.test(body) ? `. ${IMAGES_VIA_MCP}` : "";
     deps.toast("success", `Copied ${count} browser annotation${count === 1 ? "" : "s"}${images}`);
   } catch (e) {
-    deps.toast("error", `Copy failed: ${e instanceof Error ? e.message : String(e)}`);
+    deps.toast("error", `Copy failed: ${asErError(e).message}`);
   }
 }

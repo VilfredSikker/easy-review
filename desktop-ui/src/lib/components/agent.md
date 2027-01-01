@@ -34,7 +34,7 @@ The reactive trap the old effects had applies to attachments and `$derived` too:
 
 ## Test seam
 
-Components default to the page view or a resource store and let an explicit prop win, which is how stories and tests inject state — `viewModeOverride` (`FlatDiffView`, else `app.diffViewMode`), `filesOverride` (`FileTree` picker), `pinnedOverride` (`LeftSidebar`), `tabs`/`active` (`TabStrip`). Follow the pattern for a state the resources cannot supply.
+Components default to the page view or a resource store and let an explicit prop win, which is how stories and tests inject state — `viewModeOverride` (`FlatDiffView`, else `app.diffViewMode`), `filesOverride` (`FileTree` picker), `tabs`/`active` (`TabStrip`). Follow the pattern for a state the resources cannot supply.
 
 ## Writes
 

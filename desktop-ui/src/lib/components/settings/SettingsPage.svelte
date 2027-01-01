@@ -2,6 +2,7 @@
   // ADR 0185
   import { tick, untrack } from "svelte";
   import { app } from "$lib/stores/app.svelte";
+  import { asErError } from "$lib/protocol/client";
   import { pageView } from "$lib/stores/pageView.svelte";
   import { inboxResource } from "$lib/stores/inboxResource.svelte";
   import { riskResource, settingsResource } from "$lib/stores/settingsResource.svelte";
@@ -158,7 +159,7 @@
       await inboxResource.testNotification();
       app.showToast("info", "Test notification sent");
     } catch (e) {
-      app.showToast("error", `test_native_notification: ${e instanceof Error ? e.message : String(e)}`);
+      app.showToast("error", `test_native_notification: ${asErError(e).message}`);
     } finally {
       testBusy = false;
     }

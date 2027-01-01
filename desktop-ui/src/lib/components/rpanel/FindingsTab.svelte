@@ -2,6 +2,7 @@
   import { getDiffLists } from "$lib/diffList/diffLists.svelte";
   import { revealErFolder } from "$lib/tabCommands";
   import { readReviewJson } from "$lib/stores/annotationReads";
+  import { asErError } from "$lib/protocol/client";
   import type { Ai, Confidence, FlatFinding } from "$lib/pageTypes";
   import { app } from "$lib/stores/app.svelte";
   import { pageView } from "$lib/stores/pageView.svelte";
@@ -211,7 +212,7 @@
       await copyToClipboard(JSON.stringify({ diff_hash, diff_scope, base_branch, head_branch, files }, null, 2));
       app.showToast("success", `Copied ${count} findings as JSON`);
     } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
+      const msg = asErError(e).message;
       app.showToast("error", msg.includes("No review") ? "No review found" : msg);
     }
   }
