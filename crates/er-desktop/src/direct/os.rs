@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use er_protocol::{ErError, OpenSource, OpenSourceKind};
 use er_service::front_end::github::GitHub;
+use er_service::front_end::os_launch::EditorCommand;
 use er_service::front_end::Git;
 use tauri::State;
 
@@ -155,11 +156,23 @@ pub(crate) fn target(
 }
 
 fn launch(target: Target, editor: Editor) -> Result<OpenSource, ErError> {
+    launch_with(target, editor, &std::env::var("EDITOR").unwrap_or_default())
+}
+
+// ADR 0197
+fn launch_with(target: Target, editor: Editor, env_editor: &str) -> Result<OpenSource, ErError> {
     let (kind, target) = match target {
         Target::Local { root, file, line } => {
             match editor {
                 Editor::Default => {
-                    er_service::front_end::os_launch::open_editor(&root, &file, line)
+                    let command = EditorCommand::new(env_editor, &root, &file, line);
+                    if command.terminal_only() {
+                        return Ok(OpenSource {
+                            kind: OpenSourceKind::TerminalEditor,
+                            target: command.program().to_owned(),
+                        });
+                    }
+                    command.spawn()
                 }
                 Editor::VsCode => crate::os_launch::open_vscode_at(&root, &file, line),
             }
@@ -342,6 +355,25 @@ mod tests {
             target(&remote, Some("a.rs"), Some(7), Editor::Default),
             Target::Url("https://github.com/o/r/blob/feat/a.rs#L7".into())
         );
+    }
+
+    #[test]
+    fn a_terminal_editor_is_answered_with_its_name_instead_of_launched() {
+        let local = |line| Target::Local {
+            root: "/nowhere".into(),
+            file: PathBuf::from("/nowhere/a.rs"),
+            line,
+        };
+        for (editor, program) in [("vim", "vim"), ("nano -l", "nano"), ("emacs -nw", "emacs")] {
+            assert_eq!(
+                launch_with(local(3), Editor::Default, editor),
+                Ok(OpenSource {
+                    kind: OpenSourceKind::TerminalEditor,
+                    target: program.into(),
+                }),
+                "{editor}"
+            );
+        }
     }
 
     #[test]

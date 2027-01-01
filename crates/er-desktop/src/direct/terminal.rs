@@ -259,17 +259,135 @@ fn port_from_command(cmd: &str) -> Option<u16> {
     None
 }
 
+const PYTHON_SERVERS: [(&str, u16); 6] = [
+    ("django", 8000),
+    ("fastapi", 8000),
+    ("uvicorn", 8000),
+    ("flask", 5000),
+    ("streamlit", 8501),
+    ("gradio", 7860),
+];
+
+const RUST_SERVERS: [(&str, u16); 6] = [
+    ("leptos", 3000),
+    ("loco-rs", 5150),
+    ("rocket", 8000),
+    ("dioxus", 8080),
+    ("yew", 8080),
+    ("sycamore", 8080),
+];
+
+fn localhost(port: u16) -> String {
+    format!("http://localhost:{port}")
+}
+
+fn first_server(table: &[(&str, u16)], names: &[String]) -> Option<String> {
+    table
+        .iter()
+        .find(|(name, _)| names.iter().any(|dep| dep == name))
+        .map(|(_, port)| localhost(*port))
+}
+
+fn table_keys(value: Option<&toml::Value>) -> impl Iterator<Item = String> + '_ {
+    value
+        .and_then(toml::Value::as_table)
+        .into_iter()
+        .flat_map(|table| {
+            table
+                .keys()
+                .map(|name| name.to_lowercase().replace('_', "-"))
+        })
+}
+
+fn requirement_name(requirement: &str) -> String {
+    requirement
+        .trim()
+        .chars()
+        .take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+        .collect::<String>()
+        .to_lowercase()
+        .replace('_', "-")
+}
+
+fn requirement_names(value: Option<&toml::Value>) -> impl Iterator<Item = String> + '_ {
+    value
+        .and_then(toml::Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(toml::Value::as_str)
+        .map(requirement_name)
+}
+
+fn detect_dev_url_from_pyproject(text: &str) -> Option<String> {
+    let doc: toml::Value = toml::from_str(text).ok()?;
+    let project = doc.get("project");
+    let mut names: Vec<String> =
+        requirement_names(project.and_then(|p| p.get("dependencies"))).collect();
+    let optional = project
+        .and_then(|p| p.get("optional-dependencies"))
+        .and_then(toml::Value::as_table);
+    for group in optional.into_iter().flat_map(|t| t.values()) {
+        names.extend(requirement_names(Some(group)));
+    }
+    let groups = doc.get("dependency-groups").and_then(toml::Value::as_table);
+    for group in groups.into_iter().flat_map(|t| t.values()) {
+        names.extend(requirement_names(Some(group)));
+    }
+    let poetry = doc.get("tool").and_then(|t| t.get("poetry"));
+    names.extend(table_keys(poetry.and_then(|p| p.get("dependencies"))));
+    first_server(&PYTHON_SERVERS, &names)
+}
+
+fn detect_dev_url_from_cargo(text: &str) -> Option<String> {
+    let doc: toml::Value = toml::from_str(text).ok()?;
+    let mut names: Vec<String> = table_keys(doc.get("dependencies")).collect();
+    names.extend(table_keys(
+        doc.get("workspace").and_then(|w| w.get("dependencies")),
+    ));
+    first_server(&RUST_SERVERS, &names)
+}
+
+type ManifestReader = fn(&str) -> Option<String>;
+
 #[tauri::command]
 pub fn detect_dev_url(repo_root: String) -> Result<Option<String>, ErError> {
     if repo_root.is_empty() {
         return Ok(None);
     }
-    let pkg = std::path::Path::new(&repo_root).join("package.json");
-    if pkg.exists() {
-        let text = std::fs::read_to_string(&pkg).map_err(failed)?;
-        return Ok(detect_dev_url_from_package_json(&text));
+    let root = std::path::Path::new(&repo_root);
+    let readers: [(&str, ManifestReader); 3] = [
+        ("package.json", detect_dev_url_from_package_json),
+        ("pyproject.toml", detect_dev_url_from_pyproject),
+        ("Cargo.toml", detect_dev_url_from_cargo),
+    ];
+    for (name, read) in readers {
+        let Some(text) = read_manifest(&root.join(name)) else {
+            continue;
+        };
+        if let Some(url) = read(&text) {
+            return Ok(Some(url));
+        }
     }
     Ok(None)
+}
+
+const MANIFEST_READ_CAP: u64 = 1024 * 1024;
+
+fn read_manifest(path: &std::path::Path) -> Option<String> {
+    use std::io::Read;
+    if !std::fs::symlink_metadata(path).ok()?.file_type().is_file() {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)
+        .ok()?
+        .take(MANIFEST_READ_CAP + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    if bytes.len() as u64 > MANIFEST_READ_CAP {
+        return None;
+    }
+    String::from_utf8(bytes).ok()
 }
 
 fn no_session(session_id: &str) -> ErError {
@@ -323,6 +441,144 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let got = detect_dev_url(tmp.path().to_string_lossy().to_string()).unwrap();
         assert_eq!(got, None);
+    }
+
+    fn write(dir: &std::path::Path, name: &str, body: &str) {
+        std::fs::write(dir.join(name), body).unwrap();
+    }
+
+    fn detected(dir: &std::path::Path) -> Option<String> {
+        detect_dev_url(dir.to_string_lossy().to_string()).unwrap()
+    }
+
+    #[test]
+    fn a_python_project_names_its_server_by_its_dependencies() {
+        let cases = [
+            (
+                "[project]\nname = \"ledger\"\ndependencies = [\"Django>=5\", \"psycopg\"]\n",
+                Some("http://localhost:8000"),
+            ),
+            (
+                "[project]\ndependencies = [\"uvicorn[standard]>=0.30\"]\n",
+                Some("http://localhost:8000"),
+            ),
+            (
+                "[tool.poetry.dependencies]\npython = \"^3.12\"\nFlask = \"^3\"\n",
+                Some("http://localhost:5000"),
+            ),
+            (
+                "[dependency-groups]\ndev = [\"streamlit\"]\n",
+                Some("http://localhost:8501"),
+            ),
+            (
+                "[project.optional-dependencies]\nui = [\"gradio\"]\n",
+                Some("http://localhost:7860"),
+            ),
+            ("[project]\ndependencies = [\"requests\"]\n", None),
+            ("not = [toml", None),
+        ];
+        for (body, want) in cases {
+            let tmp = tempfile::tempdir().unwrap();
+            write(tmp.path(), "pyproject.toml", body);
+            assert_eq!(detected(tmp.path()).as_deref(), want, "{body}");
+        }
+    }
+
+    #[test]
+    fn a_rust_project_names_its_server_by_its_dependencies() {
+        let cases = [
+            (
+                "[package]\nname = \"ledger\"\n[dependencies]\nleptos = \"0.7\"\n",
+                Some("http://localhost:3000"),
+            ),
+            (
+                "[workspace.dependencies]\nrocket = \"0.5\"\n",
+                Some("http://localhost:8000"),
+            ),
+            (
+                "[dependencies]\nyew = { version = \"0.21\" }\n",
+                Some("http://localhost:8080"),
+            ),
+            (
+                "[dependencies]\nloco-rs = \"0.14\"\n",
+                Some("http://localhost:5150"),
+            ),
+            ("[dependencies]\nserde = \"1\"\n", None),
+        ];
+        for (body, want) in cases {
+            let tmp = tempfile::tempdir().unwrap();
+            write(tmp.path(), "Cargo.toml", body);
+            assert_eq!(detected(tmp.path()).as_deref(), want, "{body}");
+        }
+    }
+
+    #[test]
+    fn package_json_wins_and_a_silent_manifest_hands_on_to_the_next() {
+        let tmp = tempfile::tempdir().unwrap();
+        write_pkg(tmp.path(), r#"{ "scripts": { "dev": "next dev" } }"#);
+        write(
+            tmp.path(),
+            "pyproject.toml",
+            "[project]\ndependencies = [\"fastapi\"]\n",
+        );
+        assert_eq!(
+            detected(tmp.path()).as_deref(),
+            Some("http://localhost:3000")
+        );
+
+        let tmp = tempfile::tempdir().unwrap();
+        write(
+            tmp.path(),
+            "pyproject.toml",
+            "[project]\ndependencies = [\"requests\"]\n",
+        );
+        write(
+            tmp.path(),
+            "Cargo.toml",
+            "[dependencies]\nrocket = \"0.5\"\n",
+        );
+        assert_eq!(
+            detected(tmp.path()).as_deref(),
+            Some("http://localhost:8000")
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_linked_or_unreadable_manifest_names_nothing_and_hands_on() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::os::unix::fs::symlink("/dev/zero", tmp.path().join("package.json")).unwrap();
+        std::fs::write(tmp.path().join("pyproject.toml"), [0xff, 0xfe, 0x00]).unwrap();
+        write(
+            tmp.path(),
+            "Cargo.toml",
+            "[dependencies]\nrocket = \"0.5\"\n",
+        );
+        assert_eq!(
+            detected(tmp.path()).as_deref(),
+            Some("http://localhost:8000")
+        );
+
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::create_dir(tmp.path().join("pyproject.toml")).unwrap();
+        write(
+            tmp.path(),
+            "Cargo.toml",
+            "[dependencies]\nleptos = \"0.7\"\n",
+        );
+        assert_eq!(
+            detected(tmp.path()).as_deref(),
+            Some("http://localhost:3000")
+        );
+    }
+
+    #[test]
+    fn a_manifest_over_the_cap_is_not_read() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut body = String::from("[dependencies]\nrocket = \"0.5\"\n");
+        body.push_str(&"#".repeat(MANIFEST_READ_CAP as usize));
+        write(tmp.path(), "Cargo.toml", &body);
+        assert_eq!(detected(tmp.path()), None);
     }
 
     #[test]

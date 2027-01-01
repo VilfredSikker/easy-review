@@ -122,7 +122,7 @@ impl EditorCommand {
     }
 
     // ADR 0197
-    fn new(editor: &str, repo_root: &str, file_path: &Path, line: usize) -> Self {
+    pub fn new(editor: &str, repo_root: &str, file_path: &Path, line: usize) -> Self {
         let mut words = editor_words(editor).into_iter();
         let program = words.next().unwrap_or_else(|| "code".to_string());
         let mut args: Vec<OsString> = words.map(OsString::from).collect();
@@ -152,6 +152,14 @@ impl EditorCommand {
 
     pub const fn takes_terminal(&self) -> bool {
         self.takes_terminal
+    }
+
+    pub const fn terminal_only(&self) -> bool {
+        self.terminal_only
+    }
+
+    pub fn program(&self) -> &str {
+        &self.program
     }
 
     // ADR 0197
@@ -215,10 +223,6 @@ fn split_words(text: &str) -> Option<Vec<String>> {
     }
     words.extend(word);
     quote.is_none().then_some(words)
-}
-
-pub fn open_editor(repo_root: &str, file_path: &Path, line: usize) -> anyhow::Result<()> {
-    EditorCommand::from_env(repo_root, file_path, line).spawn()
 }
 
 #[cfg(unix)]

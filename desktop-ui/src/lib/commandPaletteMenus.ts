@@ -16,7 +16,8 @@ import { copyToClipboard } from "$lib/clipboard";
 import { githubCallLogOn, githubUsageReport, toggleGithubCallLog } from "$lib/githubUsage";
 import { asErError } from "$lib/protocol/client";
 import { exportReviewToFile } from "$lib/stores/quickExport";
-import { openSource, selectedSource } from "$lib/tabCommands";
+import { selectedSource } from "$lib/tabCommands";
+import { openInVsCodeAt } from "$lib/sourceOpen";
 import { resolveContextIdentity } from "$lib/contextIdentity";
 import { resolveActivePrNumber, resolveActivePrUrl } from "$lib/prUrl";
 import { resolveTabRoot } from "$lib/resolveTabRoot";
@@ -222,11 +223,7 @@ export function actionsMenu(snapshot: PageView | null, r: PaletteRunners): Comma
       description: "Open selected file at current hunk (local checkout only)",
       group: "Actions",
       kbd: "e",
-      run: () => r.dismissAndRun(() =>
-        openSource("open_in_vscode", selectedSource(pageView.current)).then((res) => {
-          if (res.kind === "needs_checkout") app.showToast("info", res.target);
-        }).catch((e) => app.showToast("error", `VS Code: ${asErError(e).message}`)),
-      ),
+      run: () => r.dismissAndRun(() => openInVsCodeAt(selectedSource(pageView.current), app.showToast.bind(app))),
     },
     ...exportItems(r),
     ...checkoutItems(snapshot, r),

@@ -13,6 +13,7 @@ pub enum OpenSourceKind {
     OpenedLocal,
     OpenedUrl,
     NeedsCheckout,
+    TerminalEditor,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

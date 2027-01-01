@@ -415,3 +415,30 @@ fn the_mark_read_reports_its_median() {
         println!("mark read: median {median:?}, answer {bytes} bytes");
     });
 }
+
+#[test]
+fn the_pr_sweep_starts_once_setup_holds_the_app_handle() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/main.rs");
+    let raw = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{e}"));
+    let source: String = raw.split_whitespace().collect();
+    let setup = source.find(".setup(").expect("the setup hook");
+    let handle = source
+        .find("*h=Some(app.handle().clone());")
+        .expect("setup stores the app handle");
+    let start = source
+        .find("std::thread::spawn(pr_sweep);")
+        .expect("setup starts the PR sweep");
+    assert!(
+        setup < handle && handle < start,
+        "the sweep starts after the handle is stored"
+    );
+    assert_eq!(
+        source.matches("spawn(pr_sweep)").count(),
+        1,
+        "the sweep starts once"
+    );
+    assert!(
+        !source.contains("bg_handle"),
+        "the sweep waits on no handle of its own"
+    );
+}
